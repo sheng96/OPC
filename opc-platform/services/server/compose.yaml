@@ -4,6 +4,13 @@ services:
       context: ../..
       dockerfile: services/server/Dockerfile
       target: ${BUDDY_IMAGE_TARGET:-server}
+      args:
+        HTTP_PROXY: "${HTTP_PROXY:-}"
+        HTTPS_PROXY: "${HTTPS_PROXY:-}"
+        NO_PROXY: "${NO_PROXY:-localhost,127.0.0.1,::1}"
+        http_proxy: "${HTTP_PROXY:-}"
+        https_proxy: "${HTTPS_PROXY:-}"
+        no_proxy: "${NO_PROXY:-localhost,127.0.0.1,::1}"
     restart: unless-stopped
     init: true
     stop_grace_period: 20s
@@ -14,6 +21,12 @@ services:
       BUDDY_BASE_URL: ${BUDDY_BASE_URL:-}
       BUDDY_MODEL: ${BUDDY_MODEL:-}
       BUDDY_API_KEY: ${BUDDY_API_KEY:-}
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-localhost,127.0.0.1,::1}"
+      http_proxy: "${HTTP_PROXY:-}"
+      https_proxy: "${HTTPS_PROXY:-}"
+      no_proxy: "${NO_PROXY:-localhost,127.0.0.1,::1}"
     ports:
       - "${BUDDY_BIND_IP:-127.0.0.1}:18790:18790"
     volumes:

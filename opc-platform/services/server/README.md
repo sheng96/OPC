@@ -37,6 +37,32 @@ BUDDY_URLS=
 
 仅限可信私网，避免公网端口转发。WebSocket RPC 使用应用层加密，初始配对和部分上传、下载依赖 HTTP 传输。普通局域网 HTTP 没有传输加密，敏感数据建议通过 Tailscale 或带有效证书的 HTTPS 访问。反向代理需支持 `/ws` 升级、`/api/` 和长连接。
 
+### 通过代理访问外网（可选）
+
+如果服务器需要通过代理访问外网，在 `.env` 中填写代理地址，`compose.yaml` 会把它同时传给镜像构建和 Buddy 运行环境：
+
+```dotenv
+HTTP_PROXY=http://192.168.1.10:7890
+HTTPS_PROXY=http://192.168.1.10:7890
+NO_PROXY=localhost,127.0.0.1,::1
+```
+
+把示例地址替换成实际代理地址。代理运行在同一台 NAS 的容器里时，不要填写 `127.0.0.1`（构建容器里的 `127.0.0.1` 指向构建容器自身），请填写 NAS 的局域网 IP，并确保代理允许局域网连接。
+
+Docker 引擎拉取基础镜像 `node:22-bookworm` 和 `node:22-bookworm-slim` 也需要代理。Docker 23+ 可在 `/etc/docker/daemon.json` 中合并以下配置：
+
+```json
+{
+  "proxies": {
+    "http-proxy": "http://192.168.1.10:7890",
+    "https-proxy": "http://192.168.1.10:7890",
+    "no-proxy": "localhost,127.0.0.1"
+  }
+}
+```
+
+同时移除失效的 `registry-mirrors`（如 `docker.fnnas.com`），保存后执行 `sudo systemctl restart docker`。使用旧版 Docker 时，改为在 `/etc/systemd/system/docker.service.d/http-proxy.conf` 中为 `docker.service` 配置 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量。
+
 ### 启动与验证
 
 ```sh
