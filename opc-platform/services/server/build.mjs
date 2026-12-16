@@ -12,5 +12,5 @@ const bundle = await rolldown({
   external: (id) => !isAbsolute(id) && !id.startsWith('.') && !id.startsWith('@opc/'),
 });
 const { output } = await bundle.write({ dir: resolve(here, 'dist'), format: 'es', entryFileNames: '[name].mjs', chunkFileNames: '[name]-[hash].mjs' });
-if (output.some(chunk => chunk.type === 'chunk' && [...chunk.imports, ...chunk.dynamicImports].includes('electron'))) throw new Error('NAS 后端不能依赖 Electron');
+if (output.some(chunk => chunk.type === 'chunk' && [...chunk.imports, ...chunk.dynamicImports].includes('electron'))) throw new Error('服务器后端不能依赖 Electron');
 await bundle.close();

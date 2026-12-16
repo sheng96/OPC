@@ -25,13 +25,13 @@ import {
   submitMcpLoginRedirectUrl,
 } from "@opc/core/mcp/auth";
 
-export function createNasMcpApi(userData: string, work: WorkService, notify: (payload: unknown) => void) {
+export function createServerMcpApi(userData: string, work: WorkService, notify: (payload: unknown) => void) {
   const appPaths = { userData };
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const ipcMain = { handle(channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) {
     handlers.set(channel, (...args) => fn(undefined, ...args));
   } };
-  const shell = { openExternal: async (url: string) => notify({ providerId: "mcp", text: "打开链接完成 NAS 的 MCP 授权", url }) };
+  const shell = { openExternal: async (url: string) => notify({ providerId: "mcp", text: "打开链接完成服务器的 MCP 授权", url }) };
   const mcpOptions = () => ({ userDataDir: appPaths.userData });
   const reloadMcp = async () => {
     await closeAllMcpConnections();

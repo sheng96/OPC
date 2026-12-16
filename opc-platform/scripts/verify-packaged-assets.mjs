@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Verify the remote-only desktop package: UI and local shell, never NAS business modules. */
+/** Verify the remote-only desktop package: UI and local shell, never server business modules. */
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';

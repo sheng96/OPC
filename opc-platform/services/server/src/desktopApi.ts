@@ -56,7 +56,7 @@ export interface DesktopApiDeps {
   routerControls?: DesktopAdapter;
   /** Catalog is not a ModelConfigService instance method. */
   getModelCatalog?: () => unknown | Promise<unknown>;
-  publish?: (topic: "nas:event", event: DesktopEvent) => void;
+  publish?: (topic: "server:event", event: DesktopEvent) => void;
   onModelsChanged?: () => void | Promise<void>;
   subscribeEvents?: (emit: (channel: DesktopEventChannel, payload: unknown) => void) => () => void;
 }
@@ -219,7 +219,7 @@ function validateArgs(channel: string, args: readonly unknown[], rules: string) 
 }
 export function createDesktopApi(deps: DesktopApiDeps) {
   let disposed = false; const cleanups: (() => void)[] = [];
-  const emit = (channel: DesktopEventChannel, payload: unknown) => { if (!disposed) deps.publish?.("nas:event", { channel, payload: encodeDesktopValue(payload) }); };
+  const emit = (channel: DesktopEventChannel, payload: unknown) => { if (!disposed) deps.publish?.("server:event", { channel, payload: encodeDesktopValue(payload) }); };
   if (deps.chat?.subscribe) cleanups.push(deps.chat.subscribe(value => emit("chat:snapshot", value)));
   if (deps.work?.subscribe) cleanups.push(deps.work.subscribe(value => emit("work:taskChanged", value)));
   if (deps.work?.subscribeProgress) cleanups.push(deps.work.subscribeProgress(value => emit("work:progress", value)));
@@ -231,7 +231,7 @@ export function createDesktopApi(deps: DesktopApiDeps) {
   if (deps.subscribeEvents) cleanups.push(deps.subscribeEvents(emit));
   async function invoke(request: DesktopInvokeRequest | unknown, tier?: RemoteCapabilityTier, context?: DesktopInvocationContext): Promise<unknown> {
     // Check trust before parsing or invoking any configuration/secret-capable service.
-    if (tier !== "desktop") throw new DesktopApiError("FORBIDDEN", "nas.invoke requires an explicitly trusted private desktop device");
+    if (tier !== "desktop") throw new DesktopApiError("FORBIDDEN", "server.invoke requires an explicitly trusted private desktop device");
     if (context && context.tier !== tier) throw new DesktopApiError("FORBIDDEN", "Desktop device context tier mismatch");
     if (disposed) throw new DesktopApiError("SERVICE_UNAVAILABLE", "Desktop API disposed");
     if (!object(request) || typeof request.channel !== "string" || !Array.isArray(request.args)) throw new DesktopApiError("INVALID_PARAMS", "Expected {channel,args}");
@@ -279,7 +279,7 @@ export function createDesktopApi(deps: DesktopApiDeps) {
   return { invoke, dispose() { if (disposed) return; disposed = true; for (const cleanup of cleanups.splice(0).reverse()) cleanup(); } };
 }
 
-/** Pure NAS equivalent of desktop IPC MCP draft conversion, including secret extraction. */
+/** Pure server equivalent of desktop IPC MCP draft conversion, including secret extraction. */
 function sanitizeStringMap(raw: unknown): Record<string, string> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const entries = Object.entries(raw as Record<string, unknown>)

@@ -2,7 +2,7 @@ services:
   buddy:
     build:
       context: ../..
-      dockerfile: services/nas/Dockerfile
+      dockerfile: services/server/Dockerfile
       target: ${BUDDY_IMAGE_TARGET:-server}
     restart: unless-stopped
     init: true

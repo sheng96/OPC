@@ -6,7 +6,7 @@
 
 简体中文 · [English](./README.en.md)
 
-**部署入口**　[在 VPS 上用 Docker Compose 部署并配对设备](./opc-platform/services/nas/README.md)。默认只运行后端。电脑和手机通过 Tailscale 或局域网连接同一工作区。
+**部署入口**　[在 VPS 或 NAS 上用 Docker Compose 部署并配对设备](./opc-platform/services/server/README.md)。默认只运行后端。电脑和手机通过 Tailscale 或局域网连接同一工作区。
 
 
 [![Electron](https://img.shields.io/badge/Electron-43.1-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
@@ -53,7 +53,7 @@
 
 ## 我为什么想做 Buddy
 
-> **当前版本仅提供 NAS 远程模式**：业务由 NAS 上的 `@opc/core` 执行，电脑使用 Buddy Remote（原 React 桌面界面），手机连接同一 NAS。电脑本机桥仅提供窗口、打开外链与主动选择文件上传，不提供本地业务后端、桌面控制、图形浏览器接管、离线 OCR、桌宠或系统通知。下方截图与案例包含历史版本展示，不代表这些本机能力在当前版本可用。
+> **当前版本采用前后端分离的远程模式**：业务由自托管服务器上的 `@opc/core` 执行，电脑使用 Buddy Remote（原 React 桌面界面），手机连接同一服务器。电脑本机桥仅提供窗口、打开外链与主动选择文件上传，不提供本地业务后端、桌面控制、图形浏览器接管、离线 OCR、桌宠或系统通知。下方截图与案例包含历史版本展示，不代表这些本机能力在当前版本可用。
 
 这几年见过了不少 AI Agent 工具，但用下来总觉得有一道很明显的门槛：它们大多数都是程序员根据自己的习惯设计出来的——界面里喜欢夹杂着代码块、终端命令、一长串工具调用日志等，对于平时不写代码的人来说看着很懵，也不太知道该怎么下手，很容易一下子就劝退普通用户使用 AI。
 
@@ -65,7 +65,7 @@
 
 - **面向日常事务，而不是面向写代码**：重点解决整理资料、写文档/表格/PPT、处理附件、定好日常提醒与监听汇总、代查网页或跨应用整理信息这些每天都会遇到的事。
 - **把执行过程藏在后面，把成品放在前面**：你可以像和助理聊天一样交代目标，过程中它自己查资料、整理格式、检查成果，不需要你一句句催；只有真正需要你扫码、登录或做关键选择时，才会弹出简单直观的确认卡片请你拍板。
-- **多设备共享工作区**：电脑与手机连接同一 NAS，业务在 NAS 后台执行，电脑关机不影响任务与计划。
+- **多设备共享工作区**：电脑与手机连接同一服务器，业务在服务器后台执行，电脑关机不影响任务与计划。
 
 ---
 
@@ -80,7 +80,7 @@ flowchart LR
 
 - **轻聊和派事都在同一个对话里**：简单问题直接回答；碰到耗时多、步骤繁琐的任务，它会悄悄在后台处理，你随时可以切去干别的事，或者继续问它其他问题。
 - **结果直接能看能用**：生成的 Word、Excel、PPT、PDF、Markdown、图片与视频会以成品卡片或内嵌预览形式呈现，并自动归入产出库，不用翻找目录或看终端输出。
-- **记住你的习惯**：通过 NAS 工作区中的 Markdown 长期记忆（个人画像、长期铁律、避坑手册与专题笔记），它会持续记住你的称呼、偏好与规范，下次不用重复交代背景。
+- **记住你的习惯**：通过服务器工作区中的 Markdown 长期记忆（个人画像、长期铁律、避坑手册与专题笔记），它会持续记住你的称呼、偏好与规范，下次不用重复交代背景。
 
 ---
 
@@ -150,7 +150,7 @@ flowchart LR
 
 ### 手机远程协同（Buddy Mobile）
 
-配套 **Buddy Mobile（Android / Capacitor，也支持手机浏览器）** 连接同一 NAS 工作区，通过加密 RPC（ECDH P-256 + AES-256-GCM）发消息、查看计划、任务及产出。手机使用 `standard` 权限，不获得可信电脑的配置管理权限，也不能操作电脑桌面。设置 `BUDDY_IMAGE_TARGET=with-mobile` 后，浏览器入口为 `/mobile/`，必须使用有效 HTTPS；部署与配对步骤见[部署指南](./opc-platform/services/nas/README.md)。
+配套 **Buddy Mobile（Android / Capacitor，也支持手机浏览器）** 连接同一服务器工作区，通过加密 RPC（ECDH P-256 + AES-256-GCM）发消息、查看计划、任务及产出。手机使用 `standard` 权限，不获得可信电脑的配置管理权限，也不能操作电脑桌面。设置 `BUDDY_IMAGE_TARGET=with-mobile` 后，浏览器入口为 `/mobile/`，必须使用有效 HTTPS；部署与配对步骤见[部署指南](./opc-platform/services/server/README.md)。
 
 <div align="center">
 <table>
@@ -158,12 +158,12 @@ flowchart LR
     <td width="50%" align="center" valign="top">
       <img src="./opc-platform/vedios/buddy_phone_chat.png" alt="Buddy Mobile 手机端对话与语音交互界面" width="270" />
       <br />
-      <sub><strong>手机端对话</strong>：连接 NAS 共享工作区（历史界面展示）</sub>
+      <sub><strong>手机端对话</strong>：连接服务器共享工作区（历史界面展示）</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="./opc-platform/vedios/buddy_phone_library.png" alt="Buddy Mobile 手机端产出库文档列表" width="270" />
       <br />
-      <sub><strong>手机端产出库</strong>：随时查阅 NAS 生成的分析报告</sub>
+      <sub><strong>手机端产出库</strong>：随时查阅服务器生成的分析报告</sub>
     </td>
   </tr>
 </table>
@@ -185,30 +185,30 @@ flowchart LR
 - 把零散想法、会议纪要、多份网页或文档汇总成结构清晰的汇报、文案或行动清单；表格结果支持直接复制 TSV 或导出 CSV。
 - 支持生成并直接在应用内预览 **Word（`.docx`）、Excel（`.xlsx`）、PPT（`.pptx`）、PDF、Markdown、图片与视频**。
 - **划词多语种翻译**：在聊天消息或 Markdown/文本预览中划选文本或右键呼出翻译浮窗，支持 14 种语言、流式译文展示，并可在设置中为翻译指定独立轻量化模型。
-- 图片需主动上传到 NAS；当前客户端不提供本机离线 OCR 或截屏识别。
+- 图片需主动上传到服务器；当前客户端不提供本机离线 OCR 或截屏识别。
 
 ### 2. 定时计划与持续实时监听
 - 用自然语言或可视化面板设定一次性提醒，或每天、工作日、每周、每月的固定任务，到点自动执行并把结果送回对话或外部渠道。
-- **实时监听（Live Watchers）** 的 HTTP 轮询、WebSocket、SSE、Webhook 与文件观测由 NAS 执行；文件路径属于 NAS 工作区，不是客户端电脑。受控图形浏览器与电脑桌面能力当前不提供。
+- **实时监听（Live Watchers）** 的 HTTP 轮询、WebSocket、SSE、Webhook 与文件观测由服务器执行；文件路径属于服务器工作区，不是客户端电脑。受控图形浏览器与电脑桌面能力当前不提供。
 
-### 3. 在 NAS 后台处理任务与扩展
-- 任务、模型调用和支持的网络工具在 NAS 执行；历史案例中的图形浏览器接管、桌面操作与扫码支付流程不是当前远程客户端承诺的能力。
+### 3. 在服务器后台处理任务与扩展
+- 任务、模型调用和支持的网络工具在服务器执行；历史案例中的图形浏览器接管、桌面操作与扫码支付流程不是当前远程客户端承诺的能力。
 - 支持按需连接 MCP 扩展与内置技能包（Office 文档加工、合同阅读、差旅规划、照片隐私脱敏、音视频处理等）。
 
 ### 4. 在你常用的聊天工具与手机端呼唤它
 - 除桌面应用外，支持接入 **飞书 / Lark、钉钉、企业微信、Slack、Telegram、QQ 机器人、GitHub**。
-- 配套 **Buddy Mobile**，出门在外也能通过可信私网或有效 HTTPS 连接 NAS 共享工作区。
+- 配套 **Buddy Mobile**，出门在外也能通过可信私网或有效 HTTPS 连接服务器共享工作区。
 
 ### 5. 透明记忆与共享设置
-- **先连接再使用**：打开电脑客户端后先配对 NAS，并由管理员批准为 `desktop`，再进入原桌面业务界面和模型设置。模型服务仍需自备 API Key 或账号授权。
-- **透明可控的长期记忆（Markdown-First）**：个人画像、长期铁律、避坑手册与专题笔记以 Markdown 存放在 NAS 数据卷中并支持快照回滚，不会自动读取客户端电脑文件。
+- **先连接再使用**：打开电脑客户端后先配对服务器，并由管理员批准为 `desktop`，再进入原桌面业务界面和模型设置。模型服务仍需自备 API Key 或账号授权。
+- **透明可控的长期记忆（Markdown-First）**：个人画像、长期铁律、避坑手册与专题笔记以 Markdown 存放在服务器数据卷中并支持快照回滚，不会自动读取客户端电脑文件。
 - 当前版本不提供独立桌宠或本机系统通知。
 
 ---
 
 ## 仓库说明与项目结构
 
-当前唯一运行架构为 **`@opc/core` 业务 → NAS Node 服务 → Buddy Remote 原 React 桌面界面 / Buddy Mobile 手机端**。[部署指南](./opc-platform/services/nas/README.md)介绍了如何通过 `services/nas/compose.yaml` 部署后端，以及用局域网、Tailscale 或有效 HTTPS 配对客户端。核心业务只有 `packages/core` 一份源码，不再保留原桌面本地模式或兼容主进程 facade。
+当前唯一运行架构为 **`@opc/core` 业务 → 服务器 Node 服务 → Buddy Remote 原 React 桌面界面 / Buddy Mobile 手机端**。[部署指南](./opc-platform/services/server/README.md)介绍了如何通过 `services/server/compose.yaml` 部署后端，以及用局域网、Tailscale 或有效 HTTPS 配对客户端。核心业务只有 `packages/core` 一份源码，不再保留原桌面本地模式或兼容主进程 facade。
 
 > Git 仓库初始化在当前根目录 `OPC/`，主应用与子包均位于 [`./opc-platform/`](./opc-platform) 下。
 
@@ -220,14 +220,14 @@ OPC/
 └── opc-platform/                     # Buddy 全平台工作区
     ├── apps/
     │   ├── remote-desktop/           # 唯一 Electron 电脑客户端，仅本机窗口/外链/文件上传桥
-    │   ├── renderer/src/             # 原 React 19 桌面业务界面，必须连接 NAS
+    │   ├── renderer/src/             # 原 React 19 桌面业务界面，必须连接服务器
     │   └── mobile/src/               # Buddy Mobile（Android / Capacitor 与手机浏览器）
     ├── packages/
     │   ├── core/                     # 不依赖 Electron 的核心业务、存储和任务运行时
     │   ├── shared/                   # 共享领域类型、IPC 契约与通用工具
-    │   └── remote-protocol/          # NAS 与电脑/手机的端到端加密通信协议
+    │   └── remote-protocol/          # 服务器与电脑/手机的端到端加密通信协议
     ├── services/
-    │   ├── nas/                      # 可独立运行的 Node 后端、Docker Compose 与设备管理
+    │   ├── server/                   # 可独立运行的 Node 后端、Docker Compose 与设备管理
     │   └── relay/                    # 零知识加密 WebSocket 中继服务（Docker 可自部署）
     ├── resources/
     │   ├── skills/                   # 内置通用技能（合同阅读、差旅、会议纪要、文件整理、视频制作等）
@@ -248,7 +248,7 @@ OPC/
 
 - **Node.js**：`>= 22.19.0`
 - **pnpm**：建议使用 `pnpm@10.x`（项目配置为 `pnpm@10.15.0`）
-- **原生模块编译环境**（仅本机运行或测试 NAS Node 后端时需要 `better-sqlite3` 的 Node ABI；客户端不启动本地 SQLite 后端）：
+- **原生模块编译环境**（仅本机运行或测试服务器 Node 后端时需要 `better-sqlite3` 的 Node ABI；客户端不启动本地 SQLite 后端）：
   - **Windows**：Visual Studio 生成工具（桌面 C++ 开发）与 Python
   - **macOS**：Xcode Command Line Tools（`xcode-select --install`）
   - **Linux**：`build-essential`、`python3`、`make`
@@ -265,14 +265,14 @@ cd OPC/opc-platform
 # 3. 安装依赖（客户端不需要离线 OCR 模型）
 pnpm install
 
-# 4. 先按 services/nas/README.md 部署 NAS，再启动远程客户端
+# 4. 先按 services/server/README.md 部署服务器，再启动远程客户端
 pnpm dev
 ```
 
 ### 常用脚本（在 `OPC/opc-platform/` 下执行）
 
 ```bash
-pnpm dev           # 构建并启动唯一 Buddy Remote 客户端，必须连接 NAS
+pnpm dev           # 构建并启动唯一 Buddy Remote 客户端，必须连接服务器
 pnpm build         # 构建 Buddy Remote（原 React 桌面界面 + 最小本机桥）
 pnpm start         # 启动已构建的 Buddy Remote 客户端
 pnpm pack:mac      # 打包 macOS .app（未签名）
@@ -281,9 +281,9 @@ pnpm dist:win      # 打包 Windows NSIS 安装包
 pnpm dist:linux    # 打包 Linux AppImage / deb / rpm
 pnpm mobile:dev    # 启动 Buddy Mobile 前端开发调试
 pnpm mobile:apk:android # 构建 Android 安装包
-pnpm nas:pack      # 生成独立后端部署包
-pnpm nas:build     # 构建独立 NAS Node 后端
-pnpm nas:mobile    # 构建 NAS 提供的 /mobile/ 手机静态界面
+pnpm server:pack   # 生成独立后端部署包
+pnpm server:build  # 构建独立服务器 Node 后端
+pnpm server:mobile # 构建服务器提供的 /mobile/ 手机静态界面
 pnpm typecheck     # TypeScript 全量类型检查
 pnpm lint          # ESLint 代码规范检查（--max-warnings 0）
 pnpm test          # Vitest 单元测试
@@ -295,7 +295,7 @@ pnpm test          # Vitest 单元测试
 
 Buddy 目前处于**早期快速迭代阶段**，默认 `dev/build/start/dist:win` 已统一到远程客户端，不再运行旧 electron-vite 本地后端：
 
-- 对话、后台任务、模型配置、记忆、渠道、计划与产出由 NAS 和核心包持有；电脑与手机只连接这一份工作区。需自备模型服务 API Key 或对应账号授权（未内置免费额度）。
+- 对话、后台任务、模型配置、记忆、渠道、计划与产出由服务器和核心包持有；电脑与手机只连接这一份工作区。需自备模型服务 API Key 或对应账号授权（未内置免费额度）。
 - 截图与案例来自历史版本。部署新版本时，请按部署指南验证服务健康状态并为每台设备单独配对。
 
 ---
@@ -305,7 +305,7 @@ Buddy 目前处于**早期快速迭代阶段**，默认 `dev/build/start/dist:wi
 - [ ] 让界面继续“少一点参数、多一点直接能用的结果”，进一步隐藏非技术用户不需要看到的内部状态
 - [ ] 提供 Windows / macOS / Linux 开箱即用的正式签名安装包，降低非开发者安装门槛
 - [ ] 打磨更多面向日常办公与信息整理的预设模板和技能场景
-- [ ] 完成单一 NAS 远程模式的电脑安装、容器部署与 iOS/Android HTTPS 浏览器实机回归
+- [ ] 完成自托管远程模式的电脑安装、容器部署与 iOS/Android HTTPS 浏览器实机回归
 - [x] 补全并确定仓库根目录的非商用许可协议（[`LICENSE`](./LICENSE)，PolyForm-Noncommercial-1.0.0）
 
 ---

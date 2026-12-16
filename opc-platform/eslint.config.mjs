@@ -116,7 +116,7 @@ export default tseslint.config(
   {
     // `resources/ocr` holds downloaded model data and a minified ONNX Runtime
     // Emscripten bundle, neither of which is our source.
-    ignores: ['**/node_modules/**', 'out/**', 'release/**', '**/dist/**', 'coverage/**', 'resources/**', 'apps/mobile/android/**', 'services/nas/mobile-ui/**', 'apps/remote-desktop/.checks/**'],
+    ignores: ['**/node_modules/**', 'out/**', 'release/**', '**/dist/**', 'coverage/**', 'resources/**', 'apps/mobile/android/**', 'services/server/mobile-ui/**', 'apps/remote-desktop/.checks/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -162,9 +162,9 @@ export default tseslint.config(
       ],
     },
   },
-  // The NAS/core business runtime must not reach into the UI.
+  // The server/core business runtime must not reach into the UI.
   {
-    files: ['packages/core/src/**/*.ts', 'services/nas/src/**/*.ts'],
+    files: ['packages/core/src/**/*.ts', 'services/server/src/**/*.ts'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
         'error',

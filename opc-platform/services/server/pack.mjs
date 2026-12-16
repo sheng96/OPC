@@ -28,23 +28,23 @@ for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.n
 }
 for (const file of ['Dockerfile', 'Dockerfile.dockerignore', 'compose.yaml', '.env.example', 'admin.mjs',
   'check-deps.mjs', 'build.mjs', 'README.md', 'tsconfig.json']) {
-  await add('services/nas/' + file);
+  await add('services/server/' + file);
 }
 for (const pkg of ['core', 'shared', 'remote-protocol']) {
   await add('packages/' + pkg + '/package.json');
   await add('packages/' + pkg + '/tsconfig.json');
   await tree('packages/' + pkg + '/src');
 }
-await tree('services/nas/src');
+await tree('services/server/src');
 await tree('resources/skills');
 await tree('resources/skill-packs');
 if (mobile) {
-  await add('services/nas/build-mobile.mjs');
+  await add('services/server/build-mobile.mjs');
   for (const file of ['index.html', 'package.json', 'tsconfig.json']) await add('apps/mobile/' + file);
   await tree('apps/mobile/src');
 }
 
-const output = resolve(root, 'release', mobile ? 'Buddy-VPS-With-Mobile.zip' : 'Buddy-VPS-Server.zip');
+const output = resolve(root, 'release', mobile ? 'Buddy-Server-With-Mobile.zip' : 'Buddy-Server.zip');
 await mkdir(resolve(root, 'release'), { recursive: true });
 await writeFile(output, await archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 console.log(output);

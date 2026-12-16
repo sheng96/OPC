@@ -13,7 +13,7 @@ async function request(url: string, method = "GET") {
   const handled = await createMobileAssetHandler(root)({ url, method } as IncomingMessage, res as unknown as ServerResponse);
   return { ...state, handled };
 }
-describe("NAS mobile assets", () => {
+describe("Server mobile assets", () => {
   it("serves only a public mobile shell, with CSP hash and nosniff", async () => { const res = await request("/mobile/"); expect(res.status).toBe(200); expect(res.headers["Content-Security-Policy"]).toContain("sha256-"); expect(res.headers["Cache-Control"]).toBe("no-store"); expect(res.headers["X-Content-Type-Options"]).toBe("nosniff"); });
   it("serves typed compiled assets and HEAD without a body", async () => { const res = await request("/mobile/assets/app.js", "HEAD"); expect(res.status).toBe(200); expect(res.headers["Content-Type"]).toContain("javascript"); expect(res.headers["Content-Length"]).toBe(4); expect(res.body).toBeUndefined(); });
   it("redirects to the trailing slash and ignores API requests", async () => { expect((await request("/mobile")).headers.Location).toBe("/mobile/"); expect((await request("/api/health")).handled).toBe(false); });

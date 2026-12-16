@@ -103,9 +103,9 @@ jobs:
         run: |
           npm rebuild better-sqlite3
           pnpm typecheck
-          pnpm exec vitest run scripts/ services/nas/src/ packages/remote-protocol/src/
+          pnpm exec vitest run scripts/ services/server/src/ packages/remote-protocol/src/
           pnpm remote:test
-          pnpm nas:smoke
+          pnpm server:smoke
           pnpm build
 
   build-clients:

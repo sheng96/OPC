@@ -98,7 +98,7 @@ export type RemoteEventTopic =
   | 'work:progress'
   | 'router:scheduleChanged'
   | 'speech:stream'
-  | 'nas:event'
+  | 'server:event'
   | 'host:status'
   | 'host:endpoints';
 

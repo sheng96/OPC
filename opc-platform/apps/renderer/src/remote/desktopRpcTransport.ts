@@ -7,7 +7,7 @@ export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'>;
 declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
 type EventHandler<T> = (event: undefined, payload: T) => void;
 
-// Native host operations cannot accidentally act on the NAS filesystem or desktop.
+// Native host operations cannot accidentally act on the server filesystem or desktop.
 const nativeGroups = new Set(['buddy', 'wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
 const nativeChannels = new Set<string>([
   IPC.app.openLocalPath, IPC.app.revealLocalPath, IPC.models.getKey,
@@ -29,12 +29,12 @@ export class DesktopRpcTransport {
     const special = await this.invokeStandard(channel, args);
     if (special.handled) return special.value as T;
     // This is the single trust boundary; all public methods have explicit OpcBridge signatures.
-    const result = await this.remote.call<unknown>('nas.invoke', { channel, args: encodeDesktopValue(args) }, { timeoutMs: 60_000 });
+    const result = await this.remote.call<unknown>('server.invoke', { channel, args: encodeDesktopValue(args) }, { timeoutMs: 60_000 });
     return this.resolveUrls(decodeDesktopValue(result)) as T;
   }
   on<T>(channel: string, handler: EventHandler<T>): void {
     if (nativeGroups.has(channel.split(':')[0] ?? '')) return;
-    const off = this.remote.on<unknown>('nas:event', (frame) => {
+    const off = this.remote.on<unknown>('server:event', (frame) => {
       if (!frame || typeof frame !== 'object' || !('channel' in frame) || !('payload' in frame)) return;
       if (frame.channel === channel) handler(undefined, this.resolveUrls(decodeDesktopValue(frame.payload)) as T);
     });

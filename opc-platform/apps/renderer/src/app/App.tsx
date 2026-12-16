@@ -30,7 +30,7 @@ export function App() {
   const onboardingOpen = useOnboardingOpen();
   useEffect(() => installScrollReveal(), []);
 
-  if (!window.opc) throw new Error('尚未连接 NAS，无法运行桌面业务界面。');
+  if (!window.opc) throw new Error('尚未连接服务器，无法运行桌面业务界面。');
 
   return (
     <HashRouter>

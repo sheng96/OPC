@@ -6,13 +6,13 @@ import { setWorkTransport } from '@/shared/api/workTransport';
 /**
  * Composition root for data plumbing.
  *
- * Installed only after the mandatory NAS session has authenticated and received
+ * Installed only after the mandatory server session has authenticated and received
  * server-granted desktop permissions. There is no local business data layer.
  */
 export function bootstrap(): void {
   const bridge = window.opc;
   if (!bridge) {
-    throw new Error('尚未完成 NAS 认证，无法初始化桌面业务。');
+    throw new Error('尚未完成服务器认证，无法初始化桌面业务。');
   }
 
   document.documentElement.dataset.shell = 'electron';

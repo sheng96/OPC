@@ -5,10 +5,10 @@ import { version } from '../../../package.json';
 import { configureKey, decryptSecret, encryptSecret } from './keyCipher';
 import { startAdmin } from './admin';
 import { createMobileAssetHandler } from './mobileAssets';
-import { createNasNetwork } from './network';
+import { createServerNetwork } from './network';
 import { ShellExecutionSettingsStore } from '@opc/core/sandbox/settings';
 import { createDesktopApi } from './desktopApi';
-import { createNasMcpApi } from './mcpApi';
+import { createServerMcpApi } from './mcpApi';
 import type { RemoteRpcContext } from '@opc/core/remote/coreRpcRouter';
 import { IPC } from '@opc/shared/ipc';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
@@ -64,7 +64,7 @@ function readConfig() {
   const port = Number(process.env.BUDDY_PORT || 18790);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('BUDDY_PORT 无效');
   const urls = (process.env.BUDDY_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!urls.length) throw new Error('请设置 BUDDY_URLS 为客户端可达的 NAS 地址');
+  if (!urls.length) throw new Error('请设置 BUDDY_URLS 为客户端可达的服务器地址');
   const advertisedUrls = urls.map((value) => {
     const url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
@@ -94,23 +94,23 @@ async function start() {
     mkdirSync(dir, { recursive: true });
   }
   const db = openCompanyDatabase(appPaths.database);
-  const check = db.prepare("SELECT value FROM app_setting WHERE key = 'nas.key_check'").get() as { value: string } | undefined;
+  const check = db.prepare("SELECT value FROM app_setting WHERE key = 'server.key_check'").get() as { value: string } | undefined;
   if (check) {
     try {
-      if (decryptSecret(Buffer.from(check.value, 'base64')) !== 'buddy-nas') throw new Error();
+      if (decryptSecret(Buffer.from(check.value, 'base64')) !== 'buddy-server') throw new Error();
     } catch {
       throw new Error('BUDDY_MASTER_KEY 与数据卷不匹配，请恢复原密钥');
     }
   } else {
-    db.prepare("INSERT INTO app_setting (key, value, updated_at) VALUES ('nas.key_check', ?, ?)").run(encryptSecret('buddy-nas').toString('base64'), Date.now());
+    db.prepare("INSERT INTO app_setting (key, value, updated_at) VALUES ('server.key_check', ?, ?)").run(encryptSecret('buddy-server').toString('base64'), Date.now());
   }
-  const networkRuntime = createNasNetwork(db, { encrypt: encryptSecret, decrypt: decryptSecret });
+  const networkRuntime = createServerNetwork(db, { encrypt: encryptSecret, decrypt: decryptSecret });
   const network = networkRuntime.client;
   const modelConfig = new ModelConfigService(db, undefined, network);
   if (config.modelId && config.baseUrl && config.apiKey) {
-    const providerId = 'buddy-nas';
+    const providerId = 'buddy-server';
     const { modelId, baseUrl, apiKey } = config;
-    modelConfig.saveProvider({ id: providerId, name: 'NAS', isCustom: true, api: 'openai-completions', baseUrl, apiKey });
+    modelConfig.saveProvider({ id: providerId, name: 'Buddy Server', isCustom: true, api: 'openai-completions', baseUrl, apiKey });
     if (!modelConfig.listProviders().find((p) => p.id === providerId)?.models.some((m) => m.id === modelId)) {
       modelConfig.addModel(providerId, { id: modelId });
     }
@@ -241,7 +241,7 @@ async function start() {
     chat, work, threads, schedules, company, speech, docPreview, eventHub, ...controls,
     desktopInvoke: (input, ctx) => desktopApi.invoke(input, ctx.tier, ctx),
     workspaceRoot: appPaths.workspaceDir,
-    getAppInfo: () => ({ name: 'Buddy NAS', version, platform: 'linux', userDataPath: '',
+    getAppInfo: () => ({ name: 'Buddy Server', version, platform: 'linux', userDataPath: '',
       versions: { electron: '', chrome: '', node: process.versions.node } }),
     signRemoteAssetPath: (file, device) => gateway.signRemoteAssetPath(file, device),
     issueHttpToken: (device) => gateway.issueHttpTokenForDevice(device),
@@ -259,8 +259,8 @@ async function start() {
     onDeviceDisconnected: (id) => speech.cancelStreamsForOwner(`remote:${id}`),
   });
   const observatory = new ObservatoryService({ work, threads, models: modelConfig, workspaceRoot: appPaths.workspaceDir,
-    getRouterState: () => goalRouter.observatoryState(), openPath: async () => { throw new Error("只能在 NAS 上访问工作区"); },
-    showItemInFolder: () => { throw new Error("只能在 NAS 上访问工作区"); },
+    getRouterState: () => goalRouter.observatoryState(), openPath: async () => { throw new Error("只能在服务器上访问工作区"); },
+    showItemInFolder: () => { throw new Error("只能在服务器上访问工作区"); },
   });
   const desktopApi = createDesktopApi({
     chat, company, work, threads, schedules, triage, models: modelConfig, billingSettings, usage: usageRepository,
@@ -291,7 +291,7 @@ async function start() {
       compactContext: () => controls.routerControls.compactContext(),
       resetContext: (options) => controls.routerControls.resetContext(options as Parameters<typeof controls.routerControls.resetContext>[0]),
     },
-    mcp: createNasMcpApi(config.dir, work, (payload) => publishDesktop(IPC.auth.notifyEvent, encodeDesktopValue(payload))),
+    mcp: createServerMcpApi(config.dir, work, (payload) => publishDesktop(IPC.auth.notifyEvent, encodeDesktopValue(payload))),
     network: networkRuntime.api,
     skillPacks: {
       list: () => skillPacks.list(),
@@ -315,7 +315,7 @@ async function start() {
   function publishDesktop(channel: string, payload: unknown) {
     if (channel === IPC.company.changedEvent) eventHub.publish("company:changed", decodeDesktopValue(payload));
     for (const device of gateway.getStatus().devices) {
-      if (device.online && device.tier === "desktop") gateway.sendDeviceEvent(device.id, "nas:event", { channel, payload });
+      if (device.online && device.tier === "desktop") gateway.sendDeviceEvent(device.id, "server:event", { channel, payload });
     }
   }
   chat.subscribe((snapshot) => eventHub.publish('chat:snapshot', snapshot));
@@ -330,7 +330,7 @@ async function start() {
   realtimeFlows.start();
   void channels.startEnabled();
   if (threads.listPendingEvents(1).length) pushTick();
-  console.log('Buddy NAS ready', config.advertisedUrls);
+  console.log('Buddy Server ready', config.advertisedUrls);
   async function shutdown() {
     if (closing) return;
     closing = true;

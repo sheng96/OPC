@@ -4,7 +4,7 @@ import { NetworkProxyService, type SecretCipher } from "@opc/core/network/proxyS
 import { proxyEnvironment, type ResolvedProxy } from "@opc/core/network/proxyConfig";
 import type { CompanyDatabase } from "@opc/core/data/companyDatabase";
 
-export function createNasNetwork(db: CompanyDatabase, cipher: SecretCipher) {
+export function createServerNetwork(db: CompanyDatabase, cipher: SecretCipher) {
   const originalFetch = globalThis.fetch;
   const inherited = { ...process.env };
   let dispatcher: Dispatcher | undefined;
@@ -20,7 +20,7 @@ export function createNasNetwork(db: CompanyDatabase, cipher: SecretCipher) {
   }
   function agent(config: ResolvedProxy): Dispatcher {
     if (config.mode === "direct") return new Agent();
-    if (config.mode === "manual" && config.protocol === "socks5") throw new Error("NAS 的 Node 代理暂不支持 SOCKS5；请使用 HTTP(S) 代理。");
+    if (config.mode === "manual" && config.protocol === "socks5") throw new Error("服务器的 Node 代理暂不支持 SOCKS5；请使用 HTTP(S) 代理。");
     const env = config.mode === "manual" ? proxyEnvironment(config) : inherited;
     const bypass = ["localhost", "127.0.0.1", "::1", env.NO_PROXY || env.no_proxy || ""].join(",");
     return new EnvHttpProxyAgent({ httpProxy: env.HTTP_PROXY || env.http_proxy || undefined, httpsProxy: env.HTTPS_PROXY || env.https_proxy || undefined, noProxy: bypass });

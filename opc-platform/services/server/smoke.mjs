@@ -11,12 +11,12 @@ import { rolldown } from 'rolldown';
 import { encodeDesktopValue, decodeDesktopValue } from '../../packages/shared/src/desktopTransport.ts';
 
 const bundle = await rolldown({ input: 'apps/mobile/src/transport/remoteOpcBridge.ts', platform: 'node' });
-await bundle.write({ file: 'services/nas/dist/client-test.mjs', format: 'es', codeSplitting: false });
+await bundle.write({ file: 'services/server/dist/client-test.mjs', format: 'es', codeSplitting: false });
 await bundle.close();
 const { RemoteOpcBridge } = await import('./dist/client-test.mjs');
 const storage = new Map();
 globalThis.localStorage = { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) };
-const dir = mkdtempSync(path.join(tmpdir(), 'buddy-nas-'));
+const dir = mkdtempSync(path.join(tmpdir(), 'buddy-server-'));
 const client = new RemoteOpcBridge();
 const extraClients = [];
 const host = '127.0.0.1';
@@ -29,11 +29,11 @@ const key = randomBytes(32).toString('hex');
 let requests = 0;
 const mock = createServer((req, res) => {
   req.resume();
-  if (req.headers.authorization !== 'Bearer nas-test' || req.url !== '/v1/chat/completions') return res.writeHead(400).end();
+  if (req.headers.authorization !== 'Bearer server-test' || req.url !== '/v1/chat/completions') return res.writeHead(400).end();
   requests++;
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const [delta, finish_reason] of [[{ role: 'assistant', content: 'NAS_OK' }, null], [{}, 'stop']]) {
-    const chunk = { id: 'test', object: 'chat.completion.chunk', model: 'nas-model', created: 1, choices: [{ index: 0, delta, finish_reason }] };
+  for (const [delta, finish_reason] of [[{ role: 'assistant', content: 'SERVER_OK' }, null], [{}, 'stop']]) {
+    const chunk = { id: 'test', object: 'chat.completion.chunk', model: 'server-model', created: 1, choices: [{ index: 0, delta, finish_reason }] };
     res.write(`data: ${JSON.stringify(chunk)}\n\n`);
   }
   res.end('data: [DONE]\n\n');
@@ -53,10 +53,10 @@ async function waitFor(check, label) {
 async function start(withModel = true) {
   const template = Object.fromEntries(readFileSync(new URL('./.env.example', import.meta.url), 'utf8')
     .split(/\r?\n/).filter(line => line.startsWith('BUDDY_')).map(line => line.split('=')));
-  child = spawn(process.execPath, ['services/nas/dist/server.mjs'], { stdio: 'inherit', env: {
+  child = spawn(process.execPath, ['services/server/dist/server.mjs'], { stdio: 'inherit', env: {
     ...process.env, ...template, TMPDIR: dir, TMP: dir, TEMP: dir, BUDDY_DATA_DIR: dir, BUDDY_MASTER_KEY: key,
     BUDDY_LOOPBACK: '1', BUDDY_PORT: String(port), BUDDY_URLS: base,
-    ...(withModel ? { BUDDY_MODEL: 'nas-model', BUDDY_API_KEY: 'nas-test', BUDDY_BASE_URL: 'http://' + host + ':' + mock.address().port + '/v1' } : {}),
+    ...(withModel ? { BUDDY_MODEL: 'server-model', BUDDY_API_KEY: 'server-test', BUDDY_BASE_URL: 'http://' + host + ':' + mock.address().port + '/v1' } : {}),
   } });
   return waitFor(() => fetch(`${base}/api/health`).then((r) => r.json()).catch(() => null), 'health');
 }
@@ -88,7 +88,7 @@ try {
   const paired = await pairing;
   await client.waitUntilConnected();
   assert.equal(paired.hostId, health.hostId);
-  assert.equal((await client.call('app.getInfo')).name, 'Buddy NAS');
+  assert.equal((await client.call('app.getInfo')).name, 'Buddy Server');
   assert.deepEqual(await client.call('router.listSchedules'), []);
   const schedule = await client.call('router.createSchedule', {
     title: '提醒', instruction: '检查状态', timezone: 'UTC', rule: { kind: 'once', at: Date.now() + 120_000 },
@@ -96,13 +96,13 @@ try {
   const uploaded = await client.uploadAttachment(new Blob(['test']), 'demo.txt', 'text/plain');
   assert.equal(uploaded.size, 4);
   assert.equal(uploaded.name, 'demo.txt');
-  assert.ok((await client.call('chat.sendMessage', { text: '请回复 NAS_OK_TEST_REQUEST' })).ok);
-  await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('NAS_OK"'), 'model reply');
+  assert.ok((await client.call('chat.sendMessage', { text: '请回复 SERVER_OK_TEST_REQUEST' })).ok);
+  await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('SERVER_OK"'), 'model reply');
   assert.ok(requests > 0);
   const home = new RemoteOpcBridge();
   const office = new RemoteOpcBridge();
   extraClients.push(home, office);
-  const invoke = async (remote, channel, ...args) => decodeDesktopValue(await remote.call("nas.invoke", { channel, args: encodeDesktopValue(args) }));
+  const invoke = async (remote, channel, ...args) => decodeDesktopValue(await remote.call("server.invoke", { channel, args: encodeDesktopValue(args) }));
   async function pairDesktop(remote, name) {
     storage.clear();
     const { manualCode } = await admin("pair");
@@ -128,15 +128,14 @@ try {
   assert.ok(savedOffice.endpoints.some(endpoint => endpoint.url === base));
   assert.equal(home.getState().activeEndpoint.httpBaseUrl, base);
   const desktopEvents = []; const mobileEvents = [];
-  office.on("nas:event", event => desktopEvents.push(event));
-  client.on("nas:event", event => mobileEvents.push(event));
+  office.on("server:event", event => desktopEvents.push(event));
+  client.on("server:event", event => mobileEvents.push(event));
   assert.equal((await invoke(home, "company:update", { userName: "Shared user" })).userName, "Shared user");
   assert.equal((await invoke(office, "company:get")).userName, "Shared user");
   assert.equal((await client.call("company.get")).userName, "Shared user");
   await waitFor(() => desktopEvents.some(e=>e.channel==="company:changed"), "desktop shared event");
   assert.equal(mobileEvents.length, 0);
-  await assert.rejects(client.call("nas.invoke", { channel: "company:get", args: [] }));
-  const snapshots = await invoke(home, "chat:getSnapshot");
+  await assert.rejects(client.call("server.invoke", { channel: "company:get", args: [] }));
   await invoke(home, "chat:sendMessage", { conversationId: (await home.call("chat.ensureAssistant")), text: "Home message" });
   await waitFor(async () => JSON.stringify(await invoke(office, "chat:getSnapshot")).includes("Home message"), "office shared chat");
   assert.ok(JSON.stringify(await client.call("chat.getSnapshot")).includes("Home message"));
@@ -145,7 +144,7 @@ try {
   }
   await invoke(home, "models:setThinking", "low");
   assert.equal(await invoke(office, "models:getThinking"), "low");
-  await assert.rejects(invoke(home, "models:getKey", "buddy-nas"));
+  await assert.rejects(invoke(home, "models:getKey", "buddy-server"));
   await assert.rejects(invoke(home, "chat:sendMessage", { conversationId: await home.call("chat.ensureAssistant"), text: "bad path", attachments: [{ path: "/etc/passwd", name: "secret" }] }));
   home.disconnect(); office.disconnect();
   client.disconnect();
@@ -163,7 +162,7 @@ try {
   assert.equal((await invoke(home, "company:get")).userName, "Shared user");
   home.disconnect();
   assert.equal((await client.call('router.listSchedules'))[0].id, schedule.id);
-  assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('NAS_OK_TEST_REQUEST'));
+  assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('SERVER_OK_TEST_REQUEST'));
   assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
   assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
   console.log('PASS: pairing, encrypted RPC, upload, model reply, restart, schedules, history, revocation');

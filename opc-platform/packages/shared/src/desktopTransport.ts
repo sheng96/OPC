@@ -1,6 +1,6 @@
 /** Configuration-capable business transport: explicitly trusted private desktop devices only. */
-export const DESKTOP_INVOKE_METHOD = 'nas.invoke' as const;
-export const DESKTOP_EVENT_TOPIC = 'nas:event' as const;
+export const DESKTOP_INVOKE_METHOD = 'server.invoke' as const;
+export const DESKTOP_EVENT_TOPIC = 'server:event' as const;
 export const DESKTOP_BUSINESS_CHANNELS = [
   'company:get',
   'company:update',
@@ -178,7 +178,7 @@ export function isDesktopBusinessChannel(value: unknown): value is DesktopBusine
   return typeof value === "string" && channels.has(value);
 }
 
-/** JSON-safe recursive codec. NAS calls encode/decode at the transport boundary, not in services. */
+/** JSON-safe recursive codec. The server calls encode/decode at the transport boundary, not in services. */
 export type DesktopEncodedValue = null | boolean | number | string | DesktopEncodedValue[] | { [key: string]: DesktopEncodedValue };
 const VALUE_TAG = "$opcDesktopValue";
 export function encodeDesktopValue(value: unknown): DesktopEncodedValue {

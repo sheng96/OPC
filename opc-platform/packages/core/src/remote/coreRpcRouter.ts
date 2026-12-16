@@ -158,7 +158,7 @@ export class CoreRpcRouter {
     const p = isObject(params) ? params : {};
 
     switch (method) {
-      case 'nas.invoke':
+      case 'server.invoke':
         if (!this.deps.desktopInvoke) throw new Error('此主机未启用完整桌面 API');
         return this.deps.desktopInvoke(params, ctx);
       case 'app.getInfo':

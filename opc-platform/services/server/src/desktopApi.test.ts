@@ -6,11 +6,11 @@ import { isMethodAllowedForTier, normalizeCapabilityTier, REMOTE_STANDARD_METHOD
 const profile = (name: string): CompanyProfile => ({id:'company',name,domain:'',goal:'',colorId:'ocean',userName:'User',assistantName:'Buddy',replyTone:'balanced',replyDetail:'balanced',replyInstructions:''});
 const provider: ProviderConfig = {id:'provider',name:'Provider',baseUrl:'https://example.com',api:'openai-completions',isCustom:true,hasKey:true,models:[],updatedAt:0};
 describe('desktop business authorization', () => {
-  it('keeps every standard method but never grants nas.invoke to a phone by default', () => {
+  it('keeps every standard method but never grants server.invoke to a phone by default', () => {
     for (const method of REMOTE_STANDARD_METHODS) expect(isMethodAllowedForTier(method, 'standard')).toBe(true);
-    expect(isMethodAllowedForTier('nas.invoke')).toBe(false);
-    expect(isMethodAllowedForTier('nas.invoke', 'standard')).toBe(false);
-    expect(isMethodAllowedForTier('nas.invoke', 'desktop')).toBe(true);
+    expect(isMethodAllowedForTier('server.invoke')).toBe(false);
+    expect(isMethodAllowedForTier('server.invoke', 'standard')).toBe(false);
+    expect(isMethodAllowedForTier('server.invoke', 'desktop')).toBe(true);
     expect(normalizeCapabilityTier('browser_takeover')).toBe('standard');
     expect(normalizeCapabilityTier('desktop')).toBe('desktop');
   });
@@ -36,17 +36,17 @@ describe('desktop business authorization', () => {
 });
 describe('desktop service forwarding', () => {
   it('uses real service return and preserves receiver', async () => {
-    const service = { get() { expect(this).toBe(service); return profile('NAS'); } };
-    const api = createDesktopApi({company:service}); expect(await api.invoke({channel:'company:get',args:[]},'desktop')).toEqual(profile('NAS'));
+    const service = { get() { expect(this).toBe(service); return profile('Server'); } };
+    const api = createDesktopApi({company:service}); expect(await api.invoke({channel:'company:get',args:[]},'desktop')).toEqual(profile('Server'));
   });
   it('propagates real service failures', async () => {
     const api = createDesktopApi({company:{get(){throw new Error('database unavailable');}}});
     await expect(api.invoke({channel:'company:get',args:[]},'desktop')).rejects.toThrow('database unavailable');
   });
-  it('publishes configuration changes as nas:event', async () => {
+  it('publishes configuration changes as server:event', async () => {
     const publish = vi.fn(); const update = vi.fn(() => profile('New')); const api = createDesktopApi({company:{update},publish});
     await api.invoke({channel:'company:update',args:[{name:'New'}]},'desktop');
-    expect(publish).toHaveBeenCalledWith('nas:event',{channel:'company:changed',payload:profile('New')});
+    expect(publish).toHaveBeenCalledWith('server:event',{channel:'company:changed',payload:profile('New')});
   });
   it('adapts repository and memory arguments without fake data', async () => {
     const listThreads = vi.fn(() => []); const search = vi.fn(() => []); const api = createDesktopApi({threads:{listThreads},memoryIndex:{search}});
