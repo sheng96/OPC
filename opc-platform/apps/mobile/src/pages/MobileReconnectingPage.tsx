@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Monitor, QrCode, RefreshCw } from 'lucide-react';
+import { ServerAddressForm } from '../components/ServerAddressForm';
+import { Monitor, Server, RefreshCw } from 'lucide-react';
 import type { AssistantActivityPhase } from '@opc/shared/ipc';
 import { useRemote } from '../app/RemoteContext';
 import { MobileBuddyMark } from '../components/MobileBuddyMark';
@@ -12,26 +13,26 @@ interface MobileReconnectingPageProps {
 }
 
 const RECONNECT_POKE_LINES_ZH = [
-  '我在努力呼唤电脑端哦 ✨',
+  '我在努力呼唤服务器哦 ✨',
   '戳戳我，给信号充点电 ⚡',
-  '确认电脑端 Buddy 开着吗？',
+  '确认服务器 Buddy 开着吗？',
   '连上就立刻带你回去 💬',
 ] as const;
 
 const RECONNECT_POKE_LINES_EN = [
-  'Calling your desktop right now ✨',
+  'Calling your server right now ✨',
   'Poke received — boosting signal ⚡',
-  'Is Buddy open on your computer?',
+  'Is the Buddy server running?',
   'Taking you right back once linked 💬',
 ] as const;
 
 /**
  * Full-screen Meta Muse reconnecting view shown whenever the phone is paired
- * but not currently connected to desktop Buddy:
+ * but not currently connected to server Buddy:
  * - No bottom tab bar or side drawer
  * - Interactive animated center Buddy mascot
  * - Reconnecting state + manual retry directly beneath Buddy
- * - Top-right pill button to jump back to QR pairing setup
+ * - Top-right pill button to jump back to server pairing setup
  */
 export function MobileReconnectingPage({
   onOpenPairing,
@@ -70,13 +71,13 @@ export function MobileReconnectingPage({
   const statusHeading = (() => {
     if (connection.phase === 'authenticating') return t('安全验证中', 'Authenticating');
     if (connection.phase === 'connecting' || connection.phase === 'unpaired') {
-      return t('正在连接桌面端', 'Connecting to desktop');
+      return t('正在连接服务器', 'Connecting to server');
     }
-    if (connection.phase === 'offline') return t('桌面端未连接', 'Desktop offline');
+    if (connection.phase === 'offline') return t('服务器未连接', 'Server offline');
     return t('重连中', 'Reconnecting');
   })();
 
-  const hostLabel = connection.host?.hostName || hostNameFallback || 'Buddy Desktop';
+  const hostLabel = connection.host?.hostName || hostNameFallback || 'Buddy Server';
 
   const handlePoke = () => {
     const line = pokeLines[pokeSeq % pokeLines.length]!;
@@ -109,18 +110,18 @@ export function MobileReconnectingPage({
 
   return (
     <div className="m-reconnect-stage mobile-safe-top mobile-safe-bottom flex h-full min-h-0 flex-1 flex-col justify-between overflow-y-auto px-5 pt-2 pb-6 text-[var(--m-ink)]">
-      {/* Top Bar: Right-aligned Re-pair / QR Setup Capsule */}
+      {/* Top Bar: Right-aligned Re-pair Capsule */}
       <header className="relative z-10 flex items-center justify-end">
         <button
           type="button"
-          aria-label={t('前往扫码重新设置连接', 'Open QR pairing setup')}
+          aria-label={t('重新配对服务器', 'Pair server again')}
           onClick={() => {
             void hapticTap('light');
             onOpenPairing();
           }}
           className="m-float-pill inline-flex h-[44px] items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold text-[var(--m-ink)] transition active:scale-95"
         >
-          <QrCode size={16} strokeWidth={2} className="text-[var(--m-action-link)]" />
+          <Server size={16} strokeWidth={2} className="text-[var(--m-action-link)]" />
           <span>{t('重新配对', 'Re-pair')}</span>
         </button>
       </header>
@@ -202,13 +203,19 @@ export function MobileReconnectingPage({
             <span>{t('立即重试', 'Retry Now')}</span>
           </button>
         </div>
+        {connection.host && (
+          <details className="mt-4 w-full text-sm text-[var(--m-action-link)]">
+            <summary className="cursor-pointer py-2">{t('修改服务器地址', 'Change server URL')}</summary>
+            <ServerAddressForm key={connection.host.hostId} />
+          </details>
+        )}
       </main>
 
       {/* Subtle Bottom Footer Hint */}
       <footer className="relative z-10 text-center text-[11.5px] leading-relaxed text-[var(--m-ink-quaternary)]">
         {t(
-          '端到端加密连接 · 如更换电脑或网络可点右上角扫码重配',
-          'End-to-end encrypted · Tap Re-pair above to scan a new QR code',
+          '更换服务器时可点右上角重新配对',
+          'Tap Re-pair to connect to a different server',
         )}
       </footer>
     </div>

@@ -1,0 +1,16 @@
+**/node_modules
+**/out
+**/dist
+**/mobile-ui
+**/.checks
+**/release
+**/.env*
+**/.pnpm-store
+**/*.db*
+**/*.sqlite*
+**/data/*.json
+**/*.jks
+**/*.keystore
+vedios
+apps/mobile/android
+apps/renderer/src

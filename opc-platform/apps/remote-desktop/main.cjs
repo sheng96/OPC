@@ -1,0 +1,63 @@
+const { app, BrowserWindow, session, ipcMain, shell } = require('electron');
+const path = require('node:path');
+
+const { mkdirSync, mkdtempSync } = require('node:fs');
+app.setName('Buddy Remote');
+const smoke = process.argv.includes('--remote-smoke');
+const userData = smoke ? mkdtempSync(path.join(app.getPath('temp'), 'buddy-check-')) : path.join(app.getPath('appData'), 'Buddy Remote');
+mkdirSync(userData, { recursive: true });
+app.setPath('userData', userData);
+
+function openWindow() {
+  const win = new BrowserWindow({
+    title: 'Buddy Remote', width: 1280, height: 860, minWidth: 960, minHeight: 650,
+    autoHideMenuBar: true,
+    show: !smoke,
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  if (smoke) {
+    win.webContents.on('console-message', (_event, details) => console.log('renderer:', details.message));
+    win.webContents.on('did-fail-load', (_event, code, description) => console.error('load failed:', code, description));
+    win.webContents.on('render-process-gone', (_event, details) => console.error('renderer gone:', details));
+    const timer = setTimeout(() => app.exit(1), 20000);
+    win.webContents.once('did-finish-load', async () => {
+      const ok = await win.webContents.executeJavaScript(
+        "new Promise(resolve => setTimeout(() => resolve(!!document.querySelector('input[type=url]') && !!crypto.subtle), 1200))",
+      );
+      console.log('Remote desktop connection screen / WebCrypto:', ok);
+      clearTimeout(timer);
+      app.exit(ok ? 0 : 1);
+    });
+  }
+  void win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+}
+
+app.whenReady().then(() => {
+  const ownWindow = event => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || event.senderFrame !== event.sender.mainFrame) throw new Error('Unauthorized local window request');
+    return win;
+  };
+  ipcMain.handle('remote-local:appInfo', event => {
+    ownWindow(event);
+    return { name: app.getName(), version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged, userDataPath: app.getPath('userData'), versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node } };
+  });
+  ipcMain.handle('remote-local:openExternal', async (event, value) => {
+    ownWindow(event);
+    try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP(S) external URLs are supported'); await shell.openExternal(url.href); return { ok: true }; }
+    catch (error) { return { ok: false, error: String(error) }; }
+  });
+  ipcMain.handle('remote-local:minimize', event => ownWindow(event).minimize());
+  ipcMain.handle('remote-local:toggleMaximize', event => { const win = ownWindow(event); win.isMaximized() ? win.unmaximize() : win.maximize(); return win.isMaximized(); });
+  ipcMain.handle('remote-local:close', event => ownWindow(event).close());
+  session.defaultSession.setPermissionRequestHandler((_view, permission, callback) => {
+    callback(['clipboard-sanitized-write', 'local-network-access', 'loopback-network'].includes(permission));
+  });
+  openWindow();
+  app.on('activate', () => {
+    if (!BrowserWindow.getAllWindows().length) openWindow();
+  });
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

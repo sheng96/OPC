@@ -1,20 +1,18 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/index.css';
 import '@/shared/i18n';
-import { App } from '@/app/App';
-import { bootstrap } from '@/app/bootstrap';
+const RemoteDesktopRoot = lazy(() => import('@/remote/RemoteDesktopRoot').then(module => ({ default: module.RemoteDesktopRoot })));
 
-// Electron-only: the bridge is the product's data layer, not an optional extra.
-if (window.opc) bootstrap();
+// NAS authentication is mandatory: no local business bootstrap or desktop fallback.
 
 const container = document.getElementById('root');
 if (!container) throw new Error('#root is missing from index.html');
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <Suspense fallback={null}><RemoteDesktopRoot /></Suspense>
   </StrictMode>,
 );

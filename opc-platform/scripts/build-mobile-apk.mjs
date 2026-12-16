@@ -10,12 +10,13 @@
  *   node scripts/build-mobile-apk.mjs
  *   node scripts/build-mobile-apk.mjs --skip-sync
  */
-import { spawnSync } from 'node:child_process';
+import spawn from 'cross-spawn';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const spawnSync = spawn.sync;
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultMobileDir = join(repoRoot, 'apps', 'mobile');
 const defaultAndroidDir = join(defaultMobileDir, 'android');
@@ -60,7 +61,7 @@ export function parseJavaMajorVersion(versionOutput) {
 }
 
 function javaExecutablePath(javaHome, platform) {
-  return join(javaHome, 'bin', platform === 'win32' ? 'java.exe' : 'java');
+  return (platform === 'win32' ? win32 : posix).join(javaHome, 'bin', platform === 'win32' ? 'java.exe' : 'java');
 }
 
 export function readJavaMajorVersion(
@@ -86,7 +87,7 @@ function listJvmHomesInDir(baseDir, platform, existsSyncImpl, readdirSyncImpl) {
       .filter((entry) => entry.isDirectory())
       .map((entry) =>
         platform === 'darwin'
-          ? join(baseDir, entry.name, 'Contents', 'Home')
+          ? posix.join(baseDir, entry.name, 'Contents', 'Home')
           : join(baseDir, entry.name),
       );
   } catch {
@@ -125,7 +126,7 @@ export function listJdkCandidateHomes({
     }
     for (const dir of [
       '/Library/Java/JavaVirtualMachines',
-      join(homeDir, 'Library', 'Java', 'JavaVirtualMachines'),
+      posix.join(homeDir, 'Library', 'Java', 'JavaVirtualMachines'),
     ]) {
       for (const home of listJvmHomesInDir(dir, platform, existsSyncImpl, readdirSyncImpl)) {
         add(home);
@@ -282,13 +283,13 @@ export function buildGradleInvocation(
   const task = release ? 'assembleRelease' : 'assembleDebug';
   if (platform === 'win32') {
     return {
-      command: join(androidDir, 'gradlew.bat'),
+      command: win32.join(androidDir, 'gradlew.bat'),
       args: [task],
     };
   }
   return {
     command: 'sh',
-    args: [join(androidDir, 'gradlew'), task],
+    args: [posix.join(androidDir, 'gradlew'), task],
   };
 }
 

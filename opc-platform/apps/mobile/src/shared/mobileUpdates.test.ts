@@ -20,64 +20,21 @@ describe('mobileUpdates', () => {
     expect(extractAndroidVersion('custom-tag', 'Buddy-0.4.0-android.apk')).toBe('0.4.0');
   });
 
-  it('queries paired desktop first and prefers desktop LAN download when on Wi-Fi', async () => {
-    const bridge = {
-      getState: () => ({
-        phase: 'connected' as const,
-        host: null,
-        activeEndpoint: {
-          endpoint: { kind: 'lan' as const, url: 'http://192.168.1.5:18790' },
-          httpBaseUrl: 'http://192.168.1.5:18790',
-          wsUrl: 'ws://192.168.1.5:18790/ws',
-          latencyMs: 3,
-        },
-        tier: 'standard' as const,
-        rttMs: 3,
-        lastError: null,
-        reconnectAttempt: 0,
-      }),
-      call: vi.fn(async (method: string) => {
-        if (method === 'app.getMobileRelease') {
-          return {
-            available: true,
-            version: '0.3.0',
-            githubDownloadUrl: 'https://github.com/Austin-Patrician/OPC/releases/download/v0.3.0/Buddy-0.3.0-android.apk',
-          };
-        }
-        if (method === 'app.prepareMobileUpdate') {
-          return {
-            available: true,
-            version: '0.3.0',
-            fileName: 'Buddy-0.3.0-android.apk',
-            sha256: 'a'.repeat(64),
-            lanDownloadUrl: 'http://192.168.1.5:18790/api/download/android-apk?token=abc',
-          };
-        }
-        throw new Error(`unexpected ${method}`);
-      }),
-    };
-
-    const checked = await checkMobileUpdate(bridge as never, '0.1.0', true);
-    expect(checked.source).toBe('desktop');
-    expect(checked.hasUpdate).toBe(true);
-    expect(checked.latestVersion).toBe('0.3.0');
-
-    const resolved = await resolveMobileUpdateDownloadUrl(bridge as never, checked);
-    expect(resolved).toEqual({
-      url: 'http://192.168.1.5:18790/api/download/android-apk?token=abc',
-      viaLan: true,
-      fileName: 'Buddy-0.3.0-android.apk',
-      sha256: 'a'.repeat(64),
-    });
-
-    // Auto-check throttle policy (6 hours)
+  it('throttles automatic checks for six hours', () => {
     const now = 1_700_000_000_000;
     expect(shouldAutoCheckMobileUpdate(0, now)).toBe(true);
     expect(shouldAutoCheckMobileUpdate(now - AUTO_UPDATE_CHECK_INTERVAL_MS + 1_000, now)).toBe(false);
     expect(shouldAutoCheckMobileUpdate(now - AUTO_UPDATE_CHECK_INTERVAL_MS, now)).toBe(true);
   });
 
-  it('discovers standalone android-v* releases when falling back to direct GitHub API', async () => {
+  it('offers a direct download without relying on a desktop host', async () => {
+    const url = 'https://example.com/Buddy-0.3.1-android.apk';
+    await expect(resolveMobileUpdateDownloadUrl({
+      currentVersion: '0.2.8', available: true, hasUpdate: true, source: 'github', githubDownloadUrl: url,
+    })).resolves.toEqual({ url });
+  });
+
+  it('discovers standalone android-v* releases using the GitHub API', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify([
@@ -126,11 +83,7 @@ describe('mobileUpdates', () => {
       ),
     );
     try {
-      const offlineBridge = {
-        getState: () => ({ phase: 'disconnected' as const }),
-        call: vi.fn(),
-      };
-      const checked = await checkMobileUpdate(offlineBridge as never, '0.2.8', true);
+      const checked = await checkMobileUpdate('0.2.8');
       expect(checked.source).toBe('github');
       expect(checked.available).toBe(true);
       expect(checked.hasUpdate).toBe(true);

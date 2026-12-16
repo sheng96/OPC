@@ -13,7 +13,6 @@ import {
   verifyTextSignature,
   type DirectionalSessionKeys,
   type EncryptedEnvelope,
-  type PairingQrPayload,
   type RemoteCapabilityTier,
   type RemoteEndpoint,
   type RemoteEventTopic,
@@ -24,6 +23,7 @@ import {
 } from '@opc/remote-protocol';
 import {
   getOrCreateDeviceIdentity,
+  serverOrigin,
   resolveBestEndpoint,
   savePairedHost,
   type MobileDeviceIdentity,
@@ -231,43 +231,31 @@ export class RemoteOpcBridge {
     };
   }
 
-  /** Completes pairing using a scanned QR payload or manual endpoint + 6-digit code. */
   async pairWithHost(input: {
-    qrPayload?: PairingQrPayload;
-    manualEndpointUrl?: string;
-    manualCode?: string;
+    manualEndpointUrl: string;
+    manualCode: string;
     deviceName: string;
   }): Promise<StoredPairedHost> {
     const identity = await getOrCreateDeviceIdentity(input.deviceName);
     this.identity = identity;
 
-    const endpoints: RemoteEndpoint[] = input.qrPayload
-      ? input.qrPayload.endpoints
-      : input.manualEndpointUrl
-        ? [{ kind: 'custom', url: input.manualEndpointUrl.trim().replace(/\/+$/, '') }]
-        : [];
-    if (endpoints.length === 0) {
-      throw new Error('缺少可连接的桌面主机地址');
-    }
-
+    const preferredUrl = serverOrigin(input.manualEndpointUrl);
+    const endpoints: RemoteEndpoint[] = [{ kind: 'custom', url: preferredUrl }];
     const resolveFn = this.options.resolveEndpoint ?? resolveBestEndpoint;
-    const directCandidates = endpoints.filter((ep) => ep.kind === 'lan' || ep.kind === 'custom');
-    const resolved = await resolveFn(directCandidates, input.qrPayload?.hostId, {
+    const resolved = await resolveFn(endpoints, undefined, {
       networkType: this.networkType,
+      directTimeoutMs: 5000,
     });
-    const pairHttpBase =
-      resolved?.httpBaseUrl ??
-      (directCandidates[0] && 'url' in directCandidates[0] ? directCandidates[0].url.replace(/\/+$/, '') : null);
+    const pairHttpBase = resolved?.httpBaseUrl;
     if (!pairHttpBase) {
-      throw new Error('配对阶段需要可直连的局域网或自定义 HTTPS 地址');
+      throw new Error('无法连接服务器，请检查地址、端口和 Tailscale 或局域网连接。');
     }
 
     const response = await fetch(`${pairHttpBase}/api/pair/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...(input.qrPayload?.pairingToken ? { pairingToken: input.qrPayload.pairingToken } : {}),
-        ...(input.manualCode ? { manualCode: input.manualCode.trim() } : {}),
+        manualCode: input.manualCode.trim(),
         deviceId: identity.deviceId,
         deviceName: input.deviceName.trim() || identity.deviceName,
         signPubB64: identity.signKeyPair.publicKeyB64,
@@ -285,18 +273,12 @@ export class RemoteOpcBridge {
     if (!response.ok || !json.ok || !json.hostId || !json.hostSignPub) {
       throw new Error(json.error || `配对失败（HTTP ${response.status}）`);
     }
-    if (input.qrPayload && json.hostSignPub !== input.qrPayload.hostSignPub) {
-      throw new Error('主机身份公钥与二维码不匹配，已中止配对以防中间人攻击');
-    }
-
-    const mergedEndpoints = mergeEndpoints(
-      json.endpoints ?? endpoints,
-      input.manualEndpointUrl ? [{ kind: 'custom', url: input.manualEndpointUrl.trim().replace(/\/+$/, '') }] : [],
-    );
+    const mergedEndpoints = mergeEndpoints(json.endpoints ?? [], endpoints);
 
     const paired: StoredPairedHost = {
       hostId: json.hostId,
-      hostName: json.hostName || input.qrPayload?.hostName || 'Buddy Desktop',
+      preferredUrl,
+      hostName: json.hostName || 'Buddy Server',
       hostSignPub: json.hostSignPub,
       tier: normalizeCapabilityTier(json.device?.tier),
       endpoints: mergedEndpoints,
@@ -466,11 +448,18 @@ export class RemoteOpcBridge {
     }
   }
 
-  updateEndpoints(nextEndpoints: RemoteEndpoint[]): void {
-    if (!this.host) return;
-    this.host = { ...this.host, endpoints: nextEndpoints };
+  async changeServerAddress(value: string): Promise<void> {
+    const host = this.host;
+    if (!host || this.stopped) throw new Error('请先配对服务器。');
+    const preferredUrl = serverOrigin(value);
+    const endpoint: RemoteEndpoint = { kind: 'custom', url: preferredUrl };
+    const resolve = this.options.resolveEndpoint ?? resolveBestEndpoint;
+    const result = await resolve([endpoint], host.hostId, { directTimeoutMs: 5000 });
+    if (!result) throw new Error('地址不可达或与已配对的服务器不匹配，已保留原地址。');
+    if (this.host !== host || this.stopped) throw new Error('连接状态已改变，请重试。');
+    this.host = { ...host, preferredUrl, endpoints: mergeEndpoints([endpoint], host.endpoints) };
     savePairedHost(this.host);
-    void this.reconnectNow();
+    await this.reconnectNow();
   }
 
   disconnect(nextPhase: ConnectionPhase = 'offline'): void {
@@ -480,6 +469,9 @@ export class RemoteOpcBridge {
     this.clearTimers();
     this.closeSocketOnly();
     this.rejectAllPending(new Error('远程连接已断开'));
+    this.activeEndpoint = null;
+    this.httpToken = null;
+    if (nextPhase === 'unpaired') this.host = null;
     this.setPhase(nextPhase, null);
   }
 
@@ -504,7 +496,7 @@ export class RemoteOpcBridge {
     }
 
     if (this.phase !== 'connected' || !this.ws || !this.keys) {
-      throw new Error('尚未连接到桌面 Buddy，请检查网络或等待自动重连');
+      throw new Error('尚未连接到Buddy 服务器，请检查网络或等待自动重连');
     }
     const id = `m-${++this.rpcSeq}-${Date.now().toString(36)}`;
     return new Promise<T>((resolve, reject) => {
@@ -570,7 +562,7 @@ export class RemoteOpcBridge {
         }
       });
       timer = setTimeout(() => {
-        finish(new Error('与桌面 Buddy 连接尚未恢复，请稍后重试'));
+        finish(new Error('与Buddy 服务器 连接尚未恢复，请稍后重试'));
       }, Math.max(200, deadline - Date.now()));
     });
   }
@@ -951,13 +943,14 @@ export class RemoteOpcBridge {
 
     const resolveFn = this.options.resolveEndpoint ?? resolveBestEndpoint;
     const resolved = await resolveFn(host.endpoints, host.hostId, {
+      preferredUrl: host.preferredUrl,
       networkType: this.networkType,
     });
     if (this.stopped || this.pausedForBackground || this.openGeneration !== gen || this.host?.hostId !== host.hostId) {
       return;
     }
     if (!resolved) {
-      this.setPhase('reconnecting', '无法触达桌面 Buddy（电脑可能休眠、未开启远程连接或不在同一网络）');
+      this.setPhase('reconnecting', '无法连接 Buddy 服务器，请检查地址和网络。');
       this.scheduleReconnect(false);
       return;
     }
@@ -1068,7 +1061,7 @@ export class RemoteOpcBridge {
             );
             if (!hostValid) {
               ws.close(4001, 'bad_host_signature');
-              this.setPhase('offline', '桌面主机双向签名验证失败');
+              this.setPhase('offline', '服务器双向签名验证失败');
               return;
             }
 
@@ -1115,7 +1108,7 @@ export class RemoteOpcBridge {
             if (wire.code === 'DEVICE_REVOKED') {
               this.stopped = true;
               this.clearTimers();
-              this.setPhase('revoked', wire.message || '此设备已被电脑端移除');
+              this.setPhase('revoked', wire.message || '此设备已被服务器移除');
               ws.close(4003, 'revoked');
               return;
             }
@@ -1141,7 +1134,7 @@ export class RemoteOpcBridge {
 
     ws.addEventListener('error', () => {
       if (this.ws !== ws) return;
-      this.lastError = '连接桌面主机失败';
+      this.lastError = '连接服务器失败';
     });
   }
 
@@ -1150,10 +1143,10 @@ export class RemoteOpcBridge {
     this.ws = null;
     this.keys = null;
     this.clearSocketTimers();
-    this.rejectAllPending(new Error('与桌面 Buddy 的连接已中断'));
+    this.rejectAllPending(new Error('与Buddy 服务器 的连接已中断'));
     if (closeEvent.code === 4003) {
       this.stopped = true;
-      this.setPhase('revoked', '该设备已被电脑端移除，请重新扫码配对');
+      this.setPhase('revoked', '该设备已被服务器移除，请重新配对');
       return;
     }
     if (!this.stopped && !this.pausedForBackground) {
@@ -1359,7 +1352,8 @@ export class RemoteOpcBridge {
       return false;
     });
     if (valid.length === 0) return;
-    const next = mergeEndpoints(valid, []);
+    const url = this.host.preferredUrl;
+    const next = mergeEndpoints(valid, url ? [{ kind: 'custom', url }] : []);
     if (JSON.stringify(next) === JSON.stringify(this.host.endpoints)) return;
     this.host = { ...this.host, endpoints: next };
     savePairedHost(this.host);

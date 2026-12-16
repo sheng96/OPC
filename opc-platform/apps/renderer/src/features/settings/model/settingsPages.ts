@@ -4,13 +4,11 @@
  */
 export const SETTINGS_PAGE_IDS = [
   'appearance',
-  'notifications',
   'company',
   'billing',
   'usage',
   'compaction',
   'triage',
-  'watchdog',
   'memory',
   'workspaceRules',
   'consolidation',
@@ -31,11 +29,8 @@ export const SETTINGS_PAGE_IDS = [
   'voice',
   'decision',
   'mcp',
-  'browser',
-  'desktop',
   'network',
   'assistantTools',
-  'shortcuts',
   'guide',
   'about',
 ] as const;

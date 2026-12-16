@@ -3,8 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 /**
  * Unit tests stay scoped to pure logic (tokenizer, theme math, platform
- * detection, IPC validation). UI and native behaviour are verified by building
- * and running the real Electron app (Settings → G0 自检).
+ * detection, API validation). The remote client is verified by building
+ * its UI/transport checks; the shared business runtime runs in Node.
  */
 export default defineConfig({
   resolve: {
@@ -19,7 +19,6 @@ export default defineConfig({
       'apps/renderer/src/**/*.test.tsx',
       'apps/mobile/src/**/*.test.ts',
       'apps/mobile/src/**/*.test.tsx',
-      'apps/main/src/**/*.test.ts',
       'packages/**/src/**/*.test.ts',
       'services/**/src/**/*.test.ts',
       // Build-time helpers (proxy route detection for the OCR asset download) are

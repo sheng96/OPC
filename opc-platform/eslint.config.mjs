@@ -116,7 +116,7 @@ export default tseslint.config(
   {
     // `resources/ocr` holds downloaded model data and a minified ONNX Runtime
     // Emscripten bundle, neither of which is our source.
-    ignores: ['**/node_modules/**', 'out/**', 'release/**', '**/dist/**', 'coverage/**', 'resources/**', 'apps/mobile/android/**'],
+    ignores: ['**/node_modules/**', 'out/**', 'release/**', '**/dist/**', 'coverage/**', 'resources/**', 'apps/mobile/android/**', 'services/nas/mobile-ui/**', 'apps/remote-desktop/.checks/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -162,13 +162,13 @@ export default tseslint.config(
       ],
     },
   },
-  // The main process owns OS/native access and must not reach into the UI.
+  // The NAS/core business runtime must not reach into the UI.
   {
-    files: ['apps/main/src/**/*.ts'],
+    files: ['packages/core/src/**/*.ts', 'services/nas/src/**/*.ts'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
         'error',
-        { patterns: [{ group: ['@/*', 'react', 'react-dom', 'react-router-dom'], message: '主进程不能依赖渲染层。' }] },
+        { patterns: [{ group: ['@/*', 'react', 'react-dom', 'react-router-dom'], message: '后端业务不能依赖渲染层。' }] },
       ],
     },
   },
@@ -184,13 +184,8 @@ export default tseslint.config(
   },
   ...layerRules,
   {
-    // The smoke script is renderer code executed by Electron; it needs browser globals.
-    files: ['apps/main/src/smoke/smokeScript.js'],
-    languageOptions: { globals: { ...globals.browser } },
-  },
-  {
     // Asset/build scripts run in plain Node before Electron exists.
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'services/**/*.mjs', 'apps/remote-desktop/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',

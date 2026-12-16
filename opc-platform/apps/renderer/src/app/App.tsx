@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
 import { installScrollReveal } from '@/shared/lib/scrollReveal';
 import { useOnboardingOpen } from '@/features/onboarding/model/onboardingStore';
 import { AppShell } from './AppShell';
@@ -31,8 +30,7 @@ export function App() {
   const onboardingOpen = useOnboardingOpen();
   useEffect(() => installScrollReveal(), []);
 
-  // Electron-only by design: without the preload bridge there is no data layer.
-  if (!window.opc) return <DesktopOnlyNotice />;
+  if (!window.opc) throw new Error('尚未连接 NAS，无法运行桌面业务界面。');
 
   return (
     <HashRouter>
@@ -82,18 +80,5 @@ export function App() {
         </Suspense>
       ) : null}
     </HashRouter>
-  );
-}
-
-function DesktopOnlyNotice() {
-  const { t } = useTranslation();
-
-  return (
-    <div className="flex h-full items-center justify-center bg-app p-6">
-      <div className="max-w-md space-y-2 rounded-xl border border-line bg-surface p-6 shadow-card">
-        <h1 className="text-xl font-semibold text-ink">{t('desktopOnly.title')}</h1>
-        <p className="text-sm leading-relaxed text-ink-secondary">{t('desktopOnly.description')}</p>
-      </div>
-    </div>
   );
 }

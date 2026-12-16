@@ -1,5 +1,4 @@
 import type {
-  BundledRuntime,
   RuntimeKind,
   RuntimeProfile,
   RuntimeSnapshot,
@@ -7,9 +6,8 @@ import type {
   ShellExecutionStatus,
   WindowsShellMode,
 } from '@opc/shared/domain';
-import type { OcrSettings } from '@opc/shared/ocr';
 
-export type RuntimeTab = 'node' | 'python' | 'ocr' | 'shell';
+export type RuntimeTab = 'node' | 'python' | 'shell';
 
 export interface InterpreterSummary {
   mode: 'auto' | 'manual';
@@ -22,13 +20,6 @@ export interface InterpreterSummary {
 }
 
 export type OverviewTone = 'green' | 'amber' | 'red' | 'gray';
-
-export interface OcrCardSummary {
-  state: 'loading' | 'missing' | 'broken' | 'on' | 'off';
-  tone: OverviewTone;
-  engine: BundledRuntime | null;
-  detail: OcrSettings['detail'] | null;
-}
 
 export interface ShellCardSummary {
   state: 'loading' | 'windows' | 'none' | 'sandbox';
@@ -87,28 +78,6 @@ export function summarizeInterpreter(
     version: autoStatus?.version ?? null,
     profileCount: profiles.length,
     availableCount,
-  };
-}
-
-export function summarizeOcrCard(
-  bundled: readonly BundledRuntime[] | null,
-  ocr: OcrSettings | null,
-): OcrCardSummary {
-  if (ocr === null || bundled === null) {
-    return { state: 'loading', tone: 'gray', engine: null, detail: null };
-  }
-  const engine = bundled[0] ?? null;
-  if (!engine) {
-    return { state: 'missing', tone: 'red', engine: null, detail: ocr.detail };
-  }
-  if (engine.state !== 'ok') {
-    return { state: 'broken', tone: 'red', engine, detail: ocr.detail };
-  }
-  return {
-    state: ocr.enabled ? 'on' : 'off',
-    tone: ocr.enabled ? 'green' : 'gray',
-    engine,
-    detail: ocr.detail,
   };
 }
 

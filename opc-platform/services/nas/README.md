@@ -1,0 +1,96 @@
+# 在 VPS 或 NAS 部署 Buddy，连接电脑和手机
+
+服务器上的 Node.js 服务独立运行对话、模型调用、任务和定时计划，使用单个 SQLite 工作区。远程电脑安装 Buddy Remote 后共享聊天、计划与产出库。电脑关机不影响 NAS 服务。
+
+这是当前唯一运行模式：`packages/core` 是业务唯一源码，`services/nas` 运行 Node 后端，`apps/remote-desktop` 使用原 `apps/renderer` React 桌面界面，`apps/mobile` 提供手机端。业务请求通过加密网络传输到 NAS；对话、任务、模型配置、记忆、渠道和计划由同一后端持有。不再保留原桌面本地模式或旧主进程兼容 facade。获准设备可访问同一份记录、提交任务、确认操作和删除产出，请只批准自己信任的设备。电脑本机桥仅提供窗口、打开外链和主动选择文件上传；桌面控制、图形浏览器接管、Electron OCR、桌宠及系统通知当前不提供。历史版本数据不会自动迁入 NAS。
+
+## 1. 在 Linux VPS 或 NAS 部署
+
+使用支持 Docker Compose v2 的 Linux 服务器，通过本目录的 [`compose.yaml`](./compose.yaml) 部署。首次构建需要下载 Node 镜像、npm 依赖并构建原生 SQLite 模块。将 `Buddy-VPS-Server.zip` 上传到 VPS，解压后进入解压目录。默认 `BUDDY_IMAGE_TARGET=server` 仅运行后端，不提供 `/mobile/`。如果需要手机网页，请使用 `Buddy-VPS-With-Mobile.zip` 或完整源码，并按第 3 节配置。两种部署都支持电脑和 Android App。使用源码时，从仓库的 `opc-platform` 目录开始。
+
+```sh
+cd services/nas
+cp .env.example .env
+chmod 600 .env
+openssl rand -hex 32
+```
+
+仅在第一次部署时复制模板。将命令输出的 64 位十六进制密钥填入 `.env` 的 `BUDDY_MASTER_KEY` 并另行备份。模型配置可以在桌面设置中完成；也可以同时填写 `BUDDY_BASE_URL`、`BUDDY_MODEL`、`BUDDY_API_KEY` 三项作为初始配置。服务需兼容 OpenAI Chat Completions、流式输出和工具调用。环境配置不会清空已有默认模型；若保持环境变量，它会在每次启动时更新对应的 `buddy-nas` 提供商。容器内 localhost 指容器自身，不能用它访问 NAS 主机上的另一个模型服务。
+
+### 通过 Tailscale 访问（推荐）
+
+让 VPS、电脑和手机加入同一 Tailscale 网络，并允许该电脑访问服务器的 TCP 18790。Tailscale 运行在 VPS 或 NAS 主机，容器无需额外权限。在 VPS 上执行 `tailscale ip -4`，将下面的示例地址换成返回的 IPv4。`BUDDY_URLS` 留空时自动使用绑定地址。
+
+```dotenv
+BUDDY_BIND_IP=100.88.12.34
+BUDDY_URLS=
+```
+
+### 通过局域网访问
+
+```dotenv
+BUDDY_BIND_IP=192.168.1.20
+BUDDY_URLS=
+```
+
+如果 VPS 或服务器本身同时有这两个地址，且需要两种地址同时可用，可在 Compose 的 ports 下分别写两行 `"192.168.1.20:18790:18790"` 和 `"100.88.12.34:18790:18790"`，替换默认映射。在 `.env` 写 `BUDDY_URLS=http://192.168.1.20:18790,http://100.88.12.34:18790`。客户端优先使用手填地址，不可达时从服务器公布的地址中选择可用地址。已配对同一服务器时，可在「服务器连接」或手机重连页更换地址，无需重新配对。换成另一台服务器时需重新配对。默认模板的 127.0.0.1 仅适合 NAS 本机测试。
+
+仅限可信私网，避免公网端口转发。WebSocket RPC 使用应用层加密，初始配对和部分上传、下载依赖 HTTP 传输。普通局域网 HTTP 没有传输加密，敏感数据建议通过 Tailscale 或带有效证书的 HTTPS 访问。反向代理需支持 `/ws` 升级、`/api/` 和长连接。
+
+### 启动与验证
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail 50 buddy
+```
+
+从客户端电脑访问 `http://服务器地址:18790/api/health`，确认返回 `ok: true`。根路径不提供电脑网页版；选装的手机静态界面在 `/mobile/`（浏览器访问必须使用有效 HTTPS，见第 3 节）。连接失败时检查端口映射、NAS 防火墙、Tailscale 规则和两端是否使用同一组地址。
+
+## 2. 连接电脑
+
+1. 安装 Buddy Remote。Windows x64 安装包未签名，安装后从开始菜单启动。首次打开输入可区分的设备名称和上面配置的完整服务器地址。
+2. 在服务器的 `services/nas` 目录运行 `docker compose exec buddy node admin.mjs pair`，将 `manualCode` 填入客户端，60 秒内提交。
+3. 在服务器运行 `docker compose exec buddy node admin.mjs list`，核对 `pendingPairings` 的设备名称与来源地址。只确认刚刚发起的设备。
+4. 提交后 60 秒内运行 `docker compose exec buddy node admin.mjs approve REQUEST_ID desktop`，明确授予这台可信电脑配置管理权限。将 `REQUEST_ID` 替换为实际请求 ID。配对成功后再次启动客户端会自动重连。
+5. 在另一台电脑重复以上操作。可发一条消息验证共享记录，设置一个短期提醒后退出客户端，再打开检查执行结果。
+
+若使用 NAS 图形管理器的容器终端，在 `/app` 下直接执行 `node admin.mjs pair`、`node admin.mjs list`、`node admin.mjs approve REQUEST_ID desktop`。手机省略 `desktop` 参数；错误地以普通权限配对的电脑无法进入完整界面，可撤销后重新配对。拒绝请求用 `reject REQUEST_ID`，丢失设备时用 `revoke DEVICE_ID`。卸载客户端不会自动撤销授权。
+
+## 3. 手机使用（Android / iPhone）
+
+Android 可以安装从本分支构建的 Buddy Mobile APK，通过同一服务器地址和新生成的配对码接入。手机审批使用 `docker compose exec buddy node admin.mjs approve REQUEST_ID`，省略 `desktop` 参数，默认 `standard` 只开放对话、计划、任务及文件功能。
+
+如需手机网页，请在包含手机源码的部署包中将 `.env` 设置为 `BUDDY_IMAGE_TARGET=with-mobile`，再运行 `docker compose up -d --build`。iPhone 或不安装 APK 的安卓设备可打开 `https://NAS的HTTPS地址/mobile/`。浏览器必须使用有效 HTTPS，Web Crypto 和麦克风等能力在普通远程 HTTP 页面上不可用。使用 Tailscale Serve 时，先将 `BUDDY_BIND_IP` 改为 `127.0.0.1`，用服务器上的 Tailscale Serve 将 `http://127.0.0.1:18790` 代理为 tailnet 内的 HTTPS 地址（不要开启公网 Funnel），或者使用 NAS 自带的反向代理和可信证书。把这个 HTTPS 地址（不含 `/mobile/`）写入 `BUDDY_URLS` 并重新执行 `docker compose up -d`，同时允许 `/ws` WebSocket 转发；然后在手机浏览器中输入该 origin 和一次性配对码。例如使用 `tailscale serve --bg http://127.0.0.1:18790`，根据提示完成 HTTPS 配置。其他客户端也用输出的 HTTPS 地址，先验证 `/api/health` 返回正常。
+
+手机浏览器的配置和配对密钥保存在该浏览器的数据中。清除站点数据或换浏览器需要重新配对。关闭网页后，后台任务仍由 NAS 执行；手机系统可能暂停浏览器连接，再次打开会重新连接。不会提供网页关闭后的原生推送通知。
+
+
+## 4. 数据与更新
+
+`buddy-data` 命名卷挂载到 `/data`。单实例使用，避免多个进程同时指向同一工作区。备份时先 `docker compose stop buddy`，备份整个数据卷和对应的 `.env`，然后 `docker compose start buddy`。模型密钥和设备签名私钥在数据库中加密，聊天、产出和备份仍需妥善保护。不要更换已有卷的主密钥。不要运行 `docker compose down -v`，这会删除数据卷。更新时保持 Compose 项目名和数据卷不变，保留 `.env`，重新执行 `docker compose up -d --build`。
+
+## 5. 从完整源码构建客户端或测试
+
+使用 Node.js 22.19+ 和 pnpm 10.15。在 `opc-platform` 下执行。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm nas:pack  # 生成 release/Buddy-VPS-Server.zip
+pnpm nas:pack --with-mobile  # 生成可选手机版部署包
+pnpm build
+pnpm start
+# 或开发时构建并启动同一客户端
+pnpm dev
+# Windows x64 安装包（在 Windows 上构建）
+pnpm dist:win
+# 配置 Android SDK 与 JDK 后构建 Android 版
+pnpm mobile:apk:android
+```
+
+默认 `dev/build/start/dist:win` 都指向同一 Buddy Remote 客户端，不启动旧 electron-vite 本地业务后端。macOS/Linux 在目标系统分别使用 `pnpm dist:mac`、`pnpm dist:linux`；安装包输出到 `release/remote-desktop`。构建需要可下载 Electron 和打包工具。客户端启动后必须先连接服务器并获得 `desktop` 审批，不能离线启动业务。
+
+本机测试 NAS 后端时可用 `npm rebuild better-sqlite3` 为 Node 构建 SQLite，再运行 `pnpm nas:check`、`pnpm nas:test` 和 `pnpm nas:smoke`。测试使用临时目录、回环地址和模拟模型，覆盖配对审批、加密 RPC、附件上传、模型响应、重启重连、计划及历史恢复和设备撤销。SQLite 属于 NAS Node 后端，客户端不需要 Electron SQLite ABI 或离线 OCR 资源。
+
+服务面向个人多设备共用同一工作区。只有上传的文件会发送到服务器。各设备没有独立的数据空间。

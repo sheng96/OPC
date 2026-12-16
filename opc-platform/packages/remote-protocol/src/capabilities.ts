@@ -1,4 +1,5 @@
-export type RemoteCapabilityTier = 'standard';
+/** desktop is an explicit grant to a trusted private configuration-management device. */
+export type RemoteCapabilityTier = 'standard' | 'desktop';
 
 /**
  * Methods exposed to every paired Android device.
@@ -10,8 +11,6 @@ export type RemoteCapabilityTier = 'standard';
  */
 export const REMOTE_STANDARD_METHODS = [
   'app.getInfo',
-  'app.getMobileRelease',
-  'app.prepareMobileUpdate',
   'company.get',
   'chat.getSnapshot',
   'chat.loadOlderMessages',
@@ -58,26 +57,28 @@ export const REMOTE_STANDARD_METHODS = [
 ] as const;
 
 export type RemoteStandardMethod = (typeof REMOTE_STANDARD_METHODS)[number];
-export type RemoteMethod = RemoteStandardMethod;
+export const REMOTE_DESKTOP_METHODS = [...REMOTE_STANDARD_METHODS, 'nas.invoke'] as const;
+export type RemoteMethod = (typeof REMOTE_DESKTOP_METHODS)[number];
 
 const STANDARD_SET: ReadonlySet<string> = new Set(REMOTE_STANDARD_METHODS);
+const DESKTOP_SET: ReadonlySet<string> = new Set(REMOTE_DESKTOP_METHODS);
 
 export function isRemoteMethod(method: string): method is RemoteMethod {
-  return STANDARD_SET.has(method);
+  return DESKTOP_SET.has(method);
 }
 
 export function isMethodAllowedForTier(
   method: string,
-  _tier?: RemoteCapabilityTier,
+  tier?: RemoteCapabilityTier,
 ): method is RemoteMethod {
-  return STANDARD_SET.has(method);
+  return (tier === 'desktop' ? DESKTOP_SET : STANDARD_SET).has(method);
 }
 
 export function isCapabilityTier(value: unknown): value is RemoteCapabilityTier {
-  return value === 'standard';
+  return value === 'standard' || value === 'desktop';
 }
 
-/** Normalizes any legacy stored tier value (e.g. removed `browser_takeover`) into `'standard'`. */
-export function normalizeCapabilityTier(_value?: unknown): RemoteCapabilityTier {
-  return 'standard';
+/** Unknown/legacy grants remain standard; never implicitly elevate a phone. */
+export function normalizeCapabilityTier(value?: unknown): RemoteCapabilityTier {
+  return value === 'desktop' ? 'desktop' : 'standard';
 }

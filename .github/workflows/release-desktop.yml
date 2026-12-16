@@ -98,29 +98,34 @@ jobs:
       - name: Install dependencies
         working-directory: opc-platform
         run: pnpm install --frozen-lockfile
-      - name: Ensure OCR assets
-        working-directory: opc-platform
-        run: node scripts/fetch-ocr-assets.mjs --check || node scripts/fetch-ocr-assets.mjs
-      - name: Run shared typecheck, script tests, and Electron Vite build
+      - name: Build and verify the remote-only client and backend
         working-directory: opc-platform
         run: |
-          pnpm --filter @opc/shared typecheck
-          pnpm --filter @opc/remote-protocol typecheck
-          pnpm exec vitest run scripts/
+          npm rebuild better-sqlite3
+          pnpm typecheck
+          pnpm exec vitest run scripts/ services/nas/src/ packages/remote-protocol/src/
+          pnpm remote:test
+          pnpm nas:smoke
           pnpm build
 
-  build-macos:
+  build-clients:
     needs: [prepare, verify]
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-15
+            target: mac
             arch: arm64
-            unpacked: release/mac-arm64
           - os: macos-15-intel
+            target: mac
             arch: x64
-            unpacked: release/mac
+          - os: windows-latest
+            target: win
+            arch: x64
+          - os: ubuntu-latest
+            target: linux
+            arch: x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -137,154 +142,34 @@ jobs:
       - name: Install dependencies
         working-directory: opc-platform
         run: pnpm install --frozen-lockfile
-      - name: Ensure OCR assets
-        working-directory: opc-platform
-        run: node scripts/fetch-ocr-assets.mjs --check || node scripts/fetch-ocr-assets.mjs
       - name: Set package version
         working-directory: opc-platform
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          node -e "const fs=require('fs'), p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version=process.env.RELEASE_VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2)+'\n');"
-      - name: Build ad-hoc signed macOS installers
+        run: node -e "const fs=require('fs'), p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version=process.env.RELEASE_VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2)+'\n');"
+      - name: Build remote-only installers
         working-directory: opc-platform
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          set -euo pipefail
-          node scripts/build-relay-bundle.mjs --version "${{ needs.prepare.outputs.version }}"
           pnpm build
-          pnpm exec electron-builder --config electron-builder.yml --mac --${{ matrix.arch }} --publish never
-          node scripts/verify-packaged-assets.mjs "${{ matrix.unpacked }}"
-          test -f "release/Buddy-${{ needs.prepare.outputs.version }}-mac-${{ matrix.arch }}.dmg"
-          test -f "release/Buddy-${{ needs.prepare.outputs.version }}-mac-${{ matrix.arch }}.zip"
+          pnpm exec electron-builder --config electron-builder.yml --${{ matrix.target }} --${{ matrix.arch }} --publish never
+          node scripts/verify-packaged-assets.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: buddy-macos-${{ matrix.arch }}
+          name: buddy-${{ matrix.target }}-${{ matrix.arch }}
           retention-days: 5
           path: |
-            opc-platform/release/Buddy-*-mac-${{ matrix.arch }}.dmg
-            opc-platform/release/Buddy-*-mac-${{ matrix.arch }}.dmg.blockmap
-            opc-platform/release/Buddy-*-mac-${{ matrix.arch }}.zip
-            opc-platform/release/Buddy-*-mac-${{ matrix.arch }}.zip.blockmap
-          if-no-files-found: error
-
-  build-windows:
-    needs: [prepare, verify]
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.checkout_ref }}
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.15.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.19.0
-          cache: pnpm
-          cache-dependency-path: opc-platform/pnpm-lock.yaml
-      - name: Install dependencies
-        working-directory: opc-platform
-        run: pnpm install --frozen-lockfile
-      - name: Ensure OCR assets
-        working-directory: opc-platform
-        shell: pwsh
-        run: |
-          node scripts/fetch-ocr-assets.mjs --check
-          if ($LASTEXITCODE -ne 0) { node scripts/fetch-ocr-assets.mjs }
-      - name: Set package version
-        working-directory: opc-platform
-        shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          node -e "const fs=require('fs'), p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version=process.env.RELEASE_VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2)+'\n');"
-      - name: Build unsigned Windows NSIS installer
-        working-directory: opc-platform
-        shell: pwsh
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          node scripts/build-relay-bundle.mjs --version "$env:RELEASE_VERSION"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm run dist:win
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/verify-packaged-assets.mjs release/win-unpacked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $exe = "release/Buddy-$env:RELEASE_VERSION-win-x64.exe"
-          if (-not (Test-Path $exe)) { throw "Missing Windows installer: $exe" }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: buddy-windows-x64
-          retention-days: 5
-          path: |
-            opc-platform/release/Buddy-*-win-x64.exe
-            opc-platform/release/Buddy-*-win-x64.exe.blockmap
-            opc-platform/release/latest.yml
-          if-no-files-found: error
-
-  build-linux:
-    needs: [prepare, verify]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.checkout_ref }}
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.15.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.19.0
-          cache: pnpm
-          cache-dependency-path: opc-platform/pnpm-lock.yaml
-      - name: Install Linux packaging tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y rpm xz-utils
-      - name: Install dependencies
-        working-directory: opc-platform
-        run: pnpm install --frozen-lockfile
-      - name: Ensure OCR assets
-        working-directory: opc-platform
-        run: node scripts/fetch-ocr-assets.mjs --check || node scripts/fetch-ocr-assets.mjs
-      - name: Set package version
-        working-directory: opc-platform
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          node -e "const fs=require('fs'), p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version=process.env.RELEASE_VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2)+'\n');"
-      - name: Build Linux installers
-        working-directory: opc-platform
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          node scripts/build-relay-bundle.mjs --version "${RELEASE_VERSION}"
-          pnpm run dist:linux
-          node scripts/verify-packaged-assets.mjs release/linux-unpacked
-          test -f release/latest-linux.yml || { echo "electron-builder did not write release/latest-linux.yml" >&2; exit 1; }
-          grep -Fq "AppImage" release/latest-linux.yml || { echo "latest-linux.yml does not reference AppImage" >&2; exit 1; }
-          for ext in AppImage deb rpm; do
-            file="release/Buddy-${RELEASE_VERSION}-linux-x64.${ext}"
-            test -f "$file" || { echo "Missing Linux artifact: $file" >&2; exit 1; }
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: buddy-linux-x64
-          retention-days: 5
-          path: |
-            opc-platform/release/Buddy-*-linux-x64.AppImage
-            opc-platform/release/Buddy-*-linux-x64.deb
-            opc-platform/release/Buddy-*-linux-x64.rpm
-            opc-platform/release/latest-linux.yml
+            opc-platform/release/remote-desktop/*.dmg
+            opc-platform/release/remote-desktop/*.zip
+            opc-platform/release/remote-desktop/*.exe
+            opc-platform/release/remote-desktop/*.AppImage
+            opc-platform/release/remote-desktop/*.blockmap
+            opc-platform/release/remote-desktop/*.yml
           if-no-files-found: error
 
   publish:
-    needs: [prepare, build-macos, build-windows, build-linux]
+    needs: [prepare, build-clients]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

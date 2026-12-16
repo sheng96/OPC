@@ -11,6 +11,7 @@
     "./fileIconData": "./src/fileIconData.ts",
     "./fileIcons": "./src/fileIcons.ts",
     "./ipc": "./src/ipc.ts",
+    "./desktopTransport": "./src/desktopTransport.ts",
     "./mcpCatalog": "./src/mcpCatalog.ts",
     "./ocr": "./src/ocr.ts",
     "./schedules": "./src/schedules.ts",

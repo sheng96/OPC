@@ -1,55 +1,17 @@
-appId: com.buddy.desktop
-productName: Buddy
+appId: com.buddy.remote
+productName: Buddy Remote
 artifactName: Buddy-${version}-${os}-${arch}.${ext}
-icon: build/icon.png
 directories:
-  output: release
+  app: apps/remote-desktop/dist
+  output: release/remote-desktop
   buildResources: build
-files:
-  - out/**
-  - package.json
-  - '!apps/mobile/**'
-  - '!services/**'
-  - '!node_modules/@capacitor/**'
+npmRebuild: false
 asar: true
-# OCR models and the ONNX Runtime WASM binary live outside the asar so the
-# renderer can fetch them over the `opc-ocr://` protocol without unpacking.
-extraResources:
-  - from: build
-    to: brand
-    filter:
-      - 'icon.*'
-      - 'trayTemplate*.png'
-  - from: resources/ocr
-    to: ocr
-    filter:
-      - '**/*'
-  - from: resources/relay
-    to: relay
-    filter:
-      - 'buddy-relay.mjs'
-      - 'manifest.json'
-  - from: resources/skill-packs
-    to: skill-packs
-    filter:
-      - '**/*'
-      - '!**/__pycache__/**'
-      - '!**/*.pyc'
-  - from: resources/skills
-    to: skills
-    filter:
-      - '**/*'
-      - '!**/__pycache__/**'
-      - '!**/*.pyc'
-# Native addons and the loadable SQLite extension cannot run from inside asar.
-asarUnpack:
-  - '**/*.node'
-  - 'node_modules/sqlite-vec*/**'
-  - 'node_modules/better-sqlite3/**'
-  # Watchdog 的入口由 `utilityProcess.fork` 直接读磁盘：解包一份，别让它依赖
-  # asar 的透明重定向（`WatchdogHost.entryPath` 会两条路都试）。
-  - 'out/main/watchdog.js'
-  - 'out/main/spreadsheetWorker.js'
+files:
+  - 'main.cjs'
+  - 'preload.cjs'
+  - 'ui/**/*'
+  - '!**/node_modules/**'
 mac:
   category: public.app-category.productivity
   minimumSystemVersion: '13.0.0'
@@ -57,14 +19,11 @@ mac:
   target:
     - dmg
     - zip
-  # Ad-hoc signing keeps Apple Silicon builds launchable without paid Developer ID certs.
   identity: '-'
   hardenedRuntime: false
   gatekeeperAssess: false
-  entitlements: build/entitlements.mac.plist
-  entitlementsInherit: build/entitlements.mac.plist
 dmg:
-  title: Buddy
+  title: Buddy Remote
   sign: false
 win:
   icon: build/icon.ico
@@ -84,10 +43,7 @@ linux:
     - deb
     - rpm
   icon: build/icon.png
-  # Pin x64 across AppImage/deb/rpm so CI upload globs and release metadata stay consistent
-  # instead of diverging between x86_64 and amd64 per distro target.
-  artifactName: Buddy-${version}-linux-x64.${ext}
-  executableName: buddy
+  executableName: buddy-remote
   category: Office
   maintainer: Buddy Contributors <buddy@users.noreply.github.com>
   vendor: Buddy

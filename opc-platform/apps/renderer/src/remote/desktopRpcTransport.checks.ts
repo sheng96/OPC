@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { IPC } from '@opc/shared/ipc';
+import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
+import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
+import { DesktopRpcTransport } from './desktopRpcTransport';
+import { createRemoteDesktopBridge } from './createRemoteDesktopBridge';
+import { canRunRemoteDesktop } from './remoteMode';
+
+export async function runDesktopTransportChecks() {
+  assert.equal(canRunRemoteDesktop({ phase: 'unpaired', tier: 'desktop', connectionEpoch: 0 }, null), false);
+  assert.equal(canRunRemoteDesktop({ phase: 'connected', tier: 'standard', connectionEpoch: 1 }, 1), false);
+  assert.equal(canRunRemoteDesktop({ phase: 'authenticating', tier: 'desktop', connectionEpoch: 1 }, 1), false);
+  assert.equal(canRunRemoteDesktop({ phase: 'connected', tier: 'desktop', connectionEpoch: 2 }, 1), false);
+  assert.equal(canRunRemoteDesktop({ phase: 'connected', tier: 'desktop', connectionEpoch: 2 }, 2), true);
+  const calls: Array<{ method: string; params: unknown }> = [];
+  let listener: ((value: unknown) => void) | undefined;
+  let unsubscribed = 0;
+  let response: unknown = encodeDesktopValue({ name: 'NAS company' });
+  let http = true;
+  const fake = {
+    call: async (method: string, params: unknown) => { calls.push({ method, params }); return method === 'docPreview.readAsset' ? { ok: true, base64: 'aGVsbG8=', mimeType: 'text/plain' } : response; },
+    on: (_topic: string, callback: (value: unknown) => void) => { listener = callback; return () => { unsubscribed += 1; }; },
+    getState: () => ({ activeEndpoint: { httpBaseUrl: http ? 'https://nas.test' : null } }),
+    resolveAssetUrl: (path: string) => `https://nas.test${path}`,
+    uploadAttachment: async (_file: File, name: string) => ({ id: name, path: '/nas/upload/authorized', name }),
+  } as unknown as RemoteOpcBridge;
+  const rpc = new DesktopRpcTransport(fake);
+  const company = await rpc.invoke(IPC.company.get);
+  assert.deepEqual(company, { name: 'NAS company' });
+  assert.equal(calls[0]?.method, 'nas.invoke');
+  assert.deepEqual(calls[0]?.params, { channel: IPC.company.get, args: [] });
+  const bytes = new Uint8Array([0, 1, 255]); response = encodeDesktopValue({ bytes });
+  const decoded = await rpc.invoke<{ bytes: Uint8Array }>(IPC.company.update, undefined);
+  assert.deepEqual(decoded.bytes, bytes);
+  assert.deepEqual(decodeDesktopValue((calls[1]?.params as { args: unknown }).args), [undefined]);
+  let event: unknown; const handler = (_event: undefined, payload: unknown) => { event = payload; };
+  rpc.on(IPC.company.changedEvent, handler);
+  listener?.({ channel: IPC.company.changedEvent, payload: encodeDesktopValue({ bytes }) });
+  assert.deepEqual(event, { bytes });
+  rpc.off(IPC.company.changedEvent, handler); assert.equal(unsubscribed, 1);
+  const previous = calls.length;
+  await assert.rejects(rpc.invoke(IPC.models.getKey, 'secret'), /不支持本机能力/);
+  await assert.rejects(rpc.invoke(IPC.app.openLocalPath, 'C:/sensitive'), /不支持本机能力/);
+  await assert.rejects(rpc.invoke(IPC.desktop.install), /不支持本机能力/);
+  assert.equal(calls.length, previous);
+  response = { ok: true, url: '/api/media/token?sig=secret', token: 'token' };
+  const media = await rpc.invoke<{ url: string }>(IPC.chatMedia.register, { kind: 'image' });
+  assert.equal(media.url, 'https://nas.test/api/media/token?sig=secret');
+  assert.equal(calls.at(-1)?.method, 'chatMedia.register');
+  http = false; response = { ok: true, dataUrl: 'data:image/png;base64,AA==' };
+  const relay = await rpc.invoke<{ url: string }>(IPC.chatMedia.register, { kind: 'image' });
+  assert.equal(relay.url, 'data:image/png;base64,AA=='); assert.equal(calls.at(-1)?.method, 'chatMedia.read');
+  response = { ok: true }; await rpc.invoke(IPC.chat.sendMessage, { text: 'hello', attachments: [] });
+  assert.equal(calls.at(-1)?.method, 'chat.sendMessage');
+  response = { ok: true, sessionId: 'doc1', docUrl: '/api/doc/asset/doc1?sig=signed', kind: 'text' };
+  const document = await rpc.invoke<{ docUrl: string; canSaveAs: boolean }>(IPC.docPreview.openSession, { kind: 'staged', attachmentId: 'uploaded' });
+  assert.ok(document.docUrl.startsWith('blob:')); assert.equal(document.canSaveAs, false);
+  assert.equal(await (await fetch(document.docUrl)).text(), 'hello');
+  await rpc.invoke(IPC.docPreview.closeSession, 'doc1'); await assert.rejects(fetch(document.docUrl));
+  const uploaded = await rpc.uploadFiles([new File(['data'], 'my-file.txt')]);
+  assert.equal(uploaded[0]?.path, '/nas/upload/authorized');
+  const localCalls: string[] = [];
+  const local = { platform: 'win32', app: { getInfo: async () => { localCalls.push('info'); return {}; }, openExternal: async () => ({ ok: true }) }, window: { minimize: async () => { localCalls.push('minimize'); }, toggleMaximize: async () => true, close: async () => undefined } };
+  const bridge = createRemoteDesktopBridge(rpc, local as unknown as Parameters<typeof createRemoteDesktopBridge>[1]);
+  await bridge.window.minimize(); await bridge.app.getInfo(); assert.deepEqual(localCalls, ['minimize', 'info']);
+  assert.throws(() => bridge.speech.pushAudio('session', bytes), /不支持实时音频流/);
+  rpc.dispose();
+  return 'Desktop transport checks passed: RPC envelope, binary/undefined codec, events/unsubscribe, native refusal, signed media, relay media, attachment send routing, local window bridge, unsupported audio.';
+}

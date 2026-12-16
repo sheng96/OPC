@@ -2,14 +2,12 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type {
-  BundledRuntime,
   RuntimeInspection,
   RuntimeKind,
   RuntimeProfile,
   RuntimeStatus,
   WindowsShellMode,
 } from '@opc/shared/domain';
-import type { OcrSettings } from '@opc/shared/ocr';
 import { cn } from '@/shared/lib/cn';
 import { useRuntime } from '../../model/useRuntime';
 import {
@@ -22,12 +20,10 @@ import {
   SelectField,
   StatusBadge,
   TextField,
-  Toggle,
 } from '../kit';
 import {
   binaryPathPlaceholder,
   summarizeInterpreter,
-  summarizeOcrCard,
   summarizeShellCard,
   type OverviewTone,
   type RuntimeTab,
@@ -70,8 +66,6 @@ export function RuntimePage() {
   const { t } = useTranslation();
   const runtime = useRuntime();
   const snapshot = runtime.snapshot;
-  const ocr = runtime.ocr;
-  const engine = runtime.bundled?.[0];
 
   const [tab, setTab] = useState<RuntimeTab>('node');
   const [drafts, setDrafts] = useState<Record<RuntimeKind, AddProfileDraft>>({
@@ -83,7 +77,6 @@ export function RuntimePage() {
 
   const nodeSummary = useMemo(() => summarizeInterpreter(snapshot, 'node'), [snapshot]);
   const pythonSummary = useMemo(() => summarizeInterpreter(snapshot, 'python'), [snapshot]);
-  const ocrSummary = useMemo(() => summarizeOcrCard(runtime.bundled, ocr), [ocr, runtime.bundled]);
   const shellSummary = useMemo(
     () => summarizeShellCard(runtime.shellExecution),
     [runtime.shellExecution],
@@ -93,10 +86,10 @@ export function RuntimePage() {
     setDrafts((previous) => ({ ...previous, [kind]: { ...previous[kind], ...patch } }));
   };
 
-  const choose = async (kind: RuntimeKind) => {
+  const inspect = async (kind: RuntimeKind) => {
     setChoosingKind(kind);
     try {
-      const binary = await runtime.chooseBinary(kind);
+      const binary = drafts[kind].binary.trim();
       if (!binary) return;
       const inspection = (await runtime.inspect(kind, binary)) ?? null;
       updateDraft(kind, { binary, inspection });
@@ -154,7 +147,6 @@ export function RuntimePage() {
             options={[
               { value: 'node', label: tabLabel(t('settings.runtime.tabs.node'), nodeTone) },
               { value: 'python', label: tabLabel(t('settings.runtime.tabs.python'), pythonTone) },
-              { value: 'ocr', label: tabLabel(t('settings.runtime.tabs.ocr'), ocrSummary.tone) },
               {
                 value: 'shell',
                 label: tabLabel(t('settings.runtime.tabs.shell'), shellSummary.tone),
@@ -184,28 +176,9 @@ export function RuntimePage() {
           onSetActive={(profileId) => void runtime.setActive(tab, profileId)}
           onRemove={(profileId) => void runtime.removeProfile(profileId)}
           onChangeDraft={(patch) => updateDraft(tab, patch)}
-          onChoose={() => void choose(tab)}
+          onInspect={() => void inspect(tab)}
           onSave={() => void save(tab)}
         />
-      ) : null}
-
-      {tab === 'ocr' ? (
-        <Section title={t('settings.runtime.ocrTitle')} description={t('settings.runtime.ocrDesc')}>
-          {ocr === null ? (
-            <Row label={t('settings.runtime.loading')}>
-              <Loader2 className="size-4 animate-spin text-ink-tertiary" />
-            </Row>
-          ) : engine === undefined ? (
-            <Row label={t('settings.runtime.bundledEmpty')} />
-          ) : (
-            <OcrEngineControls
-              engine={engine}
-              settings={ocr}
-              saving={runtime.savingOcr}
-              onChange={(patch) => void runtime.setOcr({ ...ocr, ...patch })}
-            />
-          )}
-        </Section>
       ) : null}
 
       {tab === 'shell' ? (
@@ -277,7 +250,7 @@ function InterpreterTab({
   onSetActive,
   onRemove,
   onChangeDraft,
-  onChoose,
+  onInspect,
   onSave,
 }: {
   kind: RuntimeKind;
@@ -293,7 +266,7 @@ function InterpreterTab({
   onSetActive: (profileId: string | null) => void;
   onRemove: (profileId: string) => void;
   onChangeDraft: (patch: Partial<AddProfileDraft>) => void;
-  onChoose: () => void;
+  onInspect: () => void;
   onSave: () => void;
 }) {
   const { t } = useTranslation();
@@ -437,14 +410,15 @@ function InterpreterTab({
                 ariaLabel={t('settings.runtime.binary')}
                 mono
                 value={draft.binary}
+                disabled={choosing}
                 onChange={(binary) => onChangeDraft({ binary, inspection: null })}
                 placeholder={binaryPathPlaceholder(kind, platform)}
               />
               <button
                 type="button"
                 className={buttonClass.secondary}
-                onClick={onChoose}
-                disabled={choosing}
+                onClick={onInspect}
+                disabled={choosing || !draft.binary.trim()}
               >
                 {choosing ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -516,73 +490,5 @@ function InterpreterTab({
         </div>
       </Section>
     </div>
-  );
-}
-
-function OcrEngineControls({
-  engine,
-  settings,
-  saving,
-  onChange,
-}: {
-  engine: BundledRuntime;
-  settings: OcrSettings;
-  saving: boolean;
-  onChange: (patch: Partial<OcrSettings>) => void;
-}) {
-  const { t } = useTranslation();
-  const ready = engine.state === 'ok';
-  const on = ready && settings.enabled;
-
-  return (
-    <>
-      <Row
-        label={
-          <span className="flex flex-wrap items-center gap-2">
-            {engine.name}
-            <code className="font-mono text-2xs font-normal text-ink-quaternary">
-              {engine.version}
-            </code>
-            <code className="font-mono text-2xs font-normal text-ink-quaternary">
-              {engine.engine}
-            </code>
-            <StatusBadge
-              tone={ready ? (on ? 'green' : 'gray') : 'red'}
-              label={
-                ready
-                  ? on
-                    ? t('settings.runtime.ocrOn')
-                    : t('settings.runtime.ocrOff')
-                  : t('settings.runtime.ocrUnavailable')
-              }
-            />
-          </span>
-        }
-        hint={
-          ready
-            ? t('settings.runtime.ocrEnableHint')
-            : t('settings.runtime.ocrBroken', { count: engine.broken })
-        }
-      >
-        <Toggle
-          checked={settings.enabled}
-          onChange={(next) => onChange({ enabled: next })}
-          label={t('settings.runtime.ocrEnable')}
-          disabled={!ready || saving}
-        />
-      </Row>
-
-      <Row label={t('settings.runtime.ocrDetail')} hint={t('settings.runtime.ocrDetailHint')}>
-        <Segmented
-          label={t('settings.runtime.ocrDetail')}
-          value={settings.detail}
-          onChange={(detail) => onChange({ detail })}
-          options={[
-            { value: 'text', label: t('settings.runtime.ocrDetailText') },
-            { value: 'lines', label: t('settings.runtime.ocrDetailLines') },
-          ]}
-        />
-      </Row>
-    </>
   );
 }

@@ -1,7 +1,3 @@
-import type {
-  ShortcutSettingsPatch,
-  ShortcutSnapshot,
-} from "./shortcuts";
 import type { FestivalThemeId } from "./themePresets";
 import type {
   Agent,
@@ -47,7 +43,6 @@ import type {
   ProxyConfig,
   ProxyConfigInput,
   ProxyTestResult,
-  BundledRuntime,
   RuntimeInspection,
   RuntimeKind,
   RuntimeProfileDraft,
@@ -74,12 +69,6 @@ import type {
   ObservatoryTaskDetail,
   WallpaperAsset,
   WallpaperPowerState,
-  NotificationActionEvent,
-  NotificationContextUpdate,
-  NotificationSettingsPatch,
-  NotificationStatus,
-  AppUpdateRelease,
-  AppUpdateSnapshot,
   ChannelConnectionTestResult,
   ChannelTestDraft,
   ChannelView,
@@ -95,7 +84,6 @@ import type {
   QQChannelSettingsPatch,
   GitHubChannelSettingsPatch,
 } from "./domain";
-import type { OcrSettings } from "./ocr";
 
 /**
  * The typed surface between Electron main and renderer.
@@ -122,9 +110,6 @@ export const IPC = {
     getContextStats: "chat:getContextStats",
     compactContext: "chat:compactContext",
     resetContext: "chat:resetContext",
-  },
-  diagnostics: {
-    report: "diagnostics:report",
   },
   models: {
     list: "models:list",
@@ -370,14 +355,6 @@ export const IPC = {
     toggleMaximize: "window:toggleMaximize",
     close: "window:close",
   },
-  shortcuts: {
-    get: "shortcuts:get",
-    update: "shortcuts:update",
-    reset: "shortcuts:reset",
-    setGlobalSuspended: "shortcuts:setGlobalSuspended",
-    changedEvent: "shortcuts:changed",
-    summonedEvent: "shortcuts:summoned",
-  },
   network: {
     get: "network:get",
     update: "network:update",
@@ -393,13 +370,9 @@ export const IPC = {
     snapshot: "runtime:snapshot",
     probe: "runtime:probe",
     setActive: "runtime:setActive",
-    chooseBinary: "runtime:chooseBinary",
     inspect: "runtime:inspect",
     saveProfile: "runtime:saveProfile",
     removeProfile: "runtime:removeProfile",
-    bundled: "runtime:bundled",
-    ocr: "runtime:ocr",
-    setOcr: "runtime:setOcr",
     shellExecution: "runtime:shellExecution",
     setShellExecution: "runtime:setShellExecution",
   },
@@ -446,27 +419,6 @@ export const IPC = {
     getPowerState: "wallpaper:getPowerState",
     powerStateEvent: "wallpaper:powerState",
   },
-  notifications: {
-    getStatus: "notifications:getStatus",
-    update: "notifications:update",
-    test: "notifications:test",
-    setContext: "notifications:setContext",
-    actionEvent: "notifications:action",
-  },
-  updates: {
-    getSnapshot: "updates:getSnapshot",
-    check: "updates:check",
-    download: "updates:download",
-    install: "updates:install",
-    skipVersion: "updates:skipVersion",
-    remindLater: "updates:remindLater",
-    dismissPrompt: "updates:dismissPrompt",
-    openPrompt: "updates:openPrompt",
-    setAutoCheck: "updates:setAutoCheck",
-    listReleases: "updates:listReleases",
-    openReleasePage: "updates:openReleasePage",
-    changedEvent: "updates:changed",
-  },
   buddy: {
     getState: "buddy:getState",
     syncState: "buddy:syncState",
@@ -482,25 +434,6 @@ export const IPC = {
     signalEvent: "buddy:signal",
     prefsPatchEvent: "buddy:prefsPatch",
     navigateEvent: "buddy:navigate",
-  },
-  remote: {
-    getStatus: "remote:getStatus",
-    updateSettings: "remote:updateSettings",
-    createPairingSession: "remote:createPairingSession",
-    approvePairing: "remote:approvePairing",
-    rejectPairing: "remote:rejectPairing",
-    setDeviceTier: "remote:setDeviceTier",
-    revokeDevice: "remote:revokeDevice",
-    getRelayDeployProfile: "remote:getRelayDeployProfile",
-    getRelayInstallGuide: "remote:getRelayInstallGuide",
-    deployRelay: "remote:deployRelay",
-    probeRelay: "remote:probeRelay",
-    getAndroidApkInfo: "remote:getAndroidApkInfo",
-    prepareAndroidApkDownload: "remote:prepareAndroidApkDownload",
-    changedEvent: "remote:changed",
-    pairingRequestEvent: "remote:pairingRequest",
-    pairingCompletedEvent: "remote:pairingCompleted",
-    relayDeployProgressEvent: "remote:relayDeployProgress",
   },
 } as const;
 
@@ -588,26 +521,6 @@ export interface AppInfo {
     node: string;
   };
   userDataPath: string;
-}
-
-export type ProbeStatus = "ok" | "failed" | "skipped";
-
-export interface ProbeResult {
-  id: string;
-  title: string;
-  status: ProbeStatus;
-  /** Human readable detail, shown in Settings → 自检. */
-  detail: string;
-  /** Measured duration in ms, when meaningful. */
-  durationMs?: number;
-}
-
-/** G0 acceptance evidence: native modules + durable runtime + isolation. */
-export interface DiagnosticsReport {
-  generatedAt: string;
-  app: AppInfo;
-  probes: ProbeResult[];
-  errors: string[];
 }
 
 export interface ChatBridge {
@@ -1442,21 +1355,11 @@ export interface RuntimeBridge {
   /** Re-detects every profile (spawns `--version` with a timeout). */
   probe(): Promise<RuntimeSnapshot>;
   setActive(kind: RuntimeKind, profileId: string | null): Promise<RuntimeState>;
-  /** Native picker; returns '' when the user cancels. */
-  chooseBinary(kind: RuntimeKind): Promise<string>;
   /** Version + derived venv/conda variables, before saving. */
   inspect(kind: RuntimeKind, binary: string): Promise<RuntimeInspection>;
   /** Adds a custom profile and makes it current for its language. */
   saveProfile(draft: RuntimeProfileDraft): Promise<RuntimeState>;
   removeProfile(profileId: string): Promise<RuntimeState>;
-  /**
-   * Engines that ship with the app (no choice to make, nothing to install).
-   * Sizes first, then a hash pass, so a same-size corrupted model is caught.
-   */
-  bundled(): Promise<BundledRuntime[]>;
-  /** On/off and output shape for `ocr_image`; applies to the next call. */
-  ocr(): Promise<OcrSettings>;
-  setOcr(next: OcrSettings): Promise<OcrSettings>;
   /** Command execution policy (Windows approval/auto/disabled + host sandbox status). */
   shellExecution(): Promise<ShellExecutionStatus>;
   setShellExecution(next: ShellExecutionSettings): Promise<ShellExecutionStatus>;
@@ -1600,42 +1503,10 @@ export interface WallpaperBridge {
   onPowerState(listener: (state: WallpaperPowerState) => void): () => void;
 }
 
-export interface NotificationsBridge {
-  getStatus(): Promise<NotificationStatus>;
-  update(patch: NotificationSettingsPatch): Promise<NotificationStatus>;
-  test(): Promise<{ ok: boolean; reason?: string }>;
-  setContext(context: NotificationContextUpdate): Promise<void>;
-  onAction(listener: (event: NotificationActionEvent) => void): () => void;
-}
-
-export interface UpdatesBridge {
-  getSnapshot(): Promise<AppUpdateSnapshot>;
-  check(options?: { manual?: boolean }): Promise<AppUpdateSnapshot>;
-  download(): Promise<AppUpdateSnapshot>;
-  install(): Promise<{ ok: boolean; error?: string }>;
-  skipVersion(version?: string): Promise<AppUpdateSnapshot>;
-  remindLater(hours?: number): Promise<AppUpdateSnapshot>;
-  dismissPrompt(): Promise<AppUpdateSnapshot>;
-  openPrompt(): Promise<AppUpdateSnapshot>;
-  setAutoCheck(enabled: boolean): Promise<AppUpdateSnapshot>;
-  listReleases(refresh?: boolean): Promise<AppUpdateRelease[]>;
-  openReleasePage(version?: string): Promise<{ ok: boolean; error?: string }>;
-  onChanged(listener: (snapshot: AppUpdateSnapshot) => void): () => void;
-}
-
 export interface LocalPathActionResult {
   ok: boolean;
   blockedExecutable?: boolean;
   error?: string;
-}
-
-export interface ShortcutsBridge {
-  get(): Promise<ShortcutSnapshot>;
-  update(patch: ShortcutSettingsPatch): Promise<ShortcutSnapshot>;
-  reset(): Promise<ShortcutSnapshot>;
-  setGlobalSuspended(suspended: boolean): Promise<void>;
-  onChanged(listener: (snapshot: ShortcutSnapshot) => void): () => void;
-  onSummoned(listener: () => void): () => void;
 }
 
 export interface OpcBridge {
@@ -1687,13 +1558,6 @@ export interface OpcBridge {
   watchdog: WatchdogBridge;
   observatory: ObservatoryBridge;
   wallpaper: WallpaperBridge;
-  notifications: NotificationsBridge;
-  updates: UpdatesBridge;
-  shortcuts: ShortcutsBridge;
-  remote?: RemoteBridge;
-  diagnostics: {
-    report(): Promise<DiagnosticsReport>;
-  };
 }
 
 export type BuddyOverlaySize = "sm" | "md" | "lg";
@@ -2400,143 +2264,6 @@ export interface ThreadsBridge {
   close(threadId: string): Promise<WorkThread>;
 }
 
-export type RemoteDeviceTierView = "standard";
-
-export interface RemoteSettingsView {
-  enabled: boolean;
-  lanPort: number;
-  allowLan: boolean;
-  customEndpointUrl: string;
-  relayUrl: string;
-  preventAppSuspension: boolean;
-  defaultTier: RemoteDeviceTierView;
-}
-
-export interface RemotePairedDeviceView {
-  id: string;
-  name: string;
-  platform: "android";
-  signPubB64: string;
-  tier: RemoteDeviceTierView;
-  createdAt: number;
-  lastSeenAt: number | null;
-  lastIp: string | null;
-  revokedAt: number | null;
-  online?: boolean;
-}
-
-export interface RemotePairingRequestItem {
-  requestId: string;
-  sessionId: string;
-  deviceId: string;
-  deviceName: string;
-  platform: "android";
-  remoteIp: string;
-  requestedAt: number;
-  expiresAt: number;
-}
-
-export interface RemoteStatusView {
-  settings: RemoteSettingsView;
-  running: boolean;
-  hostId: string;
-  hostName: string;
-  hostSignPub: string;
-  listenPort: number | null;
-  lanUrls: string[];
-  relayState: "disabled" | "disconnected" | "connecting" | "connected" | "error";
-  relayError?: string;
-  relayVersion?: string;
-  bundledRelayVersion?: string;
-  relayUpdateAvailable?: boolean;
-  devices: RemotePairedDeviceView[];
-  onlineDeviceIds: string[];
-  pendingPairings: RemotePairingRequestItem[];
-  lastError?: string;
-}
-
-export type RelayDeployAuthMode = "password" | "privateKey";
-
-export interface RelayDeployProfileView {
-  host: string;
-  sshPort: number;
-  username: string;
-  authMode: RelayDeployAuthMode;
-  relayPort: number;
-  domain: string;
-  restrictToThisHost: boolean;
-  hostKeyFingerprint?: string;
-  lastDeployedVersion?: string;
-  lastDeployedAt?: number;
-}
-
-export interface RelayDeployRequest {
-  host: string;
-  sshPort?: number;
-  username: string;
-  authMode: RelayDeployAuthMode;
-  /** Password used in-memory only; never persisted to disk. */
-  password?: string;
-  /** PEM/OpenSSH private key text used in-memory only; never persisted. */
-  privateKey?: string;
-  /** Optional passphrase for encrypted private key; never persisted. */
-  passphrase?: string;
-  relayPort?: number;
-  /** Optional domain for automatic Caddy HTTPS/WSS reverse proxy. */
-  domain?: string;
-  /** Pin RELAY_ALLOWED_HOST_PUBS to this desktop host's ECDSA P-256 public key (default true). */
-  restrictToThisHost?: boolean;
-  /** Explicitly trust a changed SSH host key fingerprint after user confirmation. */
-  trustChangedHostKey?: boolean;
-}
-
-export type RelayDeployStage =
-  | "connecting"
-  | "checking_env"
-  | "installing_node"
-  | "uploading_bundle"
-  | "configuring_service"
-  | "verifying_local"
-  | "verifying_external"
-  | "done"
-  | "error";
-
-export interface RelayDeployProgressEvent {
-  stage: RelayDeployStage;
-  message: string;
-  percent: number;
-  detail?: string;
-}
-
-export interface RelayDeployResult {
-  ok: boolean;
-  status: "deployed" | "firewall_blocked" | "host_key_changed" | "error";
-  relayUrl?: string;
-  version?: string;
-  hostKeyFingerprint?: string;
-  expectedFingerprint?: string;
-  error?: string;
-  logs: string[];
-}
-
-export interface RelayProbeResult {
-  ok: boolean;
-  reachable: boolean;
-  relayUrl: string;
-  version?: string;
-  protocolVersion?: number;
-  restricted?: boolean;
-  latencyMs?: number;
-  error?: string;
-}
-
-export interface RelayInstallGuideView {
-  shellCommand: string;
-  dockerComposeYaml: string;
-  bundledVersion: string;
-  relayPort: number;
-}
-
 export interface AndroidApkReleaseInfo {
   available: boolean;
   version?: string;
@@ -2552,36 +2279,4 @@ export interface AndroidApkReleaseInfo {
   publishedAt?: string;
   cached?: boolean;
   error?: string;
-}
-
-export interface RemotePairingSessionResult {
-  sessionId: string;
-  qrUri: string;
-  manualCode: string;
-  expiresAt: number;
-}
-
-export interface RemotePairingCompletion {
-  sessionId: string;
-  error?: string;
-}
-
-export interface RemoteBridge {
-  getStatus(): Promise<RemoteStatusView>;
-  updateSettings(patch: Partial<RemoteSettingsView>): Promise<RemoteStatusView>;
-  createPairingSession(): Promise<RemotePairingSessionResult>;
-  approvePairing(requestId: string, tier?: RemoteDeviceTierView): Promise<boolean>;
-  rejectPairing(requestId: string): Promise<boolean>;
-  setDeviceTier(deviceId: string, tier: RemoteDeviceTierView): Promise<RemotePairedDeviceView>;
-  revokeDevice(deviceId: string): Promise<boolean>;
-  getRelayDeployProfile(): Promise<RelayDeployProfileView | null>;
-  getRelayInstallGuide(options?: { relayPort?: number; domain?: string; mirrorPrefix?: string }): Promise<RelayInstallGuideView>;
-  deployRelay(input: RelayDeployRequest): Promise<RelayDeployResult>;
-  probeRelay(relayUrl: string): Promise<RelayProbeResult>;
-  getAndroidApkInfo(refresh?: boolean): Promise<AndroidApkReleaseInfo>;
-  prepareAndroidApkDownload(refresh?: boolean): Promise<AndroidApkReleaseInfo>;
-  onChanged(listener: (status: RemoteStatusView) => void): () => void;
-  onPairingRequest(listener: (request: RemotePairingRequestItem) => void): () => void;
-  onPairingCompleted(listener: (result: RemotePairingCompletion) => void): () => void;
-  onRelayDeployProgress(listener: (event: RelayDeployProgressEvent) => void): () => void;
 }

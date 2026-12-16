@@ -1,0 +1,52 @@
+{
+  "name": "@opc/core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./data/*": "./src/data/*.ts",
+    "./security/keyCipher": "./src/security/keyCipher.ts",
+    "./remote/remoteDeviceRepository": "./src/remote/remoteDeviceRepository.ts",
+    "./router/*": "./src/router/*.ts",
+    "./realtime/*": "./src/realtime/*.ts",
+    "./work/usage": "./src/work/usage.ts",
+    "./chat/chatService": "./src/chat/chatService.ts",
+    "./company/companyService": "./src/company/companyService.ts",
+    "./memory/*": "./src/memory/*.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@opc/shared": "workspace:*",
+    "@opc/remote-protocol": "workspace:*",
+    "better-sqlite3": "^13.0.3",
+    "sqlite-vec": "^0.1.9",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-mcp": "1.7.0",
+    "@earendil-works/chord": "1.7.0",
+    "typebox": "^1.4.5",
+    "cross-spawn": "7.0.6",
+    "ws": "^8.23.0",
+    "jiti": "^2.7.0",
+    "@larksuiteoapi/node-sdk": "^1.77.0",
+    "dingtalk-stream": "2.1.6-beta.1",
+    "@wecom/aibot-node-sdk": "^1.0.7",
+    "exceljs": "^4.4.0",
+    "iconv-lite": "^0.7.3",
+    "pdfjs-dist": "^6.5.438",
+    "https-proxy-agent": "^9.1.0",
+    "proxy-from-env": "^2.1.0",
+    "socks-proxy-agent": "^10.1.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
+    "@types/proxy-from-env": "^1.0.4",
+    "typescript": "~5.9.3"
+  }
+}

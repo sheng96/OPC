@@ -286,6 +286,7 @@ export function TextField({
   placeholder,
   ariaLabel,
   mono,
+  disabled,
   className = '',
   onBlur,
   onKeyDown,
@@ -295,6 +296,7 @@ export function TextField({
   placeholder?: string;
   ariaLabel: string;
   mono?: boolean;
+  disabled?: boolean;
   className?: string;
   onBlur?: () => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -303,6 +305,7 @@ export function TextField({
     <input
       aria-label={ariaLabel}
       value={value}
+      disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
       onKeyDown={onKeyDown}

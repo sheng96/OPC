@@ -1,0 +1,363 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { version } from '../../../package.json';
+import { configureKey, decryptSecret, encryptSecret } from './keyCipher';
+import { startAdmin } from './admin';
+import { createMobileAssetHandler } from './mobileAssets';
+import { createNasNetwork } from './network';
+import { ShellExecutionSettingsStore } from '@opc/core/sandbox/settings';
+import { createDesktopApi } from './desktopApi';
+import { createNasMcpApi } from './mcpApi';
+import type { RemoteRpcContext } from '@opc/core/remote/coreRpcRouter';
+import { IPC } from '@opc/shared/ipc';
+import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
+import { BillingSettingsService } from '@opc/core/work/billingSettings';
+import { PiExtensionHost } from '@opc/core/extensions/host';
+import { PiSkillHost } from '@opc/core/skills/host';
+import { SkillPackService } from '@opc/core/skills/packs';
+import { ImageService } from '@opc/core/models/imageService';
+import { VideoService } from '@opc/core/models/videoService';
+import { RealtimeFlowRepository } from '@opc/core/data/realtimeFlowRepository';
+import { RealtimeEngine } from '@opc/core/realtime/engine';
+import { RealtimeFlowService } from '@opc/core/realtime/service';
+import { RealtimeWebhookServer } from '@opc/core/realtime/adapters/webhookServer';
+import { ChannelStore } from '@opc/core/channels/store';
+import { ChannelManager } from '@opc/core/channels/channelManager';
+import { createLazyChannelPlugins } from '@opc/core/channels/lazyPlugins';
+import { ObservatoryService } from '@opc/core/observatory/observatoryService';
+import { getCatalog } from '@opc/core/models/catalog';
+import { configureMcpAuth } from '@opc/core/mcp/connection';
+import { configureMcpSecrets } from '@opc/core/mcp/secrets';
+import { readMcpConfig } from '@opc/core/mcp/config';
+import { pathsFor } from '@opc/core/appPaths';
+import { connectAssistant, createMemoryReflector, openWorkerLine, seedExecutor } from '@opc/core/assistantRuntime';
+
+import { ChatService } from '@opc/core/chat/chatService';
+import { MarkdownMemoryStore } from '@opc/core/memory/markdownMemoryStore';
+import { MemorySearchIndex } from '@opc/core/memory/memorySearchIndex';
+import { FactService } from '@opc/core/memory/factService';
+import { openCompanyDatabase } from '@opc/core/data/companyDatabase';
+import { ModelConfigService } from '@opc/core/models/modelConfigService';
+import { DecisionService } from '@opc/core/models/decisionService';
+import { SpeechService } from '@opc/core/models/speechService';
+import { CompanyService } from '@opc/core/company/companyService';
+import { RuntimeService } from '@opc/core/runtime/service';
+import { DocPreviewService } from '@opc/core/preview/docPreviewService';
+import { WorkService } from '@opc/core/work/workService';
+import { shouldPromoteManualCompletion, shouldWakeRouterForReport } from '@opc/core/work/reportPolicy';
+import { SystemEventRepository } from '@opc/core/data/systemEventRepository';
+import { ThreadRepository } from '@opc/core/data/threadRepository';
+import { createRouterHost } from '@opc/core/router/routerHost';
+import { TriagePolicyStore } from '@opc/core/router/triagePolicy';
+import { AssistantToolsService } from '@opc/core/assistant/assistantTools';
+import { UsageRepository } from '@opc/core/data/usageRepository';
+import { RouterScheduleRepository } from '@opc/core/data/routerScheduleRepository';
+import { ScheduleEngine } from '@opc/core/router/scheduleEngine';
+import { RemoteDeviceRepository } from '@opc/core/remote/remoteDeviceRepository';
+import { RemoteEventHub } from '@opc/core/remote/eventHub';
+import { CoreRpcRouter } from '@opc/core/remote/coreRpcRouter';
+import { RemoteGatewayServer } from '@opc/core/remote/remoteGatewayServer';
+
+function readConfig() {
+  const dir = path.resolve(process.env.BUDDY_DATA_DIR || '/data');
+  const port = Number(process.env.BUDDY_PORT || 18790);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('BUDDY_PORT 无效');
+  const urls = (process.env.BUDDY_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!urls.length) throw new Error('请设置 BUDDY_URLS 为客户端可达的 NAS 地址');
+  const advertisedUrls = urls.map((value) => {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('BUDDY_URLS 只允许 http(s)://主机[:端口]');
+    }
+    return url.origin;
+  });
+  configureKey(process.env.BUDDY_MASTER_KEY || '');
+  delete process.env.BUDDY_MASTER_KEY;
+  const apiKey = process.env.BUDDY_API_KEY?.trim();
+  delete process.env.BUDDY_API_KEY;
+  const modelId = process.env.BUDDY_MODEL?.trim();
+  const baseUrl = process.env.BUDDY_BASE_URL?.trim();
+  if (apiKey || modelId || baseUrl) {
+    if (!apiKey || !modelId || !baseUrl) throw new Error('模型环境配置需同时填写三项，或全部不填使用桌面设置');
+    const url = new URL(baseUrl);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('BUDDY_BASE_URL 无效');
+  }
+  return { dir, port, advertisedUrls, modelId, baseUrl, apiKey };
+}
+
+async function start() {
+  process.umask(0o077);
+  const config = readConfig();
+  const appPaths = pathsFor(config.dir);
+  for (const dir of [appPaths.userData, appPaths.workspaceDir, appPaths.agentsDir, appPaths.artifactsDir, appPaths.logsDir]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  const db = openCompanyDatabase(appPaths.database);
+  const check = db.prepare("SELECT value FROM app_setting WHERE key = 'nas.key_check'").get() as { value: string } | undefined;
+  if (check) {
+    try {
+      if (decryptSecret(Buffer.from(check.value, 'base64')) !== 'buddy-nas') throw new Error();
+    } catch {
+      throw new Error('BUDDY_MASTER_KEY 与数据卷不匹配，请恢复原密钥');
+    }
+  } else {
+    db.prepare("INSERT INTO app_setting (key, value, updated_at) VALUES ('nas.key_check', ?, ?)").run(encryptSecret('buddy-nas').toString('base64'), Date.now());
+  }
+  const networkRuntime = createNasNetwork(db, { encrypt: encryptSecret, decrypt: decryptSecret });
+  const network = networkRuntime.client;
+  const modelConfig = new ModelConfigService(db, undefined, network);
+  if (config.modelId && config.baseUrl && config.apiKey) {
+    const providerId = 'buddy-nas';
+    const { modelId, baseUrl, apiKey } = config;
+    modelConfig.saveProvider({ id: providerId, name: 'NAS', isCustom: true, api: 'openai-completions', baseUrl, apiKey });
+    if (!modelConfig.listProviders().find((p) => p.id === providerId)?.models.some((m) => m.id === modelId)) {
+      modelConfig.addModel(providerId, { id: modelId });
+    }
+    if (!modelConfig.getDefaults().llm) modelConfig.setDefault('llm', { providerId, modelId });
+    if (!modelConfig.getDefaults().router) modelConfig.setDefault('router', { providerId, modelId });
+  }
+  const repository = new RemoteDeviceRepository(db);
+  repository.updateSettings({ enabled: true, allowLan: process.env.BUDDY_LOOPBACK !== '1', lanPort: config.port, relayUrl: '', preventAppSuspension: false });
+  const eventHub = new RemoteEventHub();
+  seedExecutor(db);
+  const threads = new ThreadRepository(db);
+  const schedules = new RouterScheduleRepository(db);
+  const chat = new ChatService({ db, conversations: [] });
+  const conversation = chat.ensureAssistant();
+  const company = new CompanyService(db);
+  const usageRepository = new UsageRepository(db);
+  const speech = new SpeechService(modelConfig, network, usageRepository);
+  const runtime = new RuntimeService(db, { userDataDir: config.dir, network });
+  const triage = new TriagePolicyStore(db);
+  const shellExecution = new ShellExecutionSettingsStore(db);
+  const billingSettings = new BillingSettingsService(db);
+  billingSettings.ensureDefaults();
+  const piExtensions = new PiExtensionHost({ userDataDir: config.dir, homeDir: config.dir, projectDir: appPaths.workspaceDir });
+  const piSkills = new PiSkillHost({ userDataDir: config.dir, bundledDir: path.resolve("resources/skills"), managedDir: path.join(config.dir, "skills-managed") });
+  const skillPacks = new SkillPackService({ db, userDataDir: config.dir, sourceDir: path.resolve("resources/skill-packs"), runtime, network, onSkillsChanged: () => piSkills.invalidateCache() });
+  configureMcpAuth(config.dir);
+  configureMcpSecrets(config.dir);
+  const channelStore = new ChannelStore(db);
+  const channels = new ChannelManager({ store: channelStore, threads, chat, attachmentsDir: path.join(config.dir, "channel-attachments"),
+    allowedFileRoots: [appPaths.workspaceDir, path.join(config.dir, "channel-attachments")], onAcceptedEvent: () => pushTick(),
+  });
+  for (const plugin of createLazyChannelPlugins(channelStore)) channels.registerPlugin(plugin);
+  const realtimeRepository = new RealtimeFlowRepository(db);
+  const realtimeWebhookServer = new RealtimeWebhookServer();
+  const realtimeFlows = new RealtimeFlowService({
+    repo: realtimeRepository, network, engine: new RealtimeEngine({
+      repo: realtimeRepository, network, onEventEnqueued: () => pushTick(),
+      webhookServer: realtimeWebhookServer,
+      sendChannelMessage: (input) => channels.sendProactiveMessage(input),
+    }), webhookServer: realtimeWebhookServer,
+  });
+  const memoryStore = new MarkdownMemoryStore(path.join(appPaths.userData, 'memory'));
+  memoryStore.ensureInitialized();
+  const memoryIndex = new MemorySearchIndex(memoryStore);
+  const memoryReflector = createMemoryReflector(memoryStore, memoryIndex, modelConfig, chat);
+  const shared = {
+    db, threads, modelConfig, usageRepository, memoryIndex, memoryStore, memoryReflector,
+    facts: new FactService(db), faults: new SystemEventRepository(db),
+    assistantTools: new AssistantToolsService(db, network),
+    decisions: new DecisionService(modelConfig, usageRepository),
+  };
+  let closing = false;
+  let retry: NodeJS.Timeout | undefined;
+  function retryTick() {
+    chat.showActivityError(conversation);
+    if (!retry && !closing) retry = setTimeout(pushTick, 30_000);
+  }
+  function pushTick() {
+    if (closing) return;
+    clearTimeout(retry);
+    retry = undefined;
+    void goalRouter.tick().then((report) => {
+      if (report.failed) retryTick();
+    }, retryTick);
+  }
+  const work = new WorkService({
+    ...shared, paths: appPaths, runtime, network, speech, wakeRouter: pushTick,
+    shellExecution,
+    piSkills, piExtensions, skillPacks, channelStore,
+    mcp: () => readMcpConfig({ userDataDir: config.dir }).servers,
+    images: new ImageService(modelConfig, network, usageRepository),
+    videos: new VideoService(modelConfig, network, usageRepository),
+    upsertTaskCard: () => undefined,
+    onApprovalCard: ({ report, task, tool, shell, mcp }) => {
+      chat.appendApprovalCard(conversation, {
+        type: 'approval', reportId: report.id, threadId: report.threadId, taskId: task.id,
+        title: report.title, body: report.body, state: 'pending', tool, shell, mcp,
+      });
+    },
+    onApprovalResolved: (id, state) => chat.updateApprovalCard(id, state),
+  });
+  threads.onReportCreated = (report) => {
+    const thread = report.threadId ? threads.getThread(report.threadId) : null;
+    const task = report.taskId ? work.getTask(report.taskId) : undefined;
+    if (shouldPromoteManualCompletion(report, thread, task)) report = threads.promoteReport(report.id) ?? report;
+    if (report.kind === 'question') {
+      chat.appendWorkflowCard(conversation, {
+        type: 'workflow', reportId: report.id, threadId: report.threadId, taskId: report.taskId ?? undefined,
+        kind: 'question', title: report.title, body: report.body, state: 'pending',
+      });
+    }
+    if (shouldWakeRouterForReport(report)) pushTick();
+  };
+  threads.onReportRead = (id) => chat.updateWorkflowCard(id, 'resolved');
+  const goalRouter = createRouterHost({
+    ...shared, schedules, agentsDir: appPaths.agentsDir, workspaceDir: appPaths.workspaceDir,
+    realtimeFlows, channelStore,
+    externalReply: async (target, response, text) => { await channels.sendExternalReply(target, response, text); },
+    channels: { listTargets: () => channels.listTargets(), sendMessage: (input) => channels.sendProactiveMessage(input) },
+    envFor: () => runtime.envFor() as Record<string, string>,
+    context: async () => BACKGROUND_CONTEXT, policy: () => triage.get(),
+    personalPreferences: () => company.getPersonalPreferences(),
+    workerCapabilities: () => work.routerCapabilities(),
+    openLine: openWorkerLine(threads, work),
+    steer: (id, note, options) => work.steerThread(id, note, options),
+    continueLine: (input) => work.continueThread(input),
+    abortLine: (id, reason, options) => work.abortThread(id, reason, { ...options, pruneFailedTurn: true }),
+    onWorkerRetired: (id) => { void work.evictWorkerRuntime(id); },
+    reply: ({ blocks }) => {
+      const text = blocks.filter((b) => b.type === 'markdown').map((b) => b.text).join('\n\n');
+      chat.appendRouterMessage(conversation, text, blocks);
+    },
+    onActivity: (phase, meta) => {
+      if (phase === 'completed') chat.completeActivity(conversation);
+      else if (phase === 'error') chat.showActivityError(conversation);
+      else chat.setActivity(conversation, phase, undefined, meta);
+    },
+  });
+  const controls = connectAssistant({ chat, work, threads, memoryReflector, appPaths, goalRouter, pushTick });
+  const docPreview = new DocPreviewService({
+    workspaceRoot: appPaths.workspaceDir, getTask: (id) => work.getTask(id),
+    findAttachment: (message, attachment, id) => chat.findAttachment(message, attachment, id),
+    openPath: async () => '请在客户端打开文件',
+    workerPath: path.join(import.meta.dirname, 'spreadsheetWorker.mjs'),
+  });
+  const uploadDir = path.join(config.dir, 'uploads');
+  const rpcRouter: CoreRpcRouter = new CoreRpcRouter({
+    chat, work, threads, schedules, company, speech, docPreview, eventHub, ...controls,
+    desktopInvoke: (input, ctx) => desktopApi.invoke(input, ctx.tier, ctx),
+    workspaceRoot: appPaths.workspaceDir,
+    getAppInfo: () => ({ name: 'Buddy NAS', version, platform: 'linux', userDataPath: '',
+      versions: { electron: '', chrome: '', node: process.versions.node } }),
+    signRemoteAssetPath: (file, device) => gateway.signRemoteAssetPath(file, device),
+    issueHttpToken: (device) => gateway.issueHttpTokenForDevice(device),
+    saveUploadedAttachment: (...args) => gateway.saveUploadedAttachment(...args),
+    emitDeviceEvent: (...args) => gateway.sendDeviceEvent(...args),
+  }, [uploadDir]);
+  const gateway = new RemoteGatewayServer({
+    repository, rpcRouter, eventHub, uploadDir, docPreview, appVersion: version,
+    advertisedUrls: config.advertisedUrls,
+    handleExtraHttp: createMobileAssetHandler(),
+    docProtocolOptions: {
+      pdfjsAssetsDir: path.resolve('node_modules/pdfjs-dist'),
+      resolveSessionFile: (id, subPath) => docPreview.resolveProtocolFile(id, subPath),
+    },
+    onDeviceDisconnected: (id) => speech.cancelStreamsForOwner(`remote:${id}`),
+  });
+  const observatory = new ObservatoryService({ work, threads, models: modelConfig, workspaceRoot: appPaths.workspaceDir,
+    getRouterState: () => goalRouter.observatoryState(), openPath: async () => { throw new Error("只能在 NAS 上访问工作区"); },
+    showItemInFolder: () => { throw new Error("只能在 NAS 上访问工作区"); },
+  });
+  const desktopApi = createDesktopApi({
+    chat, company, work, threads, schedules, triage, models: modelConfig, billingSettings, usage: usageRepository,
+    memoryStore, memoryIndex, memoryReflector, assistantTools: shared.assistantTools, runtime, realtimeFlows,
+    piSkills, piExtensions, channels, observatory, getModelCatalog: getCatalog,
+    publish: (_topic, event) => publishDesktop(event.channel, event.payload),
+    chatActions: { sendMessage: (input, context) => rpcRouter.dispatch("chat.sendMessage", input, context as RemoteRpcContext) },
+    threadActions: {
+      startGoal: (goal) => controls.startGoal(String(goal)),
+      decide: (input, context) => rpcRouter.dispatch("threads.decide", input, context as RemoteRpcContext),
+      answer: (input, context) => rpcRouter.dispatch("threads.answer", input, context as RemoteRpcContext),
+      close: (id, context) => rpcRouter.dispatch("threads.close", { threadId: id }, context as RemoteRpcContext),
+    },
+    factActions: {
+      list: (filter) => {
+        const input = filter && typeof filter === "object" ? filter as { threadId?: string; includeHistory?: boolean } : {};
+        if (input.includeHistory) return shared.facts.history();
+        const scopes: Parameters<typeof shared.facts.current>[0] = [{ type: "global" }];
+        if (input.threadId) scopes.push({ type: "thread", id: input.threadId });
+        return shared.facts.current(scopes, 100);
+      },
+      write: (input) => shared.facts.write(input as Parameters<typeof shared.facts.write>[0]),
+      remove: (id) => shared.facts.remove(String(id)),
+    },
+    routerControls: {
+      interrupt: (reason) => controls.routerControls.interrupt(reason as string | undefined),
+      getContextStats: () => controls.routerControls.getContextStats(),
+      compactContext: () => controls.routerControls.compactContext(),
+      resetContext: (options) => controls.routerControls.resetContext(options as Parameters<typeof controls.routerControls.resetContext>[0]),
+    },
+    mcp: createNasMcpApi(config.dir, work, (payload) => publishDesktop(IPC.auth.notifyEvent, encodeDesktopValue(payload))),
+    network: networkRuntime.api,
+    skillPacks: {
+      list: () => skillPacks.list(),
+      prepareEnv: async () => { try { return await skillPacks.prepareEnv((event) => publishDesktop(IPC.skillPacks.progressEvent, encodeDesktopValue(event))); } finally { publishDesktop(IPC.skillPacks.progressEvent, encodeDesktopValue(null)); } },
+      setEnabled: async (id, enabled) => { const result = await skillPacks.setEnabled(String(id), Boolean(enabled)); await work.invalidateAllHarnesses(); return result; },
+      enableAll: async () => { const result = await skillPacks.enableAll(); await work.invalidateAllHarnesses(); return result; },
+      upgradeEnv: async () => { const result = await skillPacks.upgradeEnv(); await work.invalidateAllHarnesses(); return result; },
+      uninstallEnv: () => skillPacks.uninstallEnv(),
+    },
+    runtimePreferences: {
+      shellExecution: () => shellExecution.status(),
+      setShellExecution: (next) => { const settings = shellExecution.set(next as Parameters<typeof shellExecution.set>[0]); return { ...shellExecution.status(), settings }; },
+    },
+    subscribeEvents: (emit) => {
+      const stops = [
+        skillPacks.onChanged((payload) => emit("skillPacks:changed", payload)),
+        goalRouter.subscribeObservatory((payload) => emit("observatory:routerEvent", payload))];
+      return () => stops.forEach(stop => stop());
+    },
+  });
+  function publishDesktop(channel: string, payload: unknown) {
+    if (channel === IPC.company.changedEvent) eventHub.publish("company:changed", decodeDesktopValue(payload));
+    for (const device of gateway.getStatus().devices) {
+      if (device.online && device.tier === "desktop") gateway.sendDeviceEvent(device.id, "nas:event", { channel, payload });
+    }
+  }
+  chat.subscribe((snapshot) => eventHub.publish('chat:snapshot', snapshot));
+  work.subscribe((task) => eventHub.publish('work:taskChanged', task));
+  work.subscribeProgress((progress) => eventHub.publish('work:progress', progress));
+  schedules.subscribe(() => eventHub.publish('router:scheduleChanged', undefined));
+  const engine = new ScheduleEngine({ schedules, onDue: pushTick });
+  await work.recover();
+  await gateway.initialize();
+  const admin = await startAdmin(gateway);
+  engine.start();
+  realtimeFlows.start();
+  void channels.startEnabled();
+  if (threads.listPendingEvents(1).length) pushTick();
+  console.log('Buddy NAS ready', config.advertisedUrls);
+  async function shutdown() {
+    if (closing) return;
+    closing = true;
+    setTimeout(() => process.exit(1), 12_000).unref();
+    clearTimeout(retry);
+    engine.stop();
+    desktopApi.dispose();
+    await realtimeFlows.stop();
+    await channels.stopAll();
+    admin.close();
+    await gateway.dispose();
+    await goalRouter.close();
+    await work.dispose();
+    memoryReflector.dispose();
+    memoryStore.flushPendingState();
+    docPreview.dispose();
+    chat.dispose();
+    eventHub.dispose();
+    await networkRuntime.dispose();
+    db.close();
+    process.exit(0);
+  }
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+start().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

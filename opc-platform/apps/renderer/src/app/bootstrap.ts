@@ -6,15 +6,13 @@ import { setWorkTransport } from '@/shared/api/workTransport';
 /**
  * Composition root for data plumbing.
  *
- * The desktop app is the only supported target: without the preload bridge there
- * is nothing to render, and we fail loudly instead of silently falling back to
- * mock data (that fallback was what made a "web version" possible in the first
- * place).
+ * Installed only after the mandatory NAS session has authenticated and received
+ * server-granted desktop permissions. There is no local business data layer.
  */
 export function bootstrap(): void {
   const bridge = window.opc;
   if (!bridge) {
-    throw new Error('未检测到 Electron preload 桥（window.opc）。请用 pnpm dev 启动桌面应用。');
+    throw new Error('尚未完成 NAS 认证，无法初始化桌面业务。');
   }
 
   document.documentElement.dataset.shell = 'electron';

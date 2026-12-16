@@ -33,6 +33,8 @@ export interface StoredPairedHost {
   hostName: string;
   hostSignPub: string;
   tier: RemoteCapabilityTier;
+  /** Local choice, independent of the addresses advertised by the server. */
+  preferredUrl?: string;
   endpoints: RemoteEndpoint[];
   pairedAt: number;
 }
@@ -143,6 +145,7 @@ export interface MobileNetworkState {
 }
 
 export interface ResolveEndpointOptions {
+  preferredUrl?: string;
   /** Current OS network interface (`cellular` skips private LAN probes immediately). */
   networkType?: MobileNetworkType;
   /** When true, probes only LAN endpoints (used for Make-before-Break 5G -> Wi-Fi upgrades). */
@@ -217,6 +220,18 @@ export function clearPairedHost(): void {
   }
 }
 
+export function serverOrigin(value: string): string {
+  const input = value.trim();
+  let url: URL | undefined;
+  try {
+    if (/^https?:\/\//i.test(input)) url = new URL(input);
+  } catch { /* Invalid address; show the same instructions as for invalid paths. */ }
+  if (!url || url.username || url.password || url.pathname !== '/' || url.search || url.hash || url.hostname === '0.0.0.0') {
+    throw new Error('请输入完整的服务器地址，例如 http://100.88.12.34:18790，不要附加路径。');
+  }
+  return url.origin;
+}
+
 export function httpToWsUrl(httpUrl: string): string {
   const clean = httpUrl.trim().replace(/\/+$/, '');
   const parsed = new URL(clean);
@@ -256,7 +271,7 @@ async function probeHttpEndpoint(
     if (!res.ok) return null;
     const json = (await res.json()) as { ok?: boolean; hostId?: string };
     if (!json.ok) return null;
-    if (expectedHostId && json.hostId && json.hostId !== expectedHostId) return null;
+    if (expectedHostId && json.hostId !== expectedHostId) return null;
     return {
       endpoint,
       httpBaseUrl: base,
@@ -322,9 +337,14 @@ export async function resolveBestEndpoint(
     return relay ? buildRelayResolvedEndpoint(relay) : null;
   }
 
+  const preferred = directEndpoints.find(ep => ep.url === options.preferredUrl);
+  if (preferred) {
+    const result = await probeHttpEndpoint(preferred, expectedHostId, directTimeoutMs);
+    if (result) return result;
+  }
   const probeAbort = new AbortController();
   const allProbesPromise = Promise.all(
-    directEndpoints.map((ep) => probeHttpEndpoint(ep, expectedHostId, directTimeoutMs, probeAbort.signal)),
+    directEndpoints.filter(ep => ep !== preferred).map((ep) => probeHttpEndpoint(ep, expectedHostId, directTimeoutMs, probeAbort.signal)),
   ).then((results) => {
     const healthy = results.filter((item): item is ResolvedEndpoint => item !== null);
     if (healthy.length === 0) return null;
@@ -364,16 +384,5 @@ export async function resolveBestEndpoint(
     return buildRelayResolvedEndpoint(relay);
   }
 
-  // Last resort: if a direct endpoint exists (e.g. strict CORS or proxy blocking /api/health), try its WS directly.
-  const custom = directEndpoints.find((ep) => ep.kind === 'custom') ?? directEndpoints[0];
-  if (custom) {
-    const base = custom.url.replace(/\/+$/, '');
-    return {
-      endpoint: custom,
-      httpBaseUrl: base,
-      wsUrl: httpToWsUrl(base),
-      latencyMs: 0,
-    };
-  }
   return null;
 }

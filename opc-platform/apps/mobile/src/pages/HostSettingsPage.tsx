@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { RemoteEndpoint } from '@opc/remote-protocol';
+import { ServerAddressForm } from '../components/ServerAddressForm';
 import { navigateWithTransition } from '../app/mobileNavigation';
 import { useOpenDrawer } from '../app/MobileShell';
 import { useRemote } from '../app/RemoteContext';
@@ -22,7 +22,7 @@ import {
 import { clearPairedHost } from '../transport/endpointManager';
 
 /**
- * Desktop host connection, custom tunnel / relay endpoints, keep-alive & unpair management.
+ * Server connection, keep-alive and unpair management.
  * Renders as either a top-level bottom tab (`=` drawer trigger) or a Settings subpage (`<` back).
  */
 export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
@@ -34,14 +34,6 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
   const host = connection.host;
   const fromSettings = Boolean((location.state as { fromSettings?: boolean } | null)?.fromSettings);
 
-  const existingCustom =
-    host?.endpoints?.find((ep): ep is Extract<RemoteEndpoint, { kind: 'custom' }> => ep.kind === 'custom')?.url ?? '';
-  const existingRelay =
-    host?.endpoints?.find((ep): ep is Extract<RemoteEndpoint, { kind: 'relay' }> => ep.kind === 'relay')?.url ?? '';
-
-  const [customUrl, setCustomUrl] = useState(existingCustom);
-  const [relayUrl, setRelayUrl] = useState(existingRelay);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [unpairOpen, setUnpairOpen] = useState(false);
 
   const unpairDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -57,22 +49,6 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
     }
   }, [unpairOpen]);
 
-  const handleSaveEndpoints = () => {
-    if (!host) return;
-    void hapticTap('light');
-    const lanEndpoints = host.endpoints.filter((ep) => ep.kind === 'lan');
-    const next: RemoteEndpoint[] = [...lanEndpoints];
-    if (customUrl.trim()) {
-      next.push({ kind: 'custom', url: customUrl.trim().replace(/\/+$/, '') });
-    }
-    if (relayUrl.trim()) {
-      next.push({ kind: 'relay', url: relayUrl.trim().replace(/\/+$/, ''), roomId: host.hostId });
-    }
-    bridge.updateEndpoints(next);
-    setSavedNotice(t('远程地址已保存并触发重连', 'Endpoints saved, reconnecting…'));
-    window.setTimeout(() => setSavedNotice(null), 2500);
-  };
-
   const confirmUnpair = () => {
     void hapticTap('medium');
     setUnpairOpen(false);
@@ -87,7 +63,7 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
       : connection.activeEndpoint?.endpoint.kind === 'relay'
         ? t('E2EE 加密中继', 'E2EE Relay')
         : connection.activeEndpoint
-          ? t('自定义外网地址', 'Custom HTTPS Endpoint')
+          ? t('服务器直连', 'Direct connection')
           : t('探测中', 'Probing…');
 
   const phaseLabel =
@@ -103,7 +79,7 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
 
   return (
     <SettingsPageScaffold
-      title={t('电脑主机与连接', 'Host & Connection')}
+      title={t('服务器与连接', 'Host & Connection')}
       backLabel={t('返回设置', 'Back to Settings')}
       onBack={() => navigateWithTransition(navigate, '/settings', 'backward')}
       leftAction={
@@ -146,7 +122,7 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
                 {t('当前主机', 'Current Host')}
               </div>
               <div className="mt-0.5 text-[18px] font-bold text-[var(--m-ink)]">
-                {host?.hostName || t('未配对电脑', 'No paired computer')}
+                {host?.hostName || t('未配对服务器', 'No paired server')}
               </div>
             </div>
             <span
@@ -188,52 +164,16 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
         </div>
       ) : null}
 
-      <SettingsSectionGroup label={t('外网穿透与中继地址', 'Tunnel & Relay Endpoints')}>
-        <label className="block px-5 py-3.5">
-          <div className="text-[12.5px] font-medium text-[var(--m-ink-tertiary)]">
-            {t('自定义 HTTPS 地址（Tailscale / 自建反代）', 'Custom HTTPS URL (Tailscale / Reverse Proxy)')}
-          </div>
-          <input
-            type="url"
-            value={customUrl}
-            onChange={(e) => setCustomUrl(e.target.value)}
-            placeholder="https://my-pc.tail1234.ts.net"
-            className="mt-1.5 w-full bg-transparent font-mono text-[13.5px] text-[var(--m-ink)] placeholder:text-[var(--m-ink-quaternary)] outline-none"
-          />
-        </label>
-
-        <label className="block px-5 py-3.5">
-          <div className="text-[12.5px] font-medium text-[var(--m-ink-tertiary)]">
-            {t('E2EE 加密中继地址（可选）', 'E2EE Relay WebSocket URL (Optional)')}
-          </div>
-          <input
-            type="url"
-            value={relayUrl}
-            onChange={(e) => setRelayUrl(e.target.value)}
-            placeholder="wss://relay.example.com"
-            className="mt-1.5 w-full bg-transparent font-mono text-[13.5px] text-[var(--m-ink)] placeholder:text-[var(--m-ink-quaternary)] outline-none"
-          />
-        </label>
-
-        <button
-          type="button"
-          onClick={handleSaveEndpoints}
-          className="mobile-touch-target flex min-h-[52px] w-full items-center justify-center px-5 text-[15px] font-semibold text-[var(--m-action-link)] active:bg-[var(--m-surface-hover)]"
-        >
-          {t('保存并测试重连', 'Save & Test Reconnect')}
-        </button>
+      <SettingsSectionGroup label={t('服务器连接', 'Server connection')}>
+        <ServerAddressForm />
       </SettingsSectionGroup>
-
-      {savedNotice ? (
-        <div className="px-5 pt-2 text-xs font-medium text-[var(--m-success)]">{savedNotice}</div>
-      ) : null}
 
       <SettingsSectionGroup label={t('设备与通用', 'Device & General')}>
         <SettingsToggleRow
           title={t('后台保活与即时提醒', 'Background Keep-Alive')}
           description={t(
             '运行后台任务时保持本地加密通道心跳活跃',
-            'Keep encrypted desktop tunnel heartbeat active for live background updates',
+            'Keep encrypted server connection heartbeat active for live background updates',
           )}
           checked={prefs.keepAliveEnabled}
           onToggle={() => updatePrefs({ keepAliveEnabled: !prefs.keepAliveEnabled })}
@@ -265,7 +205,7 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
       </div>
 
       <SettingsActionRow
-        label={t('解除当前电脑配对', 'Unpair This Computer')}
+        label={t('解除当前服务器配对', 'Unpair This Server')}
         tone="danger"
         onClick={() => setUnpairOpen(true)}
       />
@@ -293,12 +233,12 @@ export function HostSettingsPage({ onUnpaired }: { onUnpaired: () => void }) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id={unpairTitleId} className="text-base font-semibold">
-              {t('解除与电脑 Buddy 的绑定？', 'Unpair from desktop Buddy?')}
+              {t('解除与服务器 Buddy 的绑定？', 'Unpair from Buddy Server?')}
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--m-ink-secondary)]">
               {t(
-                '解除后将清空本地配对密钥并断开加密通道；如需再次使用，请在电脑端重新生成二维码或 6 位配对码。',
-                'This clears local pairing keys and closes the encrypted tunnel. Generate a new QR code or 6-digit pairing code on desktop to reconnect.',
+                '解除后需要在服务器上重新生成配对码。',
+                'You will need a new code from the server to pair again.',
               )}
             </p>
           </div>

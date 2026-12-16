@@ -1,5 +1,4 @@
 import type { AndroidApkReleaseInfo } from '@opc/shared/ipc';
-import type { RemoteOpcBridge } from '../transport/remoteOpcBridge';
 
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/Austin-Patrician/OPC/releases?per_page=30';
 const ANDROID_APK_PATTERN = /^Buddy-(.+)-android\.apk$/i;
@@ -23,8 +22,7 @@ export interface MobileUpdateCheckResult {
   notes?: string;
   releaseUrl?: string;
   githubDownloadUrl?: string;
-  lanDownloadUrl?: string;
-  source: 'desktop' | 'github' | 'none';
+  source: 'github' | 'none';
   error?: string;
 }
 
@@ -162,49 +160,9 @@ async function fetchLatestFromGitHubDirectly(): Promise<AndroidApkReleaseInfo> {
   }
 }
 
-/**
- * Checks for a newer Buddy Android release:
- * 1. Asks the paired Desktop host first over the E2EE channel (works even when the phone has no GitHub access).
- * 2. Falls back to direct GitHub Releases API when Desktop is offline.
- */
 export async function checkMobileUpdate(
-  bridge: Pick<RemoteOpcBridge, 'getState' | 'call'>,
   currentVersion: string,
-  refresh = false,
 ): Promise<MobileUpdateCheckResult> {
-  const state = bridge.getState();
-  if (state.phase === 'connected') {
-    try {
-      const info = await bridge.call<AndroidApkReleaseInfo>('app.getMobileRelease', { refresh }, 15_000);
-      if (info.available && info.version) {
-        return {
-          currentVersion,
-          latestVersion: info.version,
-          fileName: info.fileName,
-          hasUpdate: compareMobileSemver(info.version, currentVersion) > 0,
-          available: true,
-          size: info.size,
-          notes: info.notes,
-          releaseUrl: info.releaseUrl,
-          githubDownloadUrl: info.githubDownloadUrl,
-          lanDownloadUrl: info.lanDownloadUrl,
-          source: 'desktop',
-        };
-      }
-      if (info.error) {
-        return {
-          currentVersion,
-          hasUpdate: false,
-          available: false,
-          source: 'desktop',
-          error: info.error,
-        };
-      }
-    } catch {
-      // Fall through to direct GitHub fallback.
-    }
-  }
-
   const direct = await fetchLatestFromGitHubDirectly();
   if (direct.available && direct.version) {
     return {
@@ -226,47 +184,22 @@ export async function checkMobileUpdate(
     hasUpdate: false,
     available: false,
     source: 'none',
-    error: direct.error ?? '检查更新失败，请连接桌面端或检查网络后重试',
+    error: direct.error ?? '检查更新失败，请检查网络后重试',
   };
 }
 
 export interface ResolvedMobileUpdateDownload {
   url: string;
-  viaLan: boolean;
   fileName?: string;
-  sha256?: string;
 }
 
-/**
- * Prepares the fastest reachable APK download URL:
- * - On LAN Wi-Fi, asks Desktop to download & SHA-256 verify the APK and serve it over local HTTP.
- * - Otherwise returns the direct GitHub Release APK / release page URL.
- */
 export async function resolveMobileUpdateDownloadUrl(
-  bridge: Pick<RemoteOpcBridge, 'getState' | 'call'>,
   latestInfo: MobileUpdateCheckResult,
 ): Promise<ResolvedMobileUpdateDownload | null> {
-  const state = bridge.getState();
-  if (state.phase === 'connected' && state.activeEndpoint?.endpoint.kind === 'lan') {
-    try {
-      const prepared = await bridge.call<AndroidApkReleaseInfo>('app.prepareMobileUpdate', { refresh: false }, 90_000);
-      if (prepared.lanDownloadUrl) {
-        return {
-          url: prepared.lanDownloadUrl,
-          viaLan: true,
-          ...(prepared.fileName ? { fileName: prepared.fileName } : {}),
-          ...(prepared.sha256 ? { sha256: prepared.sha256 } : {}),
-        };
-      }
-    } catch {
-      // Fall back to direct GitHub URL below.
-    }
-  }
-  const fallback = latestInfo.lanDownloadUrl ?? latestInfo.githubDownloadUrl ?? latestInfo.releaseUrl;
+  const fallback = latestInfo.githubDownloadUrl ?? latestInfo.releaseUrl;
   return fallback
     ? {
         url: fallback,
-        viaLan: Boolean(latestInfo.lanDownloadUrl),
         ...(latestInfo.fileName ? { fileName: latestInfo.fileName } : {}),
       }
     : null;

@@ -6,6 +6,9 @@
 
 [简体中文](./README.md) · English
 
+[Deploy on a VPS with Docker Compose and pair your devices](./opc-platform/services/nas/README.md). The default image runs the server only. Computers and phones share one workspace over Tailscale or LAN.
+
+
 [![Electron](https://img.shields.io/badge/Electron-43.1-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -50,6 +53,8 @@
 
 ## Why I Built Buddy
 
+> **This version supports NAS remote mode only.** `@opc/core` runs the business logic on NAS; Buddy Remote reuses the original React desktop UI, and phones connect to the same NAS. The computer bridge only supports windows, external links, and explicitly selected file uploads. It does not provide a local business backend, desktop control, graphical browser takeover, offline OCR, a desktop mascot, or system notifications. Screenshots and cases below include historical versions and do not promise those native features in this version.
+
 Most AI agents today still look and feel like they were built exclusively for software engineers—screens full of code blocks, terminal commands, and endless step-by-step tool logs that everyday users neither understand nor care to read.
 
 For most people, what they actually want from an AI assistant is simple:
@@ -60,7 +65,7 @@ That is why I built **Buddy** as a **Personal Agent** desktop application:
 
 - **Made for everyday work, not coding**: Focused on pulling information together, turning rough notes into Word documents, spreadsheets, slides, or PDFs, managing recurring reminders and monitors, and handling routine web or app errands.
 - **Quiet execution, clear deliverables**: You talk to Buddy like you would to an assistant. It handles research, formatting, and checks quietly in the background—and only interrupts when it genuinely needs your confirmation or a quick login/payment scan.
-- **Always by your side**: Alongside the main workspace, a small polar-bear desktop companion (**Buddy**) stays at the edge of your screen, reacting gently when work starts, progresses, and finishes.
+- **A shared workspace across devices**: Computers and phones connect to the same NAS. Tasks and schedules keep running when the computer is turned off.
 
 ---
 
@@ -75,7 +80,7 @@ flowchart LR
 
 - **Chat and task handoff in one place**: Quick questions get instant replies; heavier multi-step errands run quietly in the background while you keep moving or chat about something else.
 - **Results you can actually open**: Created `.docx`, `.xlsx`, `.pptx`, `.pdf`, Markdown, images, and videos appear as clean inline deliverables and are automatically organized in your Library—no digging through workspace folders or parsing raw execution traces.
-- **Remembers how you like to work**: With transparent, local Markdown-first memory (`USER.md`, `RULES.md`, `PLAYBOOK.md`, and topic notes), Buddy keeps track of your preferences and standing conventions without nagging repeats.
+- **Remembers how you like to work**: With transparent Markdown-first memory in the NAS workspace, Buddy keeps track of your preferences and standing conventions without nagging repeats.
 
 ---
 
@@ -119,7 +124,7 @@ Compiles multi-day travel research into a formatted 32-page PDF guide with custo
 
 ### Schedules & Live Watchers
 
-Configure one-time reminders or weekday/daily/weekly/monthly routines—such as weather-aware outfit tips tailored to your profile or daily vocabulary cards—with upcoming countdowns and collapsed completed items. The same view hosts **Live Watchers** for continuous HTTP, WebSocket, SSE, Webhook, local file, and supervised browser monitoring.
+Configure one-time reminders or weekday/daily/weekly/monthly routines—such as weather-aware outfit tips tailored to your profile or daily vocabulary cards—with upcoming countdowns and collapsed completed items. **Live Watchers** run on NAS for supported HTTP, WebSocket, SSE, Webhook, and NAS filesystem sources, not files or graphical browsers on your computer.
 
 <div align="center">
   <img src="./opc-platform/vedios/buddy_schedules.png" alt="Buddy Schedules and Live Watchers overview" width="880" />
@@ -145,7 +150,7 @@ Every generated document, structured dataset, and visual asset from past convers
 
 ### Mobile Companion (`Buddy Mobile`)
 
-With **Buddy Mobile** (`apps/mobile`, Capacitor Android) connected over LAN or our zero-knowledge end-to-end encrypted relay (`ECDH P-256 + AES-256-GCM`), you can chat, use voice input/read-aloud, trigger desktop tools, and browse your workspace deliverables from anywhere.
+**Buddy Mobile** (Capacitor Android or a phone browser) connects to the same NAS through encrypted RPC (`ECDH P-256 + AES-256-GCM`) for chat, schedules, tasks, and files. Phones receive `standard` permission, not trusted-computer configuration access or computer desktop control. With `BUDDY_IMAGE_TARGET=with-mobile`, the browser entry is `/mobile/` and requires valid HTTPS. See the [NAS deployment guide](./opc-platform/services/nas/README.md) for pairing and network setup.
 
 <div align="center">
 <table>
@@ -153,12 +158,12 @@ With **Buddy Mobile** (`apps/mobile`, Capacitor Android) connected over LAN or o
     <td width="50%" align="center" valign="top">
       <img src="./opc-platform/vedios/buddy_phone_chat.png" alt="Buddy Mobile chat view with voice controls and desktop sync" width="270" />
       <br />
-      <sub><strong>Mobile Chat</strong>: Voice, TTS read-aloud &amp; live desktop handoff</sub>
+      <sub><strong>Mobile Chat</strong>: NAS shared workspace (historical UI)</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="./opc-platform/vedios/buddy_phone_library.png" alt="Buddy Mobile Files library view" width="270" />
       <br />
-      <sub><strong>Mobile Library</strong>: Read desktop reports &amp; notes on the go</sub>
+      <sub><strong>Mobile Library</strong>: Read NAS reports &amp; notes on the go</sub>
     </td>
   </tr>
 </table>
@@ -180,28 +185,30 @@ Structured preference categories cover appearance, memory & event routing, multi
 - Synthesize scattered notes, meeting takeaways, or web findings into structured reports, briefs, or action lists; copy inline tables directly as TSV or export as CSV.
 - Generate and preview **Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), PDF, Markdown, images, and videos** inside the app.
 - **Selection & Context-Menu Translation**: Highlight any Markdown passage in chat or document previews (or right-click) for instant streaming translation across 14 target languages—optionally backed by a dedicated lightweight translation model.
-- Built-in offline OCR lets Buddy read screenshots and image attachments without sending them externally.
+- Images must be explicitly uploaded to NAS; this client does not provide local offline OCR or screenshot recognition.
 
 ### 2. Schedules, Reminders & Live Watchers
 - Create one-time reminders or daily, weekday, weekly, and monthly routines in natural language or through the visual planner.
-- **Live Watchers** continuously track HTTP APIs, WebSockets, SSE streams, incoming Webhooks, local files, or supervised browser pages with edge/level evaluation, hysteresis, cooldowns, and automated follow-up analysis.
+- **Live Watchers** track supported HTTP APIs, WebSockets, SSE streams, Webhooks, and NAS filesystem sources. Graphical browser takeover and computer desktop control are not currently provided.
 
-### 3. Hands-Free Web & Desktop Errands
-- When a task needs web research or interaction inside a browser or desktop app, Buddy handles it autonomously—and shares a clear visual card whenever a human QR scan or confirmation is required.
+### 3. Background Tasks & Extensions on NAS
+- Tasks, model calls, and supported network tools run on NAS. Graphical browser takeover, desktop operations, and payment QR workflows in historical cases are not capabilities promised by the current remote client.
 - Extend capabilities with MCP servers and bundled skill packs (Office document processing, contract reading, travel planning, photo privacy masking, video production, and more).
 
 ### 4. Reachable from Your Daily Messaging Apps & Phone
 - Optionally connect **Feishu / Lark, DingTalk, WeCom, Slack, Telegram, QQ Bot, or GitHub** so requests sent from external chats flow straight into your Buddy workspace.
-- Pair **Buddy Mobile** over LAN or a self-hostable E2EE relay (`@opc/relay`) to stay connected away from your desk.
+- Pair **Buddy Mobile** with the shared NAS workspace over a trusted private network or valid HTTPS to stay connected away from your desk.
 
-### 5. Thoughtful Onboarding, Transparent Memory & Companion
-- **4-Step Onboarding**: Sets up your preferred name and communication style, model connection (built-in **Wordless** preset alongside 40+ providers including OpenAI, Anthropic, Google, DeepSeek, Moonshot, and OpenRouter), typography/themes/scaling, and desktop companion behavior.
-- **Markdown-First Memory**: Your profile (`USER.md`), standing rules (`RULES.md`), pitfall playbook (`PLAYBOOK.md`), and topic notes live locally as editable Markdown files with automatic rollback snapshots.
-- **Desktop Companion (Buddy)**: Moves smoothly alongside the main window, drags freely onto any monitor, tucks cleanly onto screen edges, and animates subtly as tasks start, progress, or complete.
+### 5. Transparent Memory & Shared Settings
+- **Connect first**: Pair the computer with NAS and have an administrator approve it as `desktop` before entering the original desktop business UI and model settings. Bring your own model-provider API key or authorized account.
+- **Markdown-First Memory**: Your profile, standing rules, pitfall playbook, and topic notes live in the NAS data volume with rollback snapshots. The client does not automatically read computer files.
+- This version does not provide a standalone desktop mascot or native system notifications.
 
 ---
 
 ## Repository Layout
+
+The only runtime architecture is **`@opc/core` business logic → NAS Node server → Buddy Remote original React desktop UI / Buddy Mobile**. The [deployment guide](./opc-platform/services/nas/README.md) uses `services/nas/compose.yaml` and covers LAN, Tailscale, and valid HTTPS. `packages/core` is the single source of business logic; the original local desktop mode and main-process compatibility facades are no longer retained.
 
 > **Note**: Git lives at the root directory (`OPC/`), while the Electron, React, and Mobile workspace sits inside [`./opc-platform/`](./opc-platform).
 
@@ -212,18 +219,20 @@ OPC/
 ├── README.en.md                      # This file (English)
 └── opc-platform/                     # Multi-package desktop & mobile workspace
     ├── apps/
-    │   ├── main/src/                 # Electron main process (chat, tasks, memory, models, channels, realtime, OCR, buddy)
-    │   ├── renderer/src/             # React 19 desktop UI (chat, selection translation, schedules, library, previews, settings)
-    │   └── mobile/src/               # Buddy Mobile (Android / Capacitor client)
+    │   ├── remote-desktop/           # Only Electron computer client: windows/links/file upload bridge
+    │   ├── renderer/src/             # Original React 19 desktop business UI; NAS connection required
+    │   └── mobile/src/               # Buddy Mobile (Android / Capacitor and phone browsers)
     ├── packages/
+    │   ├── core/                     # Electron-independent business logic, storage, and task runtime
     │   ├── shared/                   # Shared domain models, IPC contracts, and pure utilities
-    │   └── remote-protocol/          # E2EE framing & pairing protocol for Desktop ↔ Mobile
+    │   └── remote-protocol/          # E2EE framing & pairing for NAS ↔ computers/phones
     ├── services/
+    │   ├── nas/                      # Standalone Node backend, Docker Compose, and device management
     │   └── relay/                    # Zero-knowledge WebSocket relay (Docker self-hostable)
     ├── resources/
     │   ├── skills/                   # Bundled general skills (travel, contracts, meetings, media, privacy, etc.)
     │   └── skill-packs/              # Office processing & conversion skill packs (Word / Excel / PPT / PDF)
-    ├── scripts/                      # Build & asset helpers (proxy detection, OCR assets, APK & icon scripts)
+    ├── scripts/                      # Build and resource helpers
     ├── build/                        # Application icons and macOS entitlements
     ├── vedios/                       # Mascot source clips & README showcase screenshots
     └── package.json                  # Workspace scripts & dependencies
@@ -239,7 +248,7 @@ If you want to run Buddy from source or contribute to the codebase:
 
 - **Node.js**: `>= 22.19.0`
 - **pnpm**: `10.x` (`packageManager` is set to `pnpm@10.15.0`)
-- **Native C++ Build Toolchain** (used when rebuilding `better-sqlite3` for Electron):
+- **Native C++ Build Toolchain** (only when running/testing the NAS Node backend locally; SQLite uses Node ABI, not a local Electron business backend):
   - **Windows**: Visual Studio Build Tools ("Desktop development with C++") & Python
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential`, `python3`, `make`
@@ -253,26 +262,28 @@ git clone https://github.com/Austin-Patrician/OPC.git
 # 2. Enter the application workspace
 cd OPC/opc-platform
 
-# 3. Install dependencies (postinstall rebuilds native addons and checks/fetches ~45 MB OCR assets if needed)
+# 3. Install dependencies (the client does not require offline OCR models)
 pnpm install
 
-# 4. Start development mode
+# 4. Deploy NAS using services/nas/README.md, then start the remote client
 pnpm dev
 ```
 
 ### Useful Scripts (run inside `OPC/opc-platform/`)
 
 ```bash
-pnpm dev           # Start Electron + Vite in dev mode (main auto-reload + renderer HMR)
-pnpm build         # Build production bundles in out/{main,preload,renderer}
-pnpm start         # Preview the built Electron app
-pnpm ocr:assets    # Manually fetch or verify offline OCR assets
-pnpm pack:mac      # Package unsigned macOS arm64 .app
+pnpm dev           # Build and launch the only Buddy Remote client; NAS connection required
+pnpm build         # Build Buddy Remote (original React UI + minimal native bridge)
+pnpm start         # Launch the built Buddy Remote client
+pnpm pack:mac      # Package unsigned macOS .app
 pnpm dist:mac      # Package unsigned macOS dmg
 pnpm dist:win      # Package Windows NSIS installer
 pnpm dist:linux    # Package Linux AppImage / deb / rpm
 pnpm mobile:dev    # Start Buddy Mobile dev server
-pnpm mobile:apk    # Build Android APK
+pnpm mobile:apk:android # Build Android APK
+pnpm nas:pack      # Build the standalone server archive
+pnpm nas:build     # Build the standalone NAS Node backend
+pnpm nas:mobile    # Build the /mobile/ static UI served by NAS
 pnpm typecheck     # Run tsc --noEmit across packages
 pnpm lint          # Run ESLint across workspace (--max-warnings 0)
 pnpm test          # Run Vitest unit tests
@@ -282,10 +293,10 @@ pnpm test          # Run Vitest unit tests
 
 ## Where Things Stand
 
-Buddy is actively evolving at a rapid pace:
+Buddy is actively evolving. Default `dev/build/start/dist:win` commands now use the remote client, not the old electron-vite local backend:
 
-- Everyday chat, background execution, multi-format deliverable previews, the Deliverable Library, multi-model / Wordless setup, Markdown-first memory, Schedules & Live Watchers, selection translation, 7 messaging/collaboration channels (including QQ Bot), the Buddy desktop companion, and Buddy Mobile pairing are working today.
-- Practical notes: Buddy runs as a local-first desktop app and requires your own model provider API key or sign-in (or an account on the pre-configured **Wordless** preset). Officially signed Windows/macOS installers and full physical-host Linux sandbox validation remain works in progress.
+- NAS and core own chat, background tasks, model configuration, memory, channels, schedules, and deliverables. Computers and phones connect to that single workspace. Bring your own provider API key or authorized account; no free quota is included.
+- Screenshots and examples are from earlier versions. Verify server health and pair each device as described in the deployment guide.
 
 ---
 
@@ -294,7 +305,7 @@ Buddy is actively evolving at a rapid pace:
 - [ ] Keep stripping away developer-only clutter in the UI so non-technical users see outcomes first
 - [ ] Ship signed installers across Windows, macOS, and Linux so anyone can install with one click
 - [ ] Add more everyday productivity templates and ready-to-use skill workflows
-- [x] Ship LAN direct & zero-knowledge E2EE relay pairing for Buddy Mobile (see [`opc-platform/services/relay/README.md`](./opc-platform/services/relay/README.md))
+- [ ] Complete computer installation, NAS container deployment, and iOS/Android HTTPS browser hardware regression for the single remote mode
 - [x] Add the root noncommercial license file ([`LICENSE`](./LICENSE), PolyForm-Noncommercial-1.0.0)
 
 ---

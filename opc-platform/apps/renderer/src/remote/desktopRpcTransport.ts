@@ -1,0 +1,127 @@
+import { IPC, type OpcBridge } from '@opc/shared/ipc';
+import type { SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
+import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
+import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
+
+export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'>;
+declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
+type EventHandler<T> = (event: undefined, payload: T) => void;
+
+// Native host operations cannot accidentally act on the NAS filesystem or desktop.
+const nativeGroups = new Set(['buddy', 'wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
+const nativeChannels = new Set<string>([
+  IPC.app.openLocalPath, IPC.app.revealLocalPath, IPC.models.getKey,
+  IPC.memory.openFolder, IPC.artifacts.saveAs, IPC.docPreview.saveAs, IPC.docPreview.openExternal,
+  IPC.observatory.openWorkspace, IPC.observatory.revealArtifact, IPC.usage.exportCsv,
+  IPC.speech.startStream, IPC.speech.pushAudio, IPC.speech.stopStream, IPC.speech.cancelStream,
+ ]);
+
+export class DesktopRpcTransport {
+  private readonly subscriptions = new Map<Function, Map<string, () => void>>();
+  private readonly docBlobs = new Map<string, string>();
+  constructor(readonly remote: RemoteOpcBridge) {}
+  unsupported<T>(channel: string): Promise<T> {
+    return Promise.reject(new Error(`当前版本不支持本机能力：${channel}。客户端仅提供窗口控制、外链与文件上传。`));
+  }
+  async invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+    if (nativeGroups.has(channel.split(':')[0] ?? '') || nativeChannels.has(channel)) return this.unsupported(channel);
+    if (channel === IPC.chat.chooseAttachments) return this.chooseFiles() as Promise<T>;
+    const special = await this.invokeStandard(channel, args);
+    if (special.handled) return special.value as T;
+    // This is the single trust boundary; all public methods have explicit OpcBridge signatures.
+    const result = await this.remote.call<unknown>('nas.invoke', { channel, args: encodeDesktopValue(args) }, { timeoutMs: 60_000 });
+    return this.resolveUrls(decodeDesktopValue(result)) as T;
+  }
+  on<T>(channel: string, handler: EventHandler<T>): void {
+    if (nativeGroups.has(channel.split(':')[0] ?? '')) return;
+    const off = this.remote.on<unknown>('nas:event', (frame) => {
+      if (!frame || typeof frame !== 'object' || !('channel' in frame) || !('payload' in frame)) return;
+      if (frame.channel === channel) handler(undefined, this.resolveUrls(decodeDesktopValue(frame.payload)) as T);
+    });
+    let channels = this.subscriptions.get(handler);
+    if (!channels) { channels = new Map(); this.subscriptions.set(handler, channels); }
+    channels.get(channel)?.(); channels.set(channel, off);
+  }
+  off<T>(channel: string, handler: EventHandler<T>): void {
+    const channels = this.subscriptions.get(handler); channels?.get(channel)?.(); channels?.delete(channel);
+    if (!channels?.size) this.subscriptions.delete(handler);
+  }
+  removeListener<T>(channel: string, handler: EventHandler<T>): void { this.off(channel, handler); }
+  dispose(): void {
+    for (const channels of this.subscriptions.values()) for (const off of channels.values()) off();
+    this.subscriptions.clear();
+    for (const url of this.docBlobs.values()) URL.revokeObjectURL(url);
+    this.docBlobs.clear();
+  }
+  async uploadFiles(files: readonly File[]) {
+    return Promise.all(files.map(file => this.remote.uploadAttachment(file, file.name, file.type)));
+  }
+  private chooseFiles() {
+    return new Promise<Awaited<ReturnType<OpcBridge['chat']['chooseAttachments']>>>((resolve, reject) => {
+      const input = document.createElement('input'); input.type = 'file'; input.multiple = true;
+      input.onchange = () => { void this.uploadFiles(Array.from(input.files ?? [])).then(resolve, reject); };
+      input.addEventListener('cancel', () => resolve([]), { once: true });
+      input.click();
+    });
+  }
+  private resolveUrls(value: unknown): unknown {
+    if (value instanceof ArrayBuffer || value instanceof Uint8Array) return value;
+    if (typeof value === 'string' && /^\/api\/(media|doc)\//.test(value)) return this.remote.resolveAssetUrl(value);
+    if (Array.isArray(value)) return value.map(item => this.resolveUrls(item));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.resolveUrls(item)]));
+    return value;
+  }
+  private async invokeStandard(channel: string, args: unknown[]): Promise<{ handled: boolean; value?: unknown }> {
+    switch (channel) {
+      case IPC.speech.transcribe: {
+        const input = args[0] as SpeechTranscribeInput;
+        if (!(input?.audio instanceof Uint8Array)) throw new Error('语音转写需要音频字节。');
+        let binary = ''; for (const byte of input.audio) binary += String.fromCharCode(byte);
+        const { audio: _audio, ...options } = input;
+        return { handled: true, value: await this.remote.call('speech.transcribe', { ...options, audioBase64: btoa(binary) }, 60_000) };
+      }
+      case IPC.speech.synthesize: {
+        const result = await this.remote.call<Omit<SpeechSynthesizeResult, 'bytes'> & { audioBase64?: string }>('speech.synthesize', args[0], 60_000);
+        const { audioBase64, ...metadata } = result;
+        return { handled: true, value: { ...metadata, ...(audioBase64 ? { bytes: Uint8Array.from(atob(audioBase64), char => char.charCodeAt(0)) } : {}) } };
+      }
+      case IPC.chat.sendMessage:
+        return { handled: true, value: await this.remote.call('chat.sendMessage', args[0]) };
+      case IPC.chatMedia.register: {
+        const result = await this.remote.call<{ ok: boolean; token?: string; url?: string; error?: string }>('chatMedia.register', args[0]);
+        if (!result.ok) return { handled: true, value: result };
+        if (result.url && this.remote.getState().activeEndpoint?.httpBaseUrl) return { handled: true, value: { ...result, url: this.remote.resolveAssetUrl(result.url) } };
+        const data = await this.remote.call<{ ok: boolean; dataUrl?: string; error?: string }>('chatMedia.read', { token: result.token });
+        return { handled: true, value: { ok: data.ok, url: data.dataUrl, error: data.error } };
+      }
+      case IPC.docPreview.openSession: {
+        const result = await this.remote.call<Awaited<ReturnType<OpcBridge['docPreview']['openSession']>>>('docPreview.openSession', args[0]);
+        if (!result.ok || !result.docUrl) return { handled: true, value: result };
+        if (this.remote.getState().activeEndpoint?.httpBaseUrl) return { handled: true, value: { ...result, docUrl: this.remote.resolveAssetUrl(result.docUrl), canSaveAs: false } };
+        if (!result.sessionId) throw new Error('文档预览缺少会话标识。');
+        const data = await this.remote.call<{ ok: boolean; base64?: string; mimeType?: string; error?: string }>('docPreview.readAsset', { sessionId: result.sessionId }, 60_000);
+        if (!data.ok || !data.base64) throw new Error(data.error || '中继文档预览不可用。');
+        const bytes = Uint8Array.from(atob(data.base64), char => char.charCodeAt(0));
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: data.mimeType || 'application/octet-stream' }));
+        const old = this.docBlobs.get(result.sessionId); if (old) URL.revokeObjectURL(old);
+        this.docBlobs.set(result.sessionId, blobUrl);
+        return { handled: true, value: { ...result, docUrl: blobUrl, canSaveAs: false } };
+      }
+      case IPC.docPreview.closeSession: {
+        const sessionId = String(args[0]); const url = this.docBlobs.get(sessionId);
+        if (url) URL.revokeObjectURL(url); this.docBlobs.delete(sessionId);
+        await this.remote.call('docPreview.closeSession', { sessionId });
+        return { handled: true };
+      }
+      case IPC.docPreview.readSpreadsheetPage:
+        return { handled: true, value: await this.remote.call('docPreview.readSpreadsheetPage', args[0]) };
+      case IPC.artifacts.read:
+        return { handled: true, value: await this.remote.call('artifacts.read', { taskId: args[0], relPath: args[1] }) };
+      case IPC.artifacts.delete:
+        return { handled: true, value: await this.remote.call('artifacts.delete', { taskId: args[0], relPath: args[1] }) };
+      case IPC.artifacts.deleteBatch:
+        return { handled: true, value: await this.remote.call('artifacts.deleteBatch', { items: args[0] }) };
+      default: return { handled: false };
+    }
+  }
+}

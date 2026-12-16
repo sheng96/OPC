@@ -197,13 +197,15 @@ describe('Mobile connection gate & dedicated Reconnecting view', () => {
     expect(zhHtml).toContain('m-reconnect-stage');
     expect(zhHtml).not.toContain('m-bottom-nav');
     expect(zhHtml).not.toContain('m-push-drawer');
-    expect(zhHtml).toContain('aria-label="前往扫码重新设置连接"');
+    expect(zhHtml).toContain('aria-label="重新配对服务器"');
     expect(zhHtml).toContain('>重新配对<');
     expect(zhHtml).toContain('buddy-mark');
     expect(zhHtml).toContain('aria-label="轻戳 Buddy 桌宠互动"');
     expect(zhHtml).toContain('>重连中<');
     expect(zhHtml).toContain('MacBook Pro');
     expect(zhHtml).toContain('>立即重试<');
+    expect(zhHtml).toContain('>修改服务器地址<');
+    expect(zhHtml).toContain('type="url"');
 
     mockRemoteState.language = 'en-US';
     mockRemoteState.phase = 'offline';
@@ -216,10 +218,10 @@ describe('Mobile connection gate & dedicated Reconnecting view', () => {
         onOpenPairing={() => undefined}
       />,
     );
-    expect(enHtml).toContain('aria-label="Open QR pairing setup"');
+    expect(enHtml).toContain('aria-label="Pair server again"');
     expect(enHtml).toContain('>Re-pair<');
     expect(enHtml).toContain('aria-label="Tap Buddy to interact"');
-    expect(enHtml).toContain('>Desktop offline<');
+    expect(enHtml).toContain('>Server offline<');
     expect(enHtml).toContain('Office iMac');
     expect(enHtml).toContain('Network unreachable');
     expect(enHtml).toContain('>Retry Now<');
@@ -229,7 +231,7 @@ describe('Mobile connection gate & dedicated Reconnecting view', () => {
     mockRemoteState.language = 'zh-CN';
     const noBackHtml = renderToStaticMarkup(<PairingPage onPaired={() => undefined} />);
     expect(noBackHtml).not.toContain('返回重连页面');
-    expect(noBackHtml).toContain('连接你的电脑 Buddy');
+    expect(noBackHtml).toContain('连接 Buddy 服务器');
 
     const withBackZh = renderToStaticMarkup(
       <PairingPage onPaired={() => undefined} onCancel={() => undefined} />,
@@ -241,6 +243,6 @@ describe('Mobile connection gate & dedicated Reconnecting view', () => {
       <PairingPage onPaired={() => undefined} onCancel={() => undefined} />,
     );
     expect(withBackEn).toContain('aria-label="Back to reconnecting"');
-    expect(withBackEn).toContain('Pair Desktop Buddy');
+    expect(withBackEn).toContain('Connect to Buddy Server');
   });
 });

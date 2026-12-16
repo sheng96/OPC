@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createDesktopApi, draftToMcpConfig } from './desktopApi';
+import type { CompanyProfile, ProviderConfig } from '@opc/shared/domain';
+import { decodeDesktopValue, encodeDesktopValue, DESKTOP_BUSINESS_CHANNELS } from '../../../packages/shared/src/desktopTransport';
+import { isMethodAllowedForTier, normalizeCapabilityTier, REMOTE_STANDARD_METHODS } from '../../../packages/remote-protocol/src/capabilities';
+const profile = (name: string): CompanyProfile => ({id:'company',name,domain:'',goal:'',colorId:'ocean',userName:'User',assistantName:'Buddy',replyTone:'balanced',replyDetail:'balanced',replyInstructions:''});
+const provider: ProviderConfig = {id:'provider',name:'Provider',baseUrl:'https://example.com',api:'openai-completions',isCustom:true,hasKey:true,models:[],updatedAt:0};
+describe('desktop business authorization', () => {
+  it('keeps every standard method but never grants nas.invoke to a phone by default', () => {
+    for (const method of REMOTE_STANDARD_METHODS) expect(isMethodAllowedForTier(method, 'standard')).toBe(true);
+    expect(isMethodAllowedForTier('nas.invoke')).toBe(false);
+    expect(isMethodAllowedForTier('nas.invoke', 'standard')).toBe(false);
+    expect(isMethodAllowedForTier('nas.invoke', 'desktop')).toBe(true);
+    expect(normalizeCapabilityTier('browser_takeover')).toBe('standard');
+    expect(normalizeCapabilityTier('desktop')).toBe('desktop');
+  });
+  it('checks trust before invoking or parsing configuration', async () => {
+    const get = vi.fn(); const api = createDesktopApi({ company: { get } });
+    await expect(api.invoke({ channel: 'company:get', args: [] }, 'standard')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(api.invoke(null)).rejects.toMatchObject({ code: 'FORBIDDEN' }); expect(get).not.toHaveBeenCalled();
+  });
+  it('rejects raw keys, native operations, prototype methods and unknown channels', async () => {
+    const api = createDesktopApi({});
+    for (const channel of ['models:getKey', 'app:openLocalPath', 'window:close', 'chat:constructor', '__proto__']) await expect(api.invoke({ channel, args: [] }, 'desktop')).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+    expect(new Set(DESKTOP_BUSINESS_CHANNELS).size).toBe(DESKTOP_BUSINESS_CHANNELS.length);
+  });
+  it('never fabricates snapshots for absent services', async () => {
+    const api = createDesktopApi({});
+    for (const channel of ['chat:getSnapshot', 'chat:getContextStats', 'router:listRealtimeFlows', 'models:list', 'mcp:list']) await expect(api.invoke({ channel, args: [] }, 'desktop')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  });
+  it('validates envelope and argument shapes before mutation', async () => {
+    const update = vi.fn(); const api = createDesktopApi({ company: { update } });
+    for (const request of [null, {channel:'company:update', args:{}}, {channel:'company:update', args:[null]}, {channel:'company:update', args:[{}, 'extra']}]) await expect(api.invoke(request, 'desktop')).rejects.toMatchObject({code:'INVALID_PARAMS'});
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+describe('desktop service forwarding', () => {
+  it('uses real service return and preserves receiver', async () => {
+    const service = { get() { expect(this).toBe(service); return profile('NAS'); } };
+    const api = createDesktopApi({company:service}); expect(await api.invoke({channel:'company:get',args:[]},'desktop')).toEqual(profile('NAS'));
+  });
+  it('propagates real service failures', async () => {
+    const api = createDesktopApi({company:{get(){throw new Error('database unavailable');}}});
+    await expect(api.invoke({channel:'company:get',args:[]},'desktop')).rejects.toThrow('database unavailable');
+  });
+  it('publishes configuration changes as nas:event', async () => {
+    const publish = vi.fn(); const update = vi.fn(() => profile('New')); const api = createDesktopApi({company:{update},publish});
+    await api.invoke({channel:'company:update',args:[{name:'New'}]},'desktop');
+    expect(publish).toHaveBeenCalledWith('nas:event',{channel:'company:changed',payload:profile('New')});
+  });
+  it('adapts repository and memory arguments without fake data', async () => {
+    const listThreads = vi.fn(() => []); const search = vi.fn(() => []); const api = createDesktopApi({threads:{listThreads},memoryIndex:{search}});
+    await api.invoke({channel:'threads:list',args:[10]},'desktop'); expect(listThreads).toHaveBeenCalledWith({limit:10});
+    await api.invoke({channel:'memory:search',args:['query',3,true]},'desktop'); expect(search).toHaveBeenCalledWith('query',{limit:3,minScore:0.1,includeArchive:true});
+  });
+  it('writes model keys, returns status only and invalidates live harnesses', async () => {
+    const setKey = vi.fn(() => [provider]); const invalidateAllHarnesses = vi.fn(); const onModelsChanged = vi.fn();
+    const api = createDesktopApi({models:{setKey},work:{invalidateAllHarnesses},onModelsChanged});
+    expect(await api.invoke({channel:'models:setKey',args:['provider','secret','voice']},'desktop')).toEqual([provider]);
+    expect(setKey).toHaveBeenCalledWith('provider','secret','voice'); expect(invalidateAllHarnesses).toHaveBeenCalledOnce(); expect(onModelsChanged).toHaveBeenCalledOnce();
+    await expect(api.invoke({channel:'models:setKey',args:['provider','secret','bad']},'desktop')).rejects.toMatchObject({code:'INVALID_PARAMS'});
+  });
+  it('blocks filesystem attachment bypass', async () => {
+    const sendMessage = vi.fn(); const api = createDesktopApi({chat:{sendMessage}});
+    await expect(api.invoke({channel:'chat:sendMessage',args:[{conversationId:'c',text:'t',attachments:[{path:'/etc/passwd'}]}]},'desktop')).rejects.toMatchObject({code:'SERVICE_UNAVAILABLE'}); expect(sendMessage).not.toHaveBeenCalled();
+  });
+  it('requires authenticated standard-RPC chat callback and forwards device context', async () => {
+    const sendMessage = vi.fn(() => undefined); const api = createDesktopApi({chatActions:{sendMessage}});
+    const input = {conversationId:'c',text:'hello'}; const ctx={deviceId:'trusted',deviceName:'PC',tier:'desktop' as const};
+    await expect(api.invoke({channel:'chat:sendMessage',args:[input]},'desktop')).rejects.toMatchObject({code:'SERVICE_UNAVAILABLE'});
+    await api.invoke({channel:'chat:sendMessage',args:[input]},'desktop',ctx); expect(sendMessage).toHaveBeenCalledWith(input,ctx);
+  });
+  it('unsubscribes once and blocks invocations/events after dispose', async () => {
+    const cleanup = vi.fn(); const publish = vi.fn(); let emit: (channel:'usage:changed',payload:unknown)=>void = () => {};
+    const api = createDesktopApi({publish,subscribeEvents(fn){emit=fn;return cleanup;}}); emit('usage:changed',undefined); expect(publish).toHaveBeenCalledOnce();
+    api.dispose(); api.dispose(); emit('usage:changed',undefined); expect(cleanup).toHaveBeenCalledOnce(); expect(publish).toHaveBeenCalledOnce();
+    await expect(api.invoke({channel:'company:get',args:[]},'desktop')).rejects.toMatchObject({code:'SERVICE_UNAVAILABLE'});
+  });
+});
+describe('desktop JSON value codec', () => {
+  it('never exposes assistant search plaintext keys in reads or writes', async () => {
+    const settings={timezone:null,weatherCity:'',defaultSearch:'exa' as const,enabled:{exa:true,tavily:false,firecrawl:false},configured:{exa:true,tavily:false,firecrawl:false},keys:{exa:'secret'}};
+    const api=createDesktopApi({assistantTools:{getSettings:()=>settings,updateSettings:()=>settings}});
+    for (const [channel,args] of [['assistantTools:getSettings',[]],['assistantTools:updateSettings',[{keys:{exa:'new-secret'}}]]] as const) {
+      const result=await api.invoke({channel,args},'desktop'); expect(result).not.toHaveProperty('keys'); expect(result).toHaveProperty('configured.exa',true); expect(JSON.stringify(result)).not.toContain('secret');
+    }
+  });
+  it('validates MCP drafts and extracts OAuth client secrets before persistence', () => {
+    expect(()=>draftToMcpConfig({name:'bad name',target:'npx'})).toThrow();
+    const result=draftToMcpConfig({name:'secure',transport:'http',target:'https://example.com/mcp',oauth:{clientId:'client',clientSecret:'top-secret'}});
+    expect(result.secrets).toEqual({OAUTH_CLIENT_SECRET:'top-secret'}); expect(JSON.stringify(result.config)).not.toContain('top-secret');
+    expect(draftToMcpConfig({name:'stdio',target:'npx -y test',env:{TOKEN:' ${TOKEN} '}}).config).toMatchObject({command:'npx',args:['-y','test'],env:{TOKEN:'${TOKEN}'}});
+  });
+  it('round trips nested binary views with their exact offsets and undefined', () => {
+    const source = new Uint8Array([0,1,2,255]); const input={buffer:source.buffer,view:source.subarray(1,3),missing:undefined};
+    const result=decodeDesktopValue(JSON.parse(JSON.stringify(encodeDesktopValue(input)))) as typeof input;
+    expect(result.buffer).toBeInstanceOf(ArrayBuffer); expect([...new Uint8Array(result.buffer)]).toEqual([0,1,2,255]); expect([...result.view]).toEqual([1,2]); expect(Object.hasOwn(result,'missing')).toBe(true); expect(result.missing).toBeUndefined();
+  });
+  it('rejects malformed tags, non-finite numbers, cycles and non-plain objects', () => {
+    expect(()=>decodeDesktopValue({$opcDesktopValue:'Uint8Array',base64:'!'})).toThrow(); expect(()=>encodeDesktopValue(Infinity)).toThrow(); expect(()=>encodeDesktopValue(new Date())).toThrow();
+    const cyclic: {self?:unknown}={};cyclic.self=cyclic;expect(()=>encodeDesktopValue(cyclic)).toThrow();
+  });
+  it('does not mutate prototypes while decoding arbitrary keys', () => {
+    const input=JSON.parse('{"__proto__":{"polluted":true}}'); const decoded=decodeDesktopValue(input); expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype); expect(({} as {polluted?:boolean}).polluted).toBeUndefined();
+  });
+});

@@ -170,10 +170,10 @@ export function MobileSettingsPage() {
     return null;
   })();
 
-  const handleCheckUpdate = async (refresh = true) => {
+  const handleCheckUpdate = async () => {
     if (checkingUpdate) return;
     void hapticTap('light');
-    await checkForAppUpdate({ refresh, silent: false });
+    await checkForAppUpdate({ silent: false });
   };
 
   const handleInstallOrRetryUpdate = async () => {
@@ -718,17 +718,17 @@ export function MobileSettingsPage() {
             <SettingsRadioRow
               title={t('手机系统语音识别优先', 'Device speech first')}
               description={t(
-                '直接调用手机系统语音服务实时上屏；若设备无语音服务，自动无缝切换电脑端流式识别',
-                'Uses native Android speech recognition when available, falling back smoothly to desktop ASR',
+                '直接调用手机系统语音服务实时上屏；若设备无语音服务，自动无缝切换服务器端流式识别',
+                'Uses native Android speech recognition when available, falling back smoothly to server ASR',
               )}
               selected={prefs.voiceEngine === 'native_first'}
               onSelect={() => handleSelect('voiceEngine', 'native_first')}
             />
             <SettingsRadioRow
-              title={t('始终使用电脑端语音模型', 'Always use desktop ASR')}
+              title={t('始终使用服务器端语音模型', 'Always use server ASR')}
               description={t(
-                '用手机麦克风实时采集音频流，经加密通道交给桌面端配置的语音模型识别',
-                'Streams encrypted mic audio directly to your paired desktop speech model',
+                '用手机麦克风实时采集音频流，经加密通道交给服务器配置的语音模型识别',
+                'Streams encrypted mic audio directly to your paired server speech model',
               )}
               selected={prefs.voiceEngine === 'desktop'}
               onSelect={() => handleSelect('voiceEngine', 'desktop')}
@@ -780,8 +780,8 @@ export function MobileSettingsPage() {
           <SettingsToggleRow
             title={t('新回复自动滚动到底部', 'Auto-scroll on new replies')}
             description={t(
-              '收到桌面端流式消息时平滑跟随滚动至最新内容',
-              'Smoothly follow new incoming desktop messages',
+              '收到服务器流式消息时平滑跟随滚动至最新内容',
+              'Smoothly follow new incoming server messages',
             )}
             checked={prefs.autoScrollChat ?? true}
             onToggle={() => handleSelect('autoScrollChat', !(prefs.autoScrollChat ?? true))}
@@ -903,7 +903,7 @@ export function MobileSettingsPage() {
           <SettingsToggleRow
             title={t('自动加载产出库媒体缩略图', 'Auto-load media thumbnails')}
             description={t(
-              '关闭后在「产出库」仅显示占位图，点击时才从电脑拉取图片或视频（省流量）',
+              '关闭后在「产出库」仅显示占位图，点击时才从服务器拉取图片或视频（省流量）',
               'Turn off to load full-resolution media only on tap (saves mobile data)',
             )}
             checked={prefs.mediaAutoLoad ?? true}
@@ -958,7 +958,7 @@ export function MobileSettingsPage() {
               if (hasAppUpdate) {
                 void handleInstallOrRetryUpdate();
               } else {
-                void handleCheckUpdate(true);
+                void handleCheckUpdate();
               }
             }}
           />
@@ -995,7 +995,7 @@ export function MobileSettingsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => void handleCheckUpdate(true)}
+                onClick={() => void handleCheckUpdate()}
                 className="text-[var(--m-ink-tertiary)] active:opacity-70"
               >
                 {t('重新检查', 'Check again')}
@@ -1009,7 +1009,7 @@ export function MobileSettingsPage() {
           />
           <SettingsInfoRow
             label={t('已配对主机', 'Paired host')}
-            value={connection.host?.hostName || t('未配对电脑', 'Not paired')}
+            value={connection.host?.hostName || t('未配对服务器', 'Not paired')}
           />
         </SettingsSectionGroup>
 
@@ -1068,7 +1068,7 @@ export function MobileSettingsPage() {
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-[var(--m-ink-secondary)]">
                 {t(
-                  '将还原外观主题、语言、桌宠设置、字体与交互为默认配置（不会解除电脑配对）。',
+                  '将还原外观主题、语言、桌宠设置、字体与交互为默认配置（不会解除服务器配对）。',
                   'Restores appearance, language, Buddy, fonts, and notifications to defaults. Host pairing stays intact.',
                 )}
               </p>
@@ -1120,7 +1120,7 @@ export function MobileSettingsPage() {
         : connection.activeEndpoint?.endpoint.kind === 'relay'
           ? t('E2EE 加密中继在线', 'E2EE Relay online')
           : t('已加密直连在线', 'Encrypted direct online')
-      : t('未连接到电脑主机', 'Not connected to desktop host');
+      : t('未连接到服务器', 'Not connected to server');
 
   return (
     <SettingsPageScaffold
@@ -1146,7 +1146,7 @@ export function MobileSettingsPage() {
                     `共 ${contextStats.entryCount} 条记录 · 约 ${estK}K / ${winK}K`,
                     `${contextStats.entryCount} entries · ~${estK}K / ${winK}K tokens`,
                   )
-                : t('连接桌面端后自动同步上下文容量', 'Syncs context capacity once connected')}
+                : t('连接服务器后自动同步上下文容量', 'Syncs context capacity once connected')}
             </div>
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--m-surface-muted)]">
               <div
@@ -1159,7 +1159,7 @@ export function MobileSettingsPage() {
           <div className="mt-5">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-[16px] font-medium text-[var(--m-ink)]">
-                {connection.host?.hostName || t('桌面端主机', 'Desktop host')}
+                {connection.host?.hostName || t('服务器主机', 'Server')}
               </span>
               <span className="text-[14px] text-[var(--m-ink-tertiary)] tabular-nums">
                 {connection.phase === 'connected' ? t('在线就绪', 'Online') : t('离线', 'Offline')}
@@ -1189,7 +1189,7 @@ export function MobileSettingsPage() {
                 ? compacting
                   ? t('正在整理上下文…', 'Compacting context…')
                   : t('整理压缩上下文', 'Compact context')
-                : t('重新连接电脑', 'Reconnect desktop')}
+                : t('重新连接服务器', 'Reconnect server')}
             </button>
             {compactStatus ? (
               <span className="text-xs text-[var(--m-ink-tertiary)]">{compactStatus}</span>
@@ -1228,8 +1228,8 @@ export function MobileSettingsPage() {
                   <p className="mt-0.5 line-clamp-2 text-[13px] text-[var(--m-ink-tertiary)]">
                     {updateNotice ||
                       t(
-                        `当前版本 v${appVersion}，支持原地覆盖升级且保留电脑配对密钥。`,
-                        `Current v${appVersion}. In-place upgrade keeps your desktop pairing keys.`,
+                        `当前版本 v${appVersion}，支持原地覆盖升级且保留服务器配对密钥。`,
+                        `Current v${appVersion}. In-place upgrade keeps your server pairing keys.`,
                       )}
                   </p>
                 </div>
@@ -1349,7 +1349,7 @@ export function MobileSettingsPage() {
       <SettingsSectionGroup>
         <SettingsLinkRow
           icon={<MonitorSmartphone size={20} strokeWidth={1.8} />}
-          title={t('电脑主机与连接', 'Host & Connection')}
+          title={t('服务器与连接', 'Host & Connection')}
           onClick={() => goSubpage('/host', { fromSettings: true })}
         />
         <SettingsLinkRow

@@ -1,272 +1,53 @@
 #!/usr/bin/env node
-/**
- * Verifies unpacked Electron desktop builds before installers are uploaded.
- *
- * Ensures ASAR, unpacked main-process workers, native SQLite addons, OCR models
- * & WASM runtime, brand icons, and bundled skills are present without Python
- * bytecode caches (`__pycache__` / `.pyc`).
- *
- * Usage:
- *   node scripts/verify-packaged-assets.mjs release/mac-arm64
- *   node scripts/verify-packaged-assets.mjs [--release <dir>]
- */
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+/** Verify the remote-only desktop package: UI and local shell, never NAS business modules. */
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractFile, listPackage } from '@electron/asar';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const LINUX_EXECUTABLE = 'buddy';
-
 function locateUnpackedResources(targetDir, label) {
   if (!existsSync(targetDir)) return undefined;
   const entries = readdirSync(targetDir, { withFileTypes: true });
-
-  const macApp = entries.find((entry) => entry.isDirectory() && entry.name.endsWith('.app'));
-  if (macApp) {
-    const resources = join(targetDir, macApp.name, 'Contents', 'Resources');
-    if (existsSync(resources)) return { resources, label, platform: 'darwin' };
-  }
-
-  const winExe = entries.find(
-    (entry) =>
-      entry.isFile() &&
-      entry.name.toLowerCase().endsWith('.exe') &&
-      !entry.name.toLowerCase().startsWith('uninst'),
-  );
-  if (winExe && existsSync(join(targetDir, 'resources'))) {
-    return { resources: join(targetDir, 'resources'), label, platform: 'win32' };
-  }
-
-  if (existsSync(join(targetDir, LINUX_EXECUTABLE)) && existsSync(join(targetDir, 'resources'))) {
-    return { resources: join(targetDir, 'resources'), label, platform: 'linux' };
-  }
-
-  return undefined;
-}
-
-function collectFiles(directory, predicate) {
-  if (!existsSync(directory)) return [];
-  const matches = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const fullPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      matches.push(...collectFiles(fullPath, predicate));
-    } else if (!predicate || predicate(entry.name, fullPath)) {
-      matches.push(fullPath);
-    }
-  }
-  return matches;
-}
-
-function checkAppAsar(resources) {
-  const asarPath = join(resources, 'app.asar');
-  if (!existsSync(asarPath) || statSync(asarPath).size === 0) {
-    return { ok: false, detail: 'resources/app.asar missing or empty' };
-  }
-  return { ok: true, detail: `app.asar (${statSync(asarPath).size} bytes)` };
-}
-
-function checkUnpackedWorkers(resources) {
-  const unpackedMain = join(resources, 'app.asar.unpacked', 'out', 'main');
-  const required = ['watchdog.js', 'spreadsheetWorker.js'];
-  const missing = required.filter((name) => !existsSync(join(unpackedMain, name)));
-  if (missing.length > 0) {
-    return { ok: false, detail: `missing unpacked workers: ${missing.join(', ')}` };
-  }
-  return { ok: true, detail: required.join(', ') };
-}
-
-function checkNativeModules(resources) {
-  const nodeModules = join(resources, 'app.asar.unpacked', 'node_modules');
-  const sqliteNodes = collectFiles(
-    join(nodeModules, 'better-sqlite3'),
-    (name) => name.endsWith('.node'),
-  );
-  if (sqliteNodes.length === 0) {
-    return { ok: false, detail: 'better-sqlite3 native .node binary missing in app.asar.unpacked' };
-  }
-
-  if (!existsSync(nodeModules)) {
-    return { ok: false, detail: 'app.asar.unpacked/node_modules missing' };
-  }
-  const vecDirs = readdirSync(nodeModules, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith('sqlite-vec'))
-    .map((entry) => join(nodeModules, entry.name));
-  const vecLibs = vecDirs.flatMap((dir) =>
-    collectFiles(dir, (name) => /\.(dll|dylib|so|node)$/i.test(name)),
-  );
-  if (vecLibs.length === 0) {
-    return { ok: false, detail: 'sqlite-vec native extension (vec0) missing in app.asar.unpacked' };
-  }
-  return {
-    ok: true,
-    detail: `better-sqlite3 (${sqliteNodes.length} .node), sqlite-vec (${vecLibs.length} native lib)`,
-  };
-}
-
-function checkOcrAssets(resources) {
-  const ocrRoot = join(resources, 'ocr');
-  const manifest = join(ocrRoot, 'manifest.json');
-  const models = collectFiles(join(ocrRoot, 'models'));
-  const ort = collectFiles(join(ocrRoot, 'ort'));
-  if (!existsSync(manifest) || models.length === 0 || ort.length === 0) {
-    return {
-      ok: false,
-      detail: `incomplete OCR assets (manifest=${existsSync(manifest)}, models=${models.length}, ort=${ort.length})`,
-    };
-  }
-  return { ok: true, detail: `${models.length} models + ${ort.length} ORT runtime files` };
-}
-
-function checkRelayBundle(resources) {
-  const relayDir = join(resources, 'relay');
-  const bundlePath = join(relayDir, 'buddy-relay.mjs');
-  const manifestPath = join(relayDir, 'manifest.json');
-  if (!existsSync(bundlePath) || statSync(bundlePath).size === 0 || !existsSync(manifestPath)) {
-    return {
-      ok: false,
-      detail: `incomplete relay bundle (bundle=${existsSync(bundlePath)}, manifest=${existsSync(manifestPath)})`,
-    };
-  }
-  return { ok: true, detail: `buddy-relay.mjs (${statSync(bundlePath).size} bytes)` };
-}
-
-function checkBrandIcons(resources, platform) {
-  const brandDir = join(resources, 'brand');
-  const required = ['icon.png', 'icon.ico'];
-  if (platform === 'darwin') required.push('trayTemplate.png', 'trayTemplate@2x.png');
-  const missing = required.filter((name) => !existsSync(join(brandDir, name)));
-  if (missing.length > 0) {
-    return { ok: false, detail: `missing brand icons: ${missing.join(', ')}` };
-  }
-  return { ok: true, detail: required.join(', ') };
-}
-
-function checkSkillsAndCaches(resources) {
-  const skillPacks = collectFiles(join(resources, 'skill-packs'));
-  const skills = collectFiles(join(resources, 'skills'));
-  if (skillPacks.length === 0 || skills.length === 0) {
-    return {
-      ok: false,
-      detail: `missing bundled skills (skill-packs=${skillPacks.length}, skills=${skills.length})`,
-    };
-  }
-  for (const bundledSkill of [
-    'skill-creator',
-    'skill-installer',
-    'storage-analyzer',
-    'file-organizer',
-    'humanizer-zh',
-    'contract-reader',
-    'travel-planner',
-    'photo-privacy-helper',
-  ]) {
-    for (const file of ['SKILL.md', 'LICENSE.txt']) {
-      if (!existsSync(join(resources, 'skills', bundledSkill, file))) {
-        return { ok: false, detail: `missing bundled ${bundledSkill}/${file}` };
-      }
-    }
-  }
-
-  let cacheCount = 0;
-  let pycCount = 0;
-  const walk = (dir) => {
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const child = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name === '__pycache__') cacheCount += 1;
-        walk(child);
-      } else if (entry.name.endsWith('.pyc')) {
-        pycCount += 1;
-      }
-    }
-  };
-  walk(join(resources, 'skill-packs'));
-  walk(join(resources, 'skills'));
-
-  if (cacheCount > 0 || pycCount > 0) {
-    return { ok: false, detail: `found ${cacheCount} __pycache__ dirs / ${pycCount} .pyc files` };
-  }
-  return { ok: true, detail: `${skillPacks.length} skill-pack files, ${skills.length} skill files` };
+  const mac = entries.find(entry => entry.isDirectory() && entry.name.endsWith('.app'));
+  if (mac) return { resources: join(targetDir, mac.name, 'Contents/Resources'), label, platform: 'darwin' };
+  if (entries.some(entry => entry.isFile() && /\.exe$/i.test(entry.name) && !/^uninstall/i.test(entry.name))) return { resources: join(targetDir, 'resources'), label, platform: 'win32' };
+  if (['buddy-remote', 'buddy'].some(name => existsSync(join(targetDir, name)))) return { resources: join(targetDir, 'resources'), label, platform: 'linux' };
 }
 
 export function verifyUnpackedDirectory(targetDir, label = targetDir) {
   const found = locateUnpackedResources(targetDir, label);
-  if (!found) {
-    throw new Error(`No unpacked Buddy application found under ${label}`);
+  if (!found) throw new Error(`No unpacked Buddy Remote application found under ${label}`);
+  const archive = join(found.resources, 'app.asar');
+  const checks = [];
+  let files = [];
+  try { files = listPackage(archive).map(file => file.split(String.fromCharCode(92)).join('/')).map(file => file.startsWith('/') ? file.slice(1) : file); checks.push(['app.asar', { ok: true, detail: `${files.length} archive entries` }]); }
+  catch (error) { checks.push(['app.asar', { ok: false, detail: String(error) }]); }
+  const present = new Set(files);
+  const required = ['package.json', 'main.cjs', 'preload.cjs', 'ui/index.html'];
+  const missing = required.filter(file => !present.has(file));
+  checks.push(['client entrypoints', { ok: missing.length === 0, detail: missing.length ? `missing: ${missing.join(', ')}` : required.join(', ') }]);
+  let missingAssets = [];
+  if (present.has('ui/index.html')) {
+    const html = extractFile(archive, join('ui', 'index.html')).toString();
+    missingAssets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>url.startsWith('./assets/')).map(url=>posix.join('ui',url)).filter(file=>!present.has(file));
   }
-  const checks = [
-    ['app.asar', checkAppAsar(found.resources)],
-    ['unpacked workers', checkUnpackedWorkers(found.resources)],
-    ['native SQLite addons', checkNativeModules(found.resources)],
-    ['OCR assets', checkOcrAssets(found.resources)],
-    ['relay bundle', checkRelayBundle(found.resources)],
-    ['brand icons', checkBrandIcons(found.resources, found.platform)],
-    ['skills & pycache filter', checkSkillsAndCaches(found.resources)],
-  ];
-  const failed = checks.filter(([, result]) => !result.ok);
-  return { found, checks, failed };
+  checks.push(['renderer assets', { ok: missingAssets.length === 0 && files.some(file=>file.startsWith('ui/assets/')), detail: missingAssets.length ? missingAssets.join(', ') : 'compiled renderer assets' }]);
+  const backendFiles = files.filter(file => file.startsWith("node_modules/") || file.startsWith("out/main/") || file.includes("packages/core/") || file.endsWith(".node"));
+  function nativeFiles(dir) { if (!existsSync(dir)) return []; return readdirSync(dir, { withFileTypes:true }).flatMap(entry => entry.isDirectory() ? nativeFiles(join(dir, entry.name)) : entry.name.endsWith(".node") ? [join(dir,entry.name)] : []); }
+  backendFiles.push(...nativeFiles(join(found.resources,"app.asar.unpacked")));
+  checks.push(['no backend/native addons', { ok: backendFiles.length === 0, detail: backendFiles.length ? backendFiles.join(', ') : 'remote-only desktop package' }]);
+  return { found, checks, failed: checks.filter(([,result])=>!result.ok) };
 }
 
-function resolveTargets(argv, baseDir = appRoot) {
-  const requestedRoots = [];
-  let releaseRoot = join(baseDir, 'release');
-  for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--release' && argv[i + 1]) {
-      releaseRoot = resolve(baseDir, argv[i + 1]);
-      i += 1;
-    } else {
-      requestedRoots.push(argv[i]);
-    }
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const requested = process.argv.slice(2);
+  const release = join(appRoot, 'release/remote-desktop');
+  const roots = requested.length ? requested.map(dir=>resolve(appRoot,dir)) : existsSync(release) ? readdirSync(release, { withFileTypes:true }).filter(entry=>entry.isDirectory()).map(entry=>join(release,entry.name)).filter(dir=>locateUnpackedResources(dir,dir)) : [];
+  if (!roots.length) throw new Error("Build an unpacked remote client before verification");
+  for (const dir of roots) {
+    const result=verifyUnpackedDirectory(dir);
+    for (const [name,check] of result.checks) process.stdout.write(`${check.ok ? "ok" : "FAIL"} ${name}: ${check.detail}\n`);
+    if (result.failed.length) throw new Error("Remote client package verification failed");
   }
-
-  if (requestedRoots.length > 0) {
-    return requestedRoots.map((requested) => {
-      const fullPath = resolve(baseDir, requested);
-      const located = locateUnpackedResources(fullPath, requested);
-      if (!located) {
-        throw new Error(`No unpacked Buddy application found under ${requested}`);
-      }
-      return { targetDir: fullPath, label: requested };
-    });
-  }
-
-  if (!existsSync(releaseRoot)) {
-    throw new Error(`No ${releaseRoot} directory — build an unpacked target first`);
-  }
-  return readdirSync(releaseRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => ({
-      targetDir: join(releaseRoot, entry.name),
-      label: `release/${entry.name}`,
-    }))
-    .filter(({ targetDir, label }) => locateUnpackedResources(targetDir, label) !== undefined);
-}
-
-function runCli() {
-  const targets = resolveTargets(process.argv.slice(2));
-  if (targets.length === 0) {
-    throw new Error('No packaged Buddy application directories found under release/');
-  }
-
-  for (const { targetDir, label } of targets) {
-    const { checks, failed } = verifyUnpackedDirectory(targetDir, label);
-    for (const [name, result] of checks) {
-      process.stdout.write(`${result.ok ? 'ok' : 'FAIL'}  ${name}: ${result.detail}\n`);
-    }
-    if (failed.length > 0) {
-      throw new Error(
-        `Packaged assets verification failed for ${label}: ${failed.map(([name]) => name).join(', ')}`,
-      );
-    }
-    process.stdout.write(`Verified packaged assets for ${label}.\n`);
-  }
-}
-
-const isEntrypoint =
-  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-
-if (isEntrypoint) {
-  runCli();
 }

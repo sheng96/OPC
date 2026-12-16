@@ -6,7 +6,7 @@ import { DEFAULT_FONT_SCALE, FONT_SCALES } from '@/shared/theme/presets';
 import type { FontScaleId } from '@/shared/theme/types';
 import { isEditableElement, matchesShortcut } from './matcher';
 import { emitShortcutCommand } from './shortcutEvents';
-import { useEffectiveShortcuts, useShortcuts } from './useShortcuts';
+import { useEffectiveShortcuts } from './useShortcuts';
 
 interface UseAppShortcutsOptions {
   isChat: boolean;
@@ -23,7 +23,7 @@ const SCALE_IDS: readonly FontScaleId[] = FONT_SCALES.map((entry) => entry.id as
 
 /**
  * Unified application-level keyboard shortcut dispatcher mounted in AppShell.
- * Respects IME composition, onboarding overlay, active key-recording mode,
+ * Respects IME composition, onboarding overlay,
  * and modal layering.
  */
 export function useAppShortcuts({
@@ -38,7 +38,6 @@ export function useAppShortcuts({
 }: UseAppShortcutsOptions): void {
   const location = useLocation();
   const navigate = useNavigate();
-  const recording = useShortcuts((state) => state.recording);
   const bindings = useEffectiveShortcuts();
 
   const stateRef = useRef({
@@ -50,7 +49,6 @@ export function useAppShortcuts({
     newChatOpen,
     resolvedTheme,
     disabled,
-    recording,
     bindings,
     onToggleSearch,
     onOpenNewChat,
@@ -65,24 +63,11 @@ export function useAppShortcuts({
     newChatOpen,
     resolvedTheme,
     disabled,
-    recording,
     bindings,
     onToggleSearch,
     onOpenNewChat,
     navigate,
   };
-
-  useEffect(() => {
-    const onSummoned = window.opc?.shortcuts?.onSummoned;
-    if (!onSummoned) return undefined;
-    return onSummoned(() => {
-      const current = stateRef.current;
-      if (!current.isChat) {
-        current.navigate('/chat');
-      }
-      window.requestAnimationFrame(() => emitShortcutCommand('focus-composer'));
-    });
-  }, []);
 
   useEffect(() => {
     const platform = getPlatform();
@@ -103,14 +88,11 @@ export function useAppShortcuts({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       const current = stateRef.current;
-      if (current.disabled || current.recording) return;
+      if (current.disabled) return;
 
       const { bindings: map } = current;
       const isSchedules = current.pathname.startsWith('/schedules');
       const isSettings = current.pathname.startsWith('/settings');
-      const isShortcutsPage =
-        isSettings && new URLSearchParams(current.search).get('page') === 'shortcuts';
-
       // Allow search toggle even while ChatSearchModal is open.
       if (
         matchesShortcut(event, map.searchMessages, platform) ||
@@ -194,11 +176,6 @@ export function useAppShortcuts({
         return;
       }
 
-      if (matchesShortcut(event, map.goShortcuts, platform)) {
-        event.preventDefault();
-        current.navigate(isShortcutsPage ? '/chat' : '/settings?page=shortcuts');
-        return;
-      }
 
       if (matchesShortcut(event, map.newSchedule, platform)) {
         if (!isSchedules) return;

@@ -15,7 +15,7 @@ release/
 !.env.example
 
 # Local runtime data (daemon-owned; never commit).
-# Anchored on purpose: a bare `data/` also matched apps/main/src/data, which is source.
+# Anchored on purpose: a bare `data/` would also match packages/core/src/data, which is source.
 /data/
 *.sqlite
 *.sqlite-wal

@@ -92,7 +92,6 @@ export interface MobileUpdateState {
   receivedBytes: number;
   totalBytes: number;
   notice: string | null;
-  viaLan: boolean;
   fallbackUrl: string | null;
   pendingFilePath: string | null;
   dismissedVersion: string | null;
@@ -114,7 +113,6 @@ interface RemoteContextValue {
   outbox: PendingOutboxItem[];
   mobileUpdate: MobileUpdateState;
   checkForAppUpdate: (options?: {
-    refresh?: boolean;
     silent?: boolean;
   }) => Promise<MobileUpdateCheckResult | null>;
   startAppUpdateInstall: () => Promise<void>;
@@ -234,7 +232,6 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     receivedBytes: 0,
     totalBytes: 0,
     notice: null,
-    viaLan: false,
     fallbackUrl: null,
     pendingFilePath: null,
     dismissedVersion: loadDismissedMobileUpdateVersion(),
@@ -892,9 +889,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   );
 
   const checkForAppUpdate = useCallback(
-    async (options?: { refresh?: boolean; silent?: boolean }): Promise<MobileUpdateCheckResult | null> => {
+    async (options?: { silent?: boolean }): Promise<MobileUpdateCheckResult | null> => {
       if (checkingUpdateRef.current) return mobileUpdateRef.current.result;
-      const refresh = options?.refresh ?? true;
       const silent = options?.silent ?? false;
       checkingUpdateRef.current = true;
       setMobileUpdate((prev) => ({
@@ -904,7 +900,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       }));
       try {
         const version = mobileUpdateRef.current.appVersion;
-        const res = await checkMobileUpdate(bridge, version, refresh);
+        const res = await checkMobileUpdate(version);
         if (res.available) {
           saveLastMobileUpdateCheckAt(Date.now());
         }
@@ -912,7 +908,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           ...prev,
           checking: false,
           result: res,
-          fallbackUrl: res.lanDownloadUrl ?? res.githubDownloadUrl ?? res.releaseUrl ?? prev.fallbackUrl,
+          fallbackUrl: res.githubDownloadUrl ?? res.releaseUrl ?? prev.fallbackUrl,
           notice: silent
             ? prev.notice
             : res.error && !res.available
@@ -934,7 +930,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         checkingUpdateRef.current = false;
       }
     },
-    [bridge],
+    [],
   );
 
   const retryPendingApkInstall = useCallback(async () => {
@@ -986,7 +982,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       notice: '正在准备安装包下载通道…',
     }));
     try {
-      const target = await resolveMobileUpdateDownloadUrl(bridge, current.result);
+      const target = await resolveMobileUpdateDownloadUrl(current.result);
       if (!target) {
         setMobileUpdate((prev) => ({
           ...prev,
@@ -997,9 +993,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       }
       setMobileUpdate((prev) => ({
         ...prev,
-        viaLan: target.viaLan,
         fallbackUrl: target.url,
-        notice: target.viaLan ? '正在通过局域网电脑高速下载安装包…' : '正在下载新版安装包…',
+        notice: '正在下载新版安装包…',
       }));
 
       const isDirectApk =
@@ -1009,7 +1004,6 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         const res = await downloadAndInstallAndroidApk({
           url: target.url,
           fileName: target.fileName ?? current.result.fileName,
-          expectedSha256: target.sha256,
         });
         if (res.ok) {
           setMobileUpdate((prev) => ({
@@ -1049,9 +1043,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         ...prev,
         phase: opened ? 'idle' : 'error',
         notice: opened
-          ? target.viaLan
-            ? '已在系统浏览器打开局域网高速下载链接'
-            : '已在系统浏览器打开安装包下载链接'
+          ? '已在系统浏览器打开安装包下载链接'
           : '无法打开下载链接，请稍后重试',
       }));
     } catch (err) {
@@ -1063,7 +1055,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     } finally {
       installingUpdateRef.current = false;
     }
-  }, [bridge, retryPendingApkInstall]);
+  }, [retryPendingApkInstall]);
 
   const cancelAppUpdateDownload = useCallback(async () => {
     await cancelAndroidApkDownload();
@@ -1079,7 +1071,6 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const current = mobileUpdateRef.current;
     const url =
       current.fallbackUrl ??
-      current.result?.lanDownloadUrl ??
       current.result?.githubDownloadUrl ??
       current.result?.releaseUrl;
     if (!url) return;
@@ -1140,7 +1131,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const triggerCheck = () => {
       if (autoCheckedThisSessionRef.current || !appVersionReadyRef.current) return;
       autoCheckedThisSessionRef.current = true;
-      void checkForAppUpdate({ refresh: false, silent: true });
+      void checkForAppUpdate({ silent: true });
     };
     if (connection.phase === 'connected') {
       const timer = window.setTimeout(triggerCheck, 1_200);

@@ -179,7 +179,7 @@ describe('mobile file icons, markdown preview, Meta Muse settings primitives, an
     expect(hubHtml).toContain('语言与地区');
     expect(hubHtml).toContain('通知与后台');
     expect(hubHtml).toContain('存储与数据安全');
-    expect(hubHtml).toContain('电脑主机与连接');
+    expect(hubHtml).toContain('服务器与连接');
 
     const appearHtml = renderToStaticMarkup(
       <MemoryRouter initialEntries={['/settings/appearance']}>
@@ -619,10 +619,10 @@ describe('mobile file icons, markdown preview, Meta Muse settings primitives, an
         </Routes>
       </MemoryRouter>,
     );
-    expect(zhHostHtml).toContain('电脑主机与连接');
-    expect(zhHostHtml).toContain('外网穿透与中继地址');
+    expect(zhHostHtml).toContain('服务器与连接');
+    expect(zhHostHtml).toContain('服务器地址（局域网 / Tailscale）');
     expect(zhHostHtml).toContain('保存并测试重连');
-    expect(zhHostHtml).toContain('解除当前电脑配对');
+    expect(zhHostHtml).toContain('解除当前服务器配对');
 
     remoteMockState.language = 'en-US';
     try {
@@ -634,9 +634,9 @@ describe('mobile file icons, markdown preview, Meta Muse settings primitives, an
         </MemoryRouter>,
       );
       expect(enHostHtml).toContain('Host &amp; Connection');
-      expect(enHostHtml).toContain('Tunnel &amp; Relay Endpoints');
+      expect(enHostHtml).toContain('Server URL (LAN / Tailscale)');
       expect(enHostHtml).toContain('Save &amp; Test Reconnect');
-      expect(enHostHtml).toContain('Unpair This Computer');
+      expect(enHostHtml).toContain('Unpair This Server');
       expect(enHostHtml).toContain('Encrypted · Online');
 
       const enLibHtml = renderToStaticMarkup(

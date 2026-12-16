@@ -1,0 +1,46 @@
+FROM node:22-bookworm AS base
+WORKDIR /app
+RUN npm install -g pnpm@10.15.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY packages/remote-protocol/package.json packages/remote-protocol/
+COPY packages/shared/package.json packages/shared/
+COPY packages/core/package.json packages/core/
+
+FROM base AS runtime-deps
+RUN pnpm install --prod --frozen-lockfile --ignore-scripts && npm rebuild better-sqlite3 --no-audit --no-fund
+COPY services/nas/check-deps.mjs ./
+RUN node check-deps.mjs
+
+FROM base AS build
+RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY tsconfig.base.json ./
+COPY packages packages
+COPY services/nas services/nas
+RUN node services/nas/build.mjs
+
+FROM base AS mobile-build
+COPY apps/mobile/package.json apps/mobile/
+RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY tsconfig.base.json ./
+COPY packages/shared packages/shared
+COPY packages/remote-protocol packages/remote-protocol
+COPY apps/mobile apps/mobile
+COPY services/nas/build-mobile.mjs services/nas/
+RUN node services/nas/build-mobile.mjs
+
+FROM node:22-bookworm-slim AS server
+WORKDIR /app
+ENV NODE_ENV=production BUDDY_DATA_DIR=/data
+RUN mkdir /data && chown node:node /data
+COPY --from=runtime-deps /app/node_modules ./node_modules
+COPY --from=build /app/services/nas/dist ./dist
+COPY resources/skills resources/skills
+COPY resources/skill-packs resources/skill-packs
+COPY services/nas/admin.mjs ./
+USER node
+EXPOSE 18790
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD node -e "fetch('http://127.0.0.1:18790/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "dist/server.mjs"]
+
+FROM server AS with-mobile
+COPY --from=mobile-build /app/services/nas/mobile-ui ./mobile-ui

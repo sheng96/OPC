@@ -1,13 +1,12 @@
-import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
+import { useLocation, useOutlet } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AssistantActivity, BuddyOverlayState } from '@opc/shared/ipc';
+import type { AssistantActivity } from '@opc/shared/ipc';
 import { useCompanySync } from '@/entities/company/model/useCompany';
 import { useBillingSync } from '@/entities/billing/model/useBilling';
 import { BackgroundLayer } from '@/shared/ui/BackgroundLayer';
 import { FestivalAmbientLayer } from '@/shared/ui/FestivalAmbientLayer';
 import { useUiPrefs } from '@/shared/prefs/useUiPrefs';
 import { useResolvedFestivalTheme } from '@/shared/theme/useResolvedFestivalTheme';
-import { subscribeBuddySignal } from '@/shared/ui/buddyEvents';
 import { NavRail } from '@/widgets/nav-rail/NavRail';
 import { TitleBar } from '@/widgets/title-bar/TitleBar';
 import { BuddyCompanion } from '@/widgets/buddy-companion/BuddyCompanion';
@@ -15,11 +14,8 @@ import { ChatSearchModal } from '@/features/chat/ui/ChatSearchModal';
 import { NewChatConfirmModal } from '@/features/chat/ui/NewChatConfirmModal';
 import { OfficePreviewModal } from '@/features/doc-preview/ui/OfficePreviewModal';
 import { SelectionTranslateLayer } from '@/features/translation/ui/SelectionTranslateLayer';
-import { useAppUpdatesSync } from '@/features/updates/model/useAppUpdates';
-import { AppUpdateModal } from '@/features/updates/ui/AppUpdateModal';
 import { useOnboardingOpen } from '@/features/onboarding/model/onboardingStore';
 import { useAppShortcuts } from '@/shared/shortcuts/useAppShortcuts';
-import { useShortcutsSync } from '@/shared/shortcuts/useShortcuts';
 
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
@@ -30,7 +26,6 @@ const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
  */
 export function AppShell() {
   const location = useLocation();
-  const navigate = useNavigate();
   const isChat = location.pathname.startsWith('/chat') || location.pathname === '/';
   const isSettings = location.pathname.startsWith('/settings');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -43,19 +38,12 @@ export function AppShell() {
   if (isChat && outlet) cachedChatOutlet.current = outlet;
   useCompanySync();
   useBillingSync();
-  useAppUpdatesSync();
-  useShortcutsSync();
   const background = useUiPrefs((state) => state.background);
   const themeMode = useUiPrefs((state) => state.themeMode);
-  const locale = useUiPrefs((state) => state.locale);
   const festivalTheme = useResolvedFestivalTheme();
-  const buddyCompanion = useUiPrefs((state) => state.buddyCompanion);
-  const updateBuddyCompanion = useUiPrefs((state) => state.updateBuddyCompanion);
   const [prefersDark, setPrefersDark] = useState(
     () => typeof window !== 'undefined' && Boolean(window.matchMedia?.(DARK_MEDIA_QUERY).matches),
   );
-  const isChatRef = useRef(isChat);
-  isChatRef.current = isChat;
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
@@ -67,90 +55,6 @@ export function AppShell() {
 
   const resolvedTheme: 'light' | 'dark' =
     themeMode === 'dark' || (themeMode === 'system' && prefersDark) ? 'dark' : 'light';
-  const useDesktopBuddyOverlay = Boolean(window.opc?.buddy) && buddyCompanion.desktopFloat;
-
-  useEffect(() => {
-    const bridge = window.opc?.buddy;
-    if (!bridge) return;
-    const payload: BuddyOverlayState = {
-      enabled: buddyCompanion.enabled,
-      desktopFloat: buddyCompanion.desktopFloat,
-      alwaysOnTop: buddyCompanion.alwaysOnTop,
-      size: buddyCompanion.size,
-      dock: buddyCompanion.dock,
-      ...(buddyCompanion.peekSide ? { peekSide: buddyCompanion.peekSide } : {}),
-      bubbles: buddyCompanion.bubbles,
-      anchorPosition: buddyCompanion.position,
-      screenPosition: buddyCompanion.screenPosition,
-      hidden: isChat && welcomeVisible,
-      isOnChatPage: isChat,
-      ...(chatActivity ? { activity: chatActivity } : {}),
-      theme: resolvedTheme,
-      festivalTheme,
-      locale,
-    };
-    void bridge.syncState(payload);
-  }, [buddyCompanion, chatActivity, festivalTheme, isChat, locale, resolvedTheme, welcomeVisible]);
-
-  useEffect(() => {
-    if (!useDesktopBuddyOverlay) return undefined;
-    const bridge = window.opc?.buddy;
-    if (!bridge) return undefined;
-    let lastVoiceState: 'idle' | 'recording' | 'transcribing' | null = null;
-    return subscribeBuddySignal((signal) => {
-      if (
-        signal.kind === 'typing' ||
-        signal.kind === 'file-drag' ||
-        signal.kind === 'file-drop' ||
-        signal.kind === 'sent' ||
-        signal.kind === 'brand-summon' ||
-        signal.kind === 'tts'
-      ) {
-        void bridge.emitSignal(signal);
-        return;
-      }
-      if (signal.kind === 'voice' && signal.state !== lastVoiceState) {
-        lastVoiceState = signal.state;
-        void bridge.emitSignal({ kind: 'voice', state: signal.state });
-      }
-    });
-  }, [useDesktopBuddyOverlay]);
-
-  useEffect(() => {
-    const bridge = window.opc?.buddy;
-    if (!bridge) return undefined;
-    const unsubPrefs = bridge.onPrefsPatch((patch) => {
-      updateBuddyCompanion(patch);
-    });
-    const unsubNav = bridge.onNavigate((route) => {
-      if (route && route !== location.pathname) {
-        navigate(route);
-      }
-    });
-    return () => {
-      unsubPrefs();
-      unsubNav();
-    };
-  }, [location.pathname, navigate, updateBuddyCompanion]);
-
-  useEffect(() => {
-    void window.opc?.notifications?.setContext({
-      route: isChat ? 'chat' : 'other',
-      locale,
-    });
-  }, [isChat, locale]);
-
-  useEffect(() => {
-    const onAction = window.opc?.notifications?.onAction;
-    if (!onAction) return undefined;
-    return onAction((event) => {
-      if (event.target.kind === 'update') return;
-      if (!isChatRef.current) {
-        navigate('/chat');
-      }
-    });
-  }, [navigate]);
-
   const onboardingOpen = useOnboardingOpen();
   useAppShortcuts({
     isChat,
@@ -206,17 +110,14 @@ export function AppShell() {
             </div>
           </div>
         </div>
-        {!useDesktopBuddyOverlay ? (
-          <BuddyCompanion
-            activity={chatActivity}
-            hidden={isChat && welcomeVisible}
-            isOnChatPage={isChat}
-          />
-        ) : null}
+        <BuddyCompanion
+          activity={chatActivity}
+          hidden={isChat && welcomeVisible}
+          isOnChatPage={isChat}
+        />
       </div>
       {searchOpen ? <ChatSearchModal onClose={() => setSearchOpen(false)} /> : null}
       {newChatOpen ? <NewChatConfirmModal onClose={() => setNewChatOpen(false)} /> : null}
-      <AppUpdateModal />
       <OfficePreviewModal />
       <SelectionTranslateLayer />
     </div>

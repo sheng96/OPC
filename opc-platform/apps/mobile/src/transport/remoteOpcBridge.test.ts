@@ -15,7 +15,7 @@ import {
   mediaUrlCache,
   setCachedMediaUrl,
 } from '../shared/mediaUrlCache';
-import { httpToWsUrl, relayClientWsUrl, resolveBestEndpoint } from './endpointManager';
+import { httpToWsUrl, relayClientWsUrl, resolveBestEndpoint, serverOrigin } from './endpointManager';
 import { RemoteOpcBridge } from './remoteOpcBridge';
 
 describe('mobile endpointManager', () => {
@@ -25,6 +25,24 @@ describe('mobile endpointManager', () => {
     expect(relayClientWsUrl('https://relay.example.com/', 'host-1')).toBe(
       'wss://relay.example.com/client?hostId=host-1',
     );
+  });
+
+  it('uses a preferred address first, then falls back only to the same server', async () => {
+    const url = serverOrigin(' http://100.88.12.34:18790/ ');
+    const lan = 'http://192.168.1.20:18790';
+    const endpoints = [{ kind: 'lan', url: lan }, { kind: 'custom', url }] as const;
+    const probe = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ ok: true, hostId: 'my-host' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, hostId: 'another-host' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, hostId: 'my-host' }));
+    try {
+      const resolve = () => resolveBestEndpoint(endpoints, 'my-host', { preferredUrl: url });
+      expect((await resolve())?.httpBaseUrl).toBe(url);
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect((await resolve())?.httpBaseUrl).toBe(lan);
+      expect(probe).toHaveBeenCalledTimes(3);
+    } finally {
+      probe.mockRestore();
+    }
   });
 
   it('falls back cleanly to relay when direct endpoints are unreachable', async () => {

@@ -32,7 +32,7 @@ describe('Desktop NavRail library integration', () => {
     expect(enHtml).toContain('aria-current="page"');
   });
 
-  it('renders the Mobile Remote shortcut above Settings and highlights only Mobile Remote on /settings?page=remote', () => {
+  it('renders the Server connection shortcut above Settings and highlights only Server connection on /settings?page=remote', () => {
     const zh = i18n.cloneInstance({ lng: 'zh-CN' });
     const html = renderToStaticMarkup(
       <I18nextProvider i18n={zh}>
@@ -41,12 +41,12 @@ describe('Desktop NavRail library integration', () => {
         </MemoryRouter>
       </I18nextProvider>,
     );
-    const remoteIdx = html.indexOf('aria-label="手机远程连接"');
+    const remoteIdx = html.indexOf('aria-label="服务器连接"');
     const settingsIdx = html.indexOf('aria-label="设置"');
     expect(remoteIdx).toBeGreaterThan(-1);
     expect(settingsIdx).toBeGreaterThan(remoteIdx);
-    // Only the Mobile Remote button should be active on /settings?page=remote, not the generic Settings gear.
-    expect(html).toContain('aria-label="手机远程连接" aria-current="page"');
+    // Only the Server connection button should be active on /settings?page=remote, not the generic Settings gear.
+    expect(html).toContain('aria-label="服务器连接" aria-current="page"');
     expect(html).not.toContain('aria-label="设置" aria-current="page"');
 
     const en = i18n.cloneInstance({ lng: 'en-US' });
@@ -57,8 +57,8 @@ describe('Desktop NavRail library integration', () => {
         </MemoryRouter>
       </I18nextProvider>,
     );
-    expect(enHtml).toContain('aria-label="Mobile Remote"');
-    expect(enHtml).not.toContain('aria-label="Mobile Remote" aria-current="page"');
+    expect(enHtml).toContain('aria-label="Server connection"');
+    expect(enHtml).not.toContain('aria-label="Server connection" aria-current="page"');
     expect(enHtml).toContain('aria-label="Settings" aria-current="page"');
   });
 });

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildMacUpdateManifestYaml } from './generate-mac-update-manifest.mjs';
 import { verifyUnpackedDirectory } from './verify-packaged-assets.mjs';
+import { createPackage } from '@electron/asar';
 
 const tempDirs = [];
 
@@ -21,48 +22,16 @@ function writeFixtureFile(baseDir, relPath, content = 'fixture') {
   return fullPath;
 }
 
-function populateCompleteResources(resourcesDir) {
-  writeFixtureFile(resourcesDir, 'app.asar', 'asar-payload');
-  writeFixtureFile(resourcesDir, 'app.asar.unpacked/out/main/watchdog.js', '// watchdog');
-  writeFixtureFile(
-    resourcesDir,
-    'app.asar.unpacked/out/main/spreadsheetWorker.js',
-    '// spreadsheet',
-  );
-  writeFixtureFile(
-    resourcesDir,
-    'app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
-    'node-addon',
-  );
-  writeFixtureFile(
-    resourcesDir,
-    'app.asar.unpacked/node_modules/sqlite-vec-darwin-arm64/vec0.dylib',
-    'vec-lib',
-  );
-  writeFixtureFile(resourcesDir, 'ocr/manifest.json', '{}');
-  writeFixtureFile(resourcesDir, 'ocr/models/det.onnx', 'onnx');
-  writeFixtureFile(resourcesDir, 'ocr/ort/ort.wasm', 'wasm');
-  writeFixtureFile(resourcesDir, 'relay/buddy-relay.mjs', '// relay');
-  writeFixtureFile(resourcesDir, 'relay/manifest.json', '{"version":"0.1.0"}');
-  writeFixtureFile(resourcesDir, 'brand/icon.png', 'png');
-  writeFixtureFile(resourcesDir, 'brand/icon.ico', 'ico');
-  writeFixtureFile(resourcesDir, 'skill-packs/office-pdf/SKILL.md', '# pdf');
-  writeFixtureFile(resourcesDir, 'skills/video-production/SKILL.md', '# video');
-  writeFixtureFile(resourcesDir, 'skills/skill-creator/SKILL.md', '# skill creator');
-  writeFixtureFile(resourcesDir, 'skills/skill-creator/LICENSE.txt', 'Apache-2.0');
-  writeFixtureFile(resourcesDir, 'skills/skill-installer/SKILL.md', '# skill installer');
-  writeFixtureFile(resourcesDir, 'skills/skill-installer/LICENSE.txt', 'Apache-2.0');
-  for (const [name, license] of [
-    ['storage-analyzer', 'MIT'],
-    ['file-organizer', 'Apache-2.0'],
-    ['humanizer-zh', 'MIT'],
-    ['contract-reader', 'MIT'],
-    ['travel-planner', 'MIT'],
-    ['photo-privacy-helper', 'MIT'],
-  ]) {
-    writeFixtureFile(resourcesDir, `skills/${name}/SKILL.md`, `# ${name}`);
-    writeFixtureFile(resourcesDir, `skills/${name}/LICENSE.txt`, license);
-  }
+async function populateCompleteResources(resourcesDir, options = {}) {
+  const source = makeTempDir('buddy-remote-source-');
+  writeFixtureFile(source, 'package.json', JSON.stringify({ name:'buddy-remote', main:'main.cjs' }));
+  writeFixtureFile(source, 'main.cjs', '// local window host');
+  if (!options.missingPreload) writeFixtureFile(source, 'preload.cjs', '// local window bridge');
+  writeFixtureFile(source, 'ui/index.html', '<script type="module" src="./assets/client.js"></script>');
+  writeFixtureFile(source, 'ui/assets/client.js', '// compiled view');
+  if (options.backend) writeFixtureFile(source, 'node_modules/better-sqlite3/index.js', '// forbidden backend dependency');
+  mkdirSync(resourcesDir, { recursive:true });
+  await createPackage(source, path.join(resourcesDir, 'app.asar'));
 }
 
 afterEach(() => {
@@ -73,10 +42,10 @@ afterEach(() => {
 });
 
 describe('verifyUnpackedDirectory', () => {
-  it('passes complete macOS, Windows, and Linux unpacked layouts', () => {
+  it('passes complete macOS, Windows, and Linux unpacked layouts', async () => {
     const macRoot = makeTempDir('buddy-mac-');
     const macResources = path.join(macRoot, 'Buddy.app', 'Contents', 'Resources');
-    populateCompleteResources(macResources);
+    await populateCompleteResources(macResources);
     writeFixtureFile(macResources, 'brand/trayTemplate.png', 'png');
     writeFixtureFile(macResources, 'brand/trayTemplate@2x.png', 'png');
     const macResult = verifyUnpackedDirectory(macRoot);
@@ -85,39 +54,25 @@ describe('verifyUnpackedDirectory', () => {
 
     const winRoot = makeTempDir('buddy-win-');
     writeFixtureFile(winRoot, 'Buddy.exe', 'mz');
-    populateCompleteResources(path.join(winRoot, 'resources'));
+    await populateCompleteResources(path.join(winRoot, 'resources'));
     const winResult = verifyUnpackedDirectory(winRoot);
     expect(winResult.found.platform).toBe('win32');
     expect(winResult.failed).toHaveLength(0);
 
     const linuxRoot = makeTempDir('buddy-linux-');
     writeFixtureFile(linuxRoot, 'buddy', 'elf');
-    populateCompleteResources(path.join(linuxRoot, 'resources'));
+    await populateCompleteResources(path.join(linuxRoot, 'resources'));
     const linuxResult = verifyUnpackedDirectory(linuxRoot);
     expect(linuxResult.found.platform).toBe('linux');
     expect(linuxResult.failed).toHaveLength(0);
   });
 
-  it('flags missing OCR models, missing native SQLite libraries, and leaked __pycache__', () => {
-    const linuxRoot = makeTempDir('buddy-bad-');
-    writeFixtureFile(linuxRoot, 'buddy', 'elf');
-    const resources = path.join(linuxRoot, 'resources');
-    populateCompleteResources(resources);
-
-    rmSync(path.join(resources, 'ocr', 'models'), { recursive: true, force: true });
-    rmSync(
-      path.join(resources, 'app.asar.unpacked', 'node_modules', 'sqlite-vec-darwin-arm64'),
-      { recursive: true, force: true },
-    );
-    writeFixtureFile(resources, 'skill-packs/office-pdf/__pycache__/tool.cpython-312.pyc', 'pyc');
-
-    const result = verifyUnpackedDirectory(linuxRoot);
-    const failedNames = result.failed.map(([name]) => name);
-    expect(failedNames).toEqual([
-      'native SQLite addons',
-      'OCR assets',
-      'skills & pycache filter',
-    ]);
+  it('rejects missing client bridge and a bundled backend dependency', async () => {
+    const root = makeTempDir('buddy-bad-');
+    writeFixtureFile(root, 'buddy-remote', 'elf');
+    await populateCompleteResources(path.join(root,'resources'), { missingPreload:true, backend:true });
+    const result = verifyUnpackedDirectory(root);
+    expect(result.failed.map(([name])=>name)).toEqual(['client entrypoints','no backend/native addons']);
   });
 });
 

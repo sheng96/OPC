@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { rolldown } from 'rolldown';
+import { encodeDesktopValue, decodeDesktopValue } from '../../packages/shared/src/desktopTransport.ts';
+
+const bundle = await rolldown({ input: 'apps/mobile/src/transport/remoteOpcBridge.ts', platform: 'node' });
+await bundle.write({ file: 'services/nas/dist/client-test.mjs', format: 'es', codeSplitting: false });
+await bundle.close();
+const { RemoteOpcBridge } = await import('./dist/client-test.mjs');
+const storage = new Map();
+globalThis.localStorage = { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) };
+const dir = mkdtempSync(path.join(tmpdir(), 'buddy-nas-'));
+const client = new RemoteOpcBridge();
+const extraClients = [];
+const host = '127.0.0.1';
+const socket = createServer().listen(0, host);
+await once(socket, 'listening');
+const port = socket.address().port;
+socket.close();
+const base = `http://${host}:${port}`;
+const key = randomBytes(32).toString('hex');
+let requests = 0;
+const mock = createServer((req, res) => {
+  req.resume();
+  if (req.headers.authorization !== 'Bearer nas-test' || req.url !== '/v1/chat/completions') return res.writeHead(400).end();
+  requests++;
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  for (const [delta, finish_reason] of [[{ role: 'assistant', content: 'NAS_OK' }, null], [{}, 'stop']]) {
+    const chunk = { id: 'test', object: 'chat.completion.chunk', model: 'nas-model', created: 1, choices: [{ index: 0, delta, finish_reason }] };
+    res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+  }
+  res.end('data: [DONE]\n\n');
+}).listen(0, host);
+await once(mock, 'listening');
+let child;
+async function waitFor(check, label) {
+  const until = Date.now() + 15000;
+  while (Date.now() < until) {
+    if (child.exitCode !== null) throw new Error(`Backend exited with ${child.exitCode}`);
+    const result = await check();
+    if (result) return result;
+    await delay(100);
+  }
+  throw new Error(`Timed out: ${label} (model calls: ${requests})`);
+}
+async function start(withModel = true) {
+  const template = Object.fromEntries(readFileSync(new URL('./.env.example', import.meta.url), 'utf8')
+    .split(/\r?\n/).filter(line => line.startsWith('BUDDY_')).map(line => line.split('=')));
+  child = spawn(process.execPath, ['services/nas/dist/server.mjs'], { stdio: 'inherit', env: {
+    ...process.env, ...template, TMPDIR: dir, TMP: dir, TEMP: dir, BUDDY_DATA_DIR: dir, BUDDY_MASTER_KEY: key,
+    BUDDY_LOOPBACK: '1', BUDDY_PORT: String(port), BUDDY_URLS: base,
+    ...(withModel ? { BUDDY_MODEL: 'nas-model', BUDDY_API_KEY: 'nas-test', BUDDY_BASE_URL: 'http://' + host + ':' + mock.address().port + '/v1' } : {}),
+  } });
+  return waitFor(() => fetch(`${base}/api/health`).then((r) => r.json()).catch(() => null), 'health');
+}
+async function stop() {
+  if (child && child.exitCode === null && !child.signalCode) {
+    const exit = once(child, 'exit');
+    child.kill();
+    await exit;
+  }
+}
+async function admin(command) {
+  const info = JSON.parse(readFileSync(path.join(dir, 'buddy-admin.json'), 'utf8'));
+  const res = await fetch(`http://${host}:${info.port}/${command}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${info.token}` },
+  });
+  assert.equal(res.status, 200);
+  return res.json();
+}
+try {
+  const health = await start(false);
+  assert.equal(health.ok, true);
+  await stop();
+  assert.equal((await start()).hostId, health.hostId);
+  const { manualCode } = await admin('pair');
+  const pairing = client.pairWithHost({ manualEndpointUrl: base, deviceName: 'Remote PC', manualCode });
+  const request = await waitFor(async () => (await admin('list')).pendingPairings[0], 'pending request');
+  assert.equal(request.deviceName, 'Remote PC');
+  assert.ok((await admin(`approve/${request.requestId}`)).ok);
+  const paired = await pairing;
+  await client.waitUntilConnected();
+  assert.equal(paired.hostId, health.hostId);
+  assert.equal((await client.call('app.getInfo')).name, 'Buddy NAS');
+  assert.deepEqual(await client.call('router.listSchedules'), []);
+  const schedule = await client.call('router.createSchedule', {
+    title: '提醒', instruction: '检查状态', timezone: 'UTC', rule: { kind: 'once', at: Date.now() + 120_000 },
+  });
+  const uploaded = await client.uploadAttachment(new Blob(['test']), 'demo.txt', 'text/plain');
+  assert.equal(uploaded.size, 4);
+  assert.equal(uploaded.name, 'demo.txt');
+  assert.ok((await client.call('chat.sendMessage', { text: '请回复 NAS_OK_TEST_REQUEST' })).ok);
+  await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('NAS_OK"'), 'model reply');
+  assert.ok(requests > 0);
+  const home = new RemoteOpcBridge();
+  const office = new RemoteOpcBridge();
+  extraClients.push(home, office);
+  const invoke = async (remote, channel, ...args) => decodeDesktopValue(await remote.call("nas.invoke", { channel, args: encodeDesktopValue(args) }));
+  async function pairDesktop(remote, name) {
+    storage.clear();
+    const { manualCode } = await admin("pair");
+    const pairing = remote.pairWithHost({ manualEndpointUrl: base, deviceName: name, manualCode });
+    const request = await waitFor(async () => (await admin("list")).pendingPairings.find(p => p.deviceName === name), name);
+    assert.ok((await admin(`approve/${request.requestId}/desktop`)).ok);
+    const paired = await pairing; await remote.waitUntilConnected();
+    return { paired, identity: JSON.parse(storage.get("buddy.mobile.device_identity.v1")) };
+  }
+  const mobileIdentity = JSON.parse(storage.get("buddy.mobile.device_identity.v1"));
+  const homeHost = await pairDesktop(home, "Home PC");
+  const officeHost = await pairDesktop(office, "Office PC");
+  const alternate = base.replace('127.0.0.1', 'localhost');
+  await office.changeServerAddress(alternate);
+  await office.waitUntilConnected();
+  assert.equal(office.getState().activeEndpoint.httpBaseUrl, alternate);
+  const savedOffice = JSON.parse(storage.get('buddy.mobile.paired_host.v1'));
+  assert.equal(savedOffice.preferredUrl, alternate);
+  await assert.rejects(office.changeServerAddress('http://127.0.0.1:1'), /已保留原地址/);
+  assert.equal(office.getState().activeEndpoint.httpBaseUrl, alternate);
+  assert.deepEqual(JSON.parse(storage.get('buddy.mobile.paired_host.v1')), savedOffice);
+  assert.ok(savedOffice.endpoints.some(endpoint => endpoint.url === alternate));
+  assert.ok(savedOffice.endpoints.some(endpoint => endpoint.url === base));
+  assert.equal(home.getState().activeEndpoint.httpBaseUrl, base);
+  const desktopEvents = []; const mobileEvents = [];
+  office.on("nas:event", event => desktopEvents.push(event));
+  client.on("nas:event", event => mobileEvents.push(event));
+  assert.equal((await invoke(home, "company:update", { userName: "Shared user" })).userName, "Shared user");
+  assert.equal((await invoke(office, "company:get")).userName, "Shared user");
+  assert.equal((await client.call("company.get")).userName, "Shared user");
+  await waitFor(() => desktopEvents.some(e=>e.channel==="company:changed"), "desktop shared event");
+  assert.equal(mobileEvents.length, 0);
+  await assert.rejects(client.call("nas.invoke", { channel: "company:get", args: [] }));
+  const snapshots = await invoke(home, "chat:getSnapshot");
+  await invoke(home, "chat:sendMessage", { conversationId: (await home.call("chat.ensureAssistant")), text: "Home message" });
+  await waitFor(async () => JSON.stringify(await invoke(office, "chat:getSnapshot")).includes("Home message"), "office shared chat");
+  assert.ok(JSON.stringify(await client.call("chat.getSnapshot")).includes("Home message"));
+  for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
+    await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
+  }
+  await invoke(home, "models:setThinking", "low");
+  assert.equal(await invoke(office, "models:getThinking"), "low");
+  await assert.rejects(invoke(home, "models:getKey", "buddy-nas"));
+  await assert.rejects(invoke(home, "chat:sendMessage", { conversationId: await home.call("chat.ensureAssistant"), text: "bad path", attachments: [{ path: "/etc/passwd", name: "secret" }] }));
+  home.disconnect(); office.disconnect();
+  client.disconnect();
+  await stop();
+  assert.equal((await start()).hostId, health.hostId);
+  await client.connect(paired, mobileIdentity);
+  await client.waitUntilConnected();
+  await home.connect(homeHost.paired, homeHost.identity);
+  await home.waitUntilConnected();
+  await office.connect(savedOffice, officeHost.identity);
+  await office.waitUntilConnected();
+  assert.equal(office.getState().activeEndpoint.httpBaseUrl, alternate);
+  assert.equal((await invoke(office, 'company:get')).userName, 'Shared user');
+  office.disconnect();
+  assert.equal((await invoke(home, "company:get")).userName, "Shared user");
+  home.disconnect();
+  assert.equal((await client.call('router.listSchedules'))[0].id, schedule.id);
+  assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('NAS_OK_TEST_REQUEST'));
+  assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
+  assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
+  console.log('PASS: pairing, encrypted RPC, upload, model reply, restart, schedules, history, revocation');
+} finally {
+  for (const extra of extraClients) extra.disconnect();
+  client.disconnect();
+  await stop();
+  mock.close();
+  rmSync(dir, { recursive: true, force: true, maxRetries: 4 });
+}

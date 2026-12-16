@@ -24,7 +24,7 @@ import { useResolvedFestivalTheme } from '@/shared/theme/useResolvedFestivalThem
 import { ComposerFestivalSurface } from './ComposerFestivalSurface';
 import { appendShortcutHint } from '@/shared/shortcuts/matcher';
 import { subscribeShortcutCommand } from '@/shared/shortcuts/shortcutEvents';
-import { useEffectiveShortcuts, useShortcuts } from '@/shared/shortcuts/useShortcuts';
+import { useEffectiveShortcuts } from '@/shared/shortcuts/useShortcuts';
 import { VoiceWaveformBar } from './VoiceWaveformBar';
 
 /** Maximum visible rows before the composer starts scrolling. */
@@ -513,7 +513,6 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
     if (!isVoiceActive) return undefined;
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-      if (useShortcuts.getState().recording) return;
       if (document.querySelector('[role="dialog"], dialog[open]')) return;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
 

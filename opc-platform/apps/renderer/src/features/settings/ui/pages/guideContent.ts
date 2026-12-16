@@ -96,10 +96,10 @@ const ZH_CONTENT: GuideLocaleContent = {
       target: { label: '联网与工具', to: '/settings?page=assistantTools' },
     },
     {
-      id: 'step-experience',
-      title: '顺手调好快捷键与桌面伙伴',
-      detail: '体验 Alt+Shift+B 全局呼出、系统托盘保活与桌面悬浮 Buddy。',
-      target: { label: '快捷键设置', to: '/settings?page=shortcuts' },
+      id: 'step-connect',
+      title: '连接其他设备',
+      detail: '用同一服务器地址，为每台电脑和手机分别生成配对码并批准。',
+      target: { label: '服务器连接', to: '/settings?page=remote' },
     },
     {
       id: 'step-start',
@@ -157,51 +157,17 @@ const ZH_CONTENT: GuideLocaleContent = {
       targets: [{ label: '打开对话页', to: '/chat' }],
     },
     {
-      id: 'tray-shortcuts-buddy',
+      id: 'server-connection',
       category: 'quickstart',
       badge: 'builtin',
-      title: '系统托盘、全局热键与桌面伙伴（Buddy）',
-      shortDesc: '关窗后台保活、Alt+Shift+B 与桌面悬浮伴侣',
-      summary: '应用关闭窗口后默认常驻系统托盘保障长连接与定时任务，可随时从任意软件热键呼出。',
-      supports: [
-        {
-          name: '系统托盘保活',
-          tag: 'Tray Resident',
-          detail: '点击关闭按钮仅隐藏窗口，不中断后台渠道消息与定时计划，右键托盘可随时重启或彻底退出。',
-        },
-        {
-          name: '全局一键呼出',
-          tag: 'Alt+Shift+B',
-          detail: '任意软件前台均可呼出主窗口并聚焦输入框，再按一次立即隐藏回后台。',
-        },
-        {
-          name: '16 项自定义快捷键',
-          tag: 'Keymap',
-          detail: '覆盖建新对话、搜消息、切模型、切换明暗（Mod+Shift+D）与显示隐藏桌宠（Mod+Shift+B）。',
-        },
-        {
-          name: '桌面伙伴 Buddy',
-          tag: 'Floating Pet',
-          detail: '支持拖出主窗在桌面或副屏透明悬浮、始终置顶、靠边探头收纳（Peek）及 5 种工作状态气泡。',
-        },
-      ],
-      howToSteps: [
-        {
-          title: '调整或关闭快捷键',
-          detail: '进入「快捷键」页面（或按 Mod+/），点击对应动作录制组合键，按 Backspace 可禁用该项。',
-        },
-        {
-          title: '定制桌面小白熊位置与形态',
-          detail: '进入「外观与语言」底部的桌面伙伴区块，开启桌面悬浮、靠边收纳或一键重置到右下角。',
-        },
-      ],
-      tips: ['录制快捷键时界面会实时校验冲突；桌面 Buddy 需要托盘驻留或开启「允许移出主窗」后跨屏显示。'],
-      faqIds: ['faq-tray-quit'],
-      keywords: ['托盘', 'tray', '快捷键', 'shortcut', '热键', 'alt+shift+b', '桌宠', 'buddy', '小白熊', '悬浮窗', '探头'],
-      targets: [
-        { label: '快捷键', to: '/settings?page=shortcuts' },
-        { label: '外观与桌面伙伴', to: '/settings?page=appearance' },
-      ],
+      title: '服务器连接',
+      shortDesc: '电脑和手机共用同一工作区',
+      summary: '所有设备连接同一台 VPS 或 NAS，服务器负责保存会话和执行任务。',
+      supports: [{ name: 'Tailscale / LAN', detail: '每台设备可单独选择可访问的地址。' }],
+      howToSteps: [{ title: '配对', detail: '输入服务器地址和六位码。在服务器上核对设备名称，电脑批准为 desktop，手机使用默认权限。' }],
+      keywords: ['tailscale', 'lan', '服务器连接'],
+      faqIds: ['faq-server-running', 'faq-address'],
+      targets: [{ label: '服务器连接', to: '/settings?page=remote' }],
     },
     {
       id: 'schedules-automation',
@@ -246,7 +212,7 @@ const ZH_CONTENT: GuideLocaleContent = {
       badge: 'core',
       title: '模型接入中心',
       shortDesc: '配置 LLM、生图、生视频、语音与分类器模型',
-      summary: '5 类模态能力相互独立又共用加密凭据库，API Key 全程在主进程通过系统钥匙串保护。',
+      summary: '各类模型可独立选择，API Key 由服务器加密保存。',
       supports: [
         {
           name: 'Wordless 默认聚合网关',
@@ -328,44 +294,16 @@ const ZH_CONTENT: GuideLocaleContent = {
       targets: [{ label: '个人偏好', to: '/settings?page=company' }],
     },
     {
-      id: 'appearance-notifications',
+      id: 'appearance',
       category: 'essentials',
       badge: 'optional',
-      title: '外观、动态壁纸、语言与桌面通知',
-      shortDesc: '明暗主题、字号、低功耗视频壁纸与系统弹窗提醒',
-      summary: '定制阅读视觉舒适度，并在需要人工确认或任务交付时通过操作系统发出桌面通知。',
-      supports: [
-        {
-          name: '主题、字体与中英文切换',
-          tag: 'zh-CN / en-US',
-          detail: '支持浅色 / 深色 / 跟随系统、4 档界面缩放、等宽字体以及全界面即时切换中英文。',
-        },
-        {
-          name: '静动态壁纸与毛玻璃',
-          tag: 'PNG / GIF / MP4',
-          detail: '本机流式播放图片或视频壁纸，调节遮罩对比、柔焦与毛玻璃透光度，并支持窗口失焦自动暂停省电。',
-        },
-        {
-          name: '桌面通知与 Dock 角标',
-          tag: 'System Alert',
-          detail: '区分「审批介入 / 完成交付 / 异常告警」，支持仅后台弹窗、隐藏消息正文与一键测试通知。',
-        },
-      ],
-      howToSteps: [
-        {
-          title: '定制视觉氛围',
-          detail: '在「外观与语言」中选定浅深主题或拖入壁纸，调节卡片透明度保证正文对比清晰。',
-        },
-        {
-          title: '验证通知可达',
-          detail: '打开「桌面通知」按需勾选提醒类型，点右上角「发送测试通知」确认未被系统勿扰屏蔽。',
-        },
-      ],
-      keywords: ['外观', '主题', '深色', '浅色', '语言', 'english', '壁纸', '视频壁纸', '字号', '通知', 'dock', '勿扰'],
-      targets: [
-        { label: '外观与语言', to: '/settings?page=appearance' },
-        { label: '桌面通知', to: '/settings?page=notifications' },
-      ],
+      title: '外观与语言',
+      shortDesc: '切换主题、字号和语言',
+      summary: '可按阅读习惯调整界面。',
+      supports: [{ name: '主题', detail: '在深色与浅色之间切换。' }],
+      howToSteps: [{ title: '调整外观', detail: '打开外观与语言设置，选择字号与界面语言。' }],
+      keywords: ['字号', '主题'],
+      targets: [{ label: '外观与语言', to: '/settings?page=appearance' }],
     },
     {
       id: 'billing-usage',
@@ -449,7 +387,7 @@ const ZH_CONTENT: GuideLocaleContent = {
       badge: 'optional',
       title: '长期记忆、铁律与自动记忆巩固',
       shortDesc: '沉淀个人资料、强制规范与对话自动总结',
-      summary: '记忆库以纯正 Markdown 保存在本机工作区，随着持续合作不断完善你的专属规则与协作习惯。',
+      summary: '记忆库以 Markdown 保存在服务器工作区，供已配对设备共用。',
       supports: [
         {
           name: '4 类结构化记忆文件',
@@ -526,14 +464,14 @@ const ZH_CONTENT: GuideLocaleContent = {
       id: 'mcp-extensions',
       category: 'integrations',
       badge: 'optional',
-      title: '官方连接器、MCP 服务与本机扩展',
-      shortDesc: 'OAuth 2.1 一键授权生活/效率服务、标准 MCP 与本机扩展',
+      title: '官方连接器、MCP 服务与服务器扩展',
+      shortDesc: 'OAuth 2.1 一键授权生活/效率服务、标准 MCP 与服务器扩展',
       summary: '内置官方合规连接器目录（支持滴答清单、飞常准、Notion、Canva 等一键 OAuth，以及高德/麦当劳/滴滴等官方加密 Key 接入），并完整兼容标准 Streamable HTTP / stdio MCP。',
       supports: [
         {
           name: '官方 OAuth 2.1 一键连接器',
-          tag: 'DCR · PKCE · 本地加密',
-          detail: '纯本机回环回调与系统密钥环加密托管 Token（含自动刷新与取消/手动回调兜底），免自建后端、不接民间爬虫。',
+          tag: 'DCR · PKCE',
+          detail: '由服务器管理连接器凭据和授权状态。',
         },
         {
           name: '标准 MCP 协议与加密凭据库',
@@ -546,9 +484,9 @@ const ZH_CONTENT: GuideLocaleContent = {
           detail: '自动识别破坏性/外部写入工具并对点餐、叫车等消费动作启用兜底人工确认，支持按单工具细粒度配置。',
         },
         {
-          name: '本机扩展（Extensions）',
+          name: '服务器扩展（Extensions）',
           tag: '~/.pi/extensions',
-          detail: '自动扫描本机及工程目录 .pi/extensions 插件（启用前需显式信任确认），并展示完整内置工具目录。',
+          detail: '自动扫描服务器及工程目录 .pi/extensions 插件（启用前需显式信任确认），并展示完整内置工具目录。',
         },
       ],
       howToSteps: [
@@ -591,9 +529,9 @@ const ZH_CONTENT: GuideLocaleContent = {
           detail: '双 Token 与 /buddy 防循环唤醒词保护，免费轮询 Issue/PR 动态并赋予读写 Diff、CI 状态及 Review 能力。',
         },
         {
-          name: 'Android 端远程连接与浏览器接管',
-          tag: 'E2EE + CDP Live',
-          detail: '支持局域网扫码直连、Tailscale/Cloudflare Tunnel 自定义地址与无状态端到端加密中继，并可按需授权远程触控桌面 Chrome 完成登录与验证码。',
+          name: '手机直连服务器',
+          tag: 'Tailscale / LAN',
+          detail: '手机通过地址和配对码连接，电脑可关机。',
         },
       ],
       howToSteps: [
@@ -603,14 +541,14 @@ const ZH_CONTENT: GuideLocaleContent = {
         },
         {
           title: '先测通再开启开关',
-          detail: '务必先点表单「测试连接」成功确认机器人身份，再打开右上角启用开关，搭配托盘驻留全天候收消息。',
+          detail: '先测试机器人身份，然后开启渠道。由服务器保持连接。',
         },
       ],
       tips: ['企业微信同一 BotID 仅能维持 1 路长连接；访问 Slack / Telegram 受限时系统会自动使用「网络与代理」通道。'],
       faqIds: ['faq-channels-public-ip'],
-      keywords: ['飞书', 'feishu', 'lark', '钉钉', 'dingtalk', 'slack', '企业微信', 'wecom', 'telegram', 'qq', 'qqbot', 'github', '渠道', '机器人', 'pat', '长连接', '安卓', 'android', '手机', '远程连接', '扫码', 'tailscale', '浏览器接管'],
+      keywords: ['飞书', 'feishu', 'lark', '钉钉', 'dingtalk', 'slack', '企业微信', 'wecom', 'telegram', 'qq', 'github', 'android', 'tailscale'],
       targets: [
-        { label: '手机远程连接', to: '/settings?page=remote' },
+        { label: '服务器连接', to: '/settings?page=remote' },
         { label: '飞书', to: '/settings?page=channelFeishu' },
         { label: '钉钉', to: '/settings?page=channelDingtalk' },
         { label: 'Slack', to: '/settings?page=channelSlack' },
@@ -621,47 +559,16 @@ const ZH_CONTENT: GuideLocaleContent = {
       ],
     },
     {
-      id: 'web-tools-computer-use',
+      id: 'web-tools',
       category: 'operations',
       badge: 'optional',
-      title: '联网搜索、网页浏览器与桌面应用控制',
-      shortDesc: '实时网页检索、复用登录态浏览及跨桌面应用操作',
-      summary: '结合全网检索、浏览器自动化与系统无障碍/视觉能力，替你跑通真实网页填表与桌面软件操作。',
-      supports: [
-        {
-          name: '多源联网搜索与天气',
-          tag: 'Exa · Tavily · Firecrawl',
-          detail: '内置三家搜索源免费额度注册教程与连通探测，失败自动切备用源；同时设置默认时区与天气城市。',
-        },
-        {
-          name: '网页浏览器自动化',
-          tag: 'CDP / Auto-Connect',
-          detail: '支持独立持久化 Chrome 档案或带标签页锁（--pin-tab）接入常用浏览器，附域名黑白名单保护。',
-        },
-        {
-          name: '桌面软件控制',
-          tag: 'Hybrid / Background',
-          detail: '混合全能（先后台控件树，自绘页面智能截图点击）与纯后台两种模式，默认屏蔽银行/钥匙串等敏感应用。',
-        },
-      ],
-      howToSteps: [
-        {
-          title: '点亮联网检索能力',
-          detail: '前往「联网与常用工具」，展开任一搜索源的 3 步免费领 Key 指南填入测通后设为默认。',
-        },
-        {
-          title: '安装驱动并授权系统权限',
-          detail: '按需前往「网页浏览器」或「桌面应用」装驱动；macOS 桌面控制需按页面引导放行辅助功能与屏幕录制权限。',
-        },
-      ],
-      tips: ['流程中遇到验证码、扫码或付款步骤时助手会立刻停步弹窗交给你操作，完成后长期保留合法登录态。'],
-      faqIds: ['faq-desktop-perms'],
-      keywords: ['搜索', 'exa', 'tavily', 'firecrawl', '天气', '时区', '浏览器', 'chrome', 'cdp', '桌面控制', '辅助功能', '屏幕录制', '黑名单', '电脑操作'],
-      targets: [
-        { label: '联网与工具', to: '/settings?page=assistantTools' },
-        { label: '网页浏览器', to: '/settings?page=browser' },
-        { label: '桌面应用', to: '/settings?page=desktop' },
-      ],
+      title: '联网搜索与天气',
+      shortDesc: '设置搜索服务和常用城市',
+      summary: '由服务器访问搜索服务并查询天气。',
+      supports: [{ name: '搜索服务', detail: 'Exa / Tavily / Firecrawl' }],
+      howToSteps: [{ title: '测试连接', detail: '在联网与工具中填写服务密钥，测试后选择默认服务并设置城市。' }],
+      keywords: ['天气', '搜索'],
+      targets: [{ label: '联网与工具', to: '/settings?page=assistantTools' }],
     },
     {
       id: 'network-proxy',
@@ -700,24 +607,19 @@ const ZH_CONTENT: GuideLocaleContent = {
       id: 'runtime-compaction',
       category: 'operations',
       badge: 'optional',
-      title: '运行环境、离线 OCR、终端与上下文压缩',
-      shortDesc: 'Python/Node 切换、45MB 离线识字与长对话防溢出管理',
-      summary: '保证本地脚本解释器兼容无忧、图片文字本地隐私识别，并让超长对话稳定可控。',
+      title: '服务器运行环境与上下文压缩',
+      shortDesc: '设置解释器、命令权限和会话压缩',
+      summary: '脚本由后端运行，使用容器内的解释器路径。',
       supports: [
         {
           name: 'Node / Python 解释器',
           tag: 'venv · uv · conda',
-          detail: '自动探测内置与本机运行时，支持将特定项目 venv/conda 环境设为全局默认执行器。',
-        },
-        {
-          name: '免联网离线 OCR 引擎',
-          tag: '45MB Local',
-          detail: '图片完全在本地识别（支持切换「整段阅读」或「逐行带坐标」），不上传外部服务器。',
+          detail: '填写服务器可执行文件路径，检查通过后启用。',
         },
         {
           name: '终端沙箱权限',
           tag: 'Shell Policy',
-          detail: '工作区始终严密隔离，支持对危险命令保持按次审批，Windows 可调自主执行模式。',
+          detail: '服务器按策略请求审批。',
         },
         {
           name: '智能上下文压缩',
@@ -735,52 +637,24 @@ const ZH_CONTENT: GuideLocaleContent = {
           detail: '长会话无需人工切窗，进入「上下文压缩」查看或微调自动总结触发百分比即可。',
         },
       ],
-      keywords: ['runtime', 'node', 'python', 'venv', 'conda', 'ocr', '文字识别', '沙箱', '命令权限', '压缩', 'compaction', '272k', 'overflow'],
+      keywords: ['runtime', 'node', 'python', 'venv', 'shell', 'compaction'],
       targets: [
         { label: '环境与权限', to: '/settings?page=runtime' },
         { label: '上下文压缩', to: '/settings?page=compaction' },
       ],
     },
     {
-      id: 'watchdog-about',
+      id: 'server-about',
       category: 'operations',
       badge: 'builtin',
-      title: '进展监督、自动更新与本机自检',
-      shortDesc: '看护任务防卡死打转、版本升级、数据目录与健康诊断',
-      summary: '内置独立监督守护进程与自检工具箱，确保长任务无人值守也能及时察觉卡点并轻松排障。',
-      supports: [
-        {
-          name: '进展监督（Watchdog）',
-          tag: 'Daemon Monitor',
-          detail: '独立子进程监控任务停滞、连续重复错误与 MCP 断连；只自动重连安全白名单，并提供实证排查问答「问它一句」。',
-        },
-        {
-          name: '版本检查与升级（About）',
-          tag: 'Auto-Update',
-          detail: '查验新版本并展开发版日志，支持静默更新、DMG 安全校验安装、跳过版本或 24h 后再提醒。',
-        },
-        {
-          name: '本地数据与运行自检',
-          tag: 'Diagnostics',
-          detail: '可随时重播 5 步新手引导、打开或复制本机 userData 文件夹，并展开运行环境自检报告。',
-        },
-      ],
-      howToSteps: [
-        {
-          title: '查看异常与重启检测',
-          detail: '感觉后台卡住时去「进展监督」查看当前状态卡或一键问它，无需盲翻系统日志。',
-        },
-        {
-          title: '数据备份或重开引导',
-          detail: '前往「关于」可复制数据目录打包备份，也可随时点击重开引导或跑一遍环境检查。',
-        },
-      ],
-      faqIds: ['faq-local-data'],
-      keywords: ['watchdog', '监督', '卡住', '打转', '关于', '更新', '版本', '数据目录', '自检', '新手引导', '排障'],
-      targets: [
-        { label: '进展监督', to: '/settings?page=watchdog' },
-        { label: '关于与自检', to: '/settings?page=about' },
-      ],
+      title: '版本与维护',
+      shortDesc: '查看客户端版本，维护服务器',
+      summary: '客户端和服务器分别升级。',
+      supports: [{ name: 'Docker Compose', detail: '保留原数据卷和主密钥。' }],
+      howToSteps: [{ title: '更新', detail: '先备份服务器数据，再按部署说明更新服务并安装新版客户端。' }],
+      faqIds: ['faq-server-data'],
+      keywords: ['docker', 'compose'],
+      targets: [{ label: '关于', to: '/settings?page=about' }],
     },
   ],
   faqs: [
@@ -802,32 +676,23 @@ const ZH_CONTENT: GuideLocaleContent = {
       ],
     },
     {
-      id: 'faq-tray-quit',
-      question: '点关闭按钮后应用仍在后台运行，怎么彻底退出？',
-      cause: '为保证定时任务和飞书/钉钉等长连接不掉线，关闭主窗口默认最小化隐藏进系统托盘（Tray）。',
-      steps: [
-        '随时按全局快捷键 Alt+Shift+B 或单击系统托盘图标可秒速重新唤回界面。',
-        '如需彻底终止后台进程：右键系统托盘图标点击退出，或在 macOS 使用 Cmd+Q。',
-      ],
-      keywords: ['关闭', '托盘', 'tray', '后台', '退出', 'alt+shift+b', '唤出'],
-      targets: [{ label: '快捷键设置', to: '/settings?page=shortcuts' }],
+      id: 'faq-server-running',
+      question: '关闭电脑后，定时任务还会运行吗？',
+      cause: '定时任务由服务器执行。',
+      steps: ['保持容器运行，确认计划已启用。'],
+      keywords: ['docker'],
     },
     {
-      id: 'faq-desktop-perms',
-      question: 'macOS 下「桌面应用」提示缺少辅助功能或屏幕录制权限',
-      cause: '操作系统隐私保护限制未授权应用模拟鼠标键盘与读取画面，其中屏幕录制权限须重启生效。',
-      steps: [
-        '在「电脑操作 → 桌面应用」页面点击权限提示旁的「前往系统授权」。',
-        '在「隐私与安全性」分别勾选本应用（源码调试模式下请勾选终端/IDE 与 Electron）。',
-        '开启屏幕录制后请完全退出并重新启动应用，再回设置页点「重新检测」。',
-      ],
-      keywords: ['macos', '权限', '辅助功能', '屏幕录制', '桌面应用', '重启'],
-      targets: [{ label: '桌面应用', to: '/settings?page=desktop' }],
+      id: 'faq-address',
+      question: '换网络后如何连接？',
+      cause: '原先的地址可能已不可达。',
+      steps: ['连接 Tailscale 或局域网，填写同一服务器的新地址后保存并重连。'],
+      keywords: ['tailscale'],
     },
     {
       id: 'faq-channels-public-ip',
       question: '接入飞书、钉钉、企微、Slack 或 Telegram 需要公网服务器吗？',
-      cause: '无需公网 IP 或内网穿透。五大 IM 均由客户端主动向外发起官方 WebSocket / Stream / Socket Mode / 长轮询连接。',
+      cause: '无需公网 IP 或内网穿透。五大 IM 均由服务器主动向外发起官方 WebSocket / Stream / Socket Mode / 长轮询连接。',
       steps: [
         '按各渠道页顶部的 4 步向导填好应用凭证，点击「测试连接」验证。',
         '若网络处于受限环境，请确保已在「网络与代理」配妥代理（Slack / Telegram 将自动沿用）。',
@@ -851,14 +716,11 @@ const ZH_CONTENT: GuideLocaleContent = {
       targets: [{ label: '技能管理', to: '/settings?page=capabilitiesSkills' }],
     },
     {
-      id: 'faq-local-data',
-      question: '聊天历史、记忆库、工作区文件与 API Key 保存在哪？是否安全？',
-      cause: '全部业务数据均本地私有存储；凭据与 Token 由主进程调用系统钥匙串（Keychain / DPAPI）独立加密，从不明文下发。',
-      steps: [
-        '前往「关于」页面下滑到「本机数据目录」，可一键复制路径或直接打开文件夹做全量备份。',
-      ],
-      keywords: ['数据', '目录', '隐私', 'key', '钥匙串', '加密', '备份', '聊天记录'],
-      targets: [{ label: '关于与目录', to: '/settings?page=about' }],
+      id: 'faq-server-data',
+      question: '聊天记录与工作区保存在哪里？',
+      cause: '服务器将数据保存在挂载至 /data 的数据卷。',
+      steps: ['停服备份数据卷，另行保管 BUDDY_MASTER_KEY，恢复时两者都需要。'],
+      keywords: ['备份'],
     },
   ],
 };
@@ -901,10 +763,10 @@ const EN_CONTENT: GuideLocaleContent = {
       target: { label: 'Web & tools', to: '/settings?page=assistantTools' },
     },
     {
-      id: 'step-experience',
-      title: 'Review hotkeys & desktop Buddy',
-      detail: 'Try global Alt+Shift+B summon, system tray persistence, themes, and desktop Buddy options.',
-      target: { label: 'Shortcuts', to: '/settings?page=shortcuts' },
+      id: 'step-connect',
+      title: 'Connect more devices',
+      detail: 'Use the same server address. Generate a code and approve each device separately.',
+      target: { label: 'Server connection', to: '/settings?page=remote' },
     },
     {
       id: 'step-start',
@@ -962,51 +824,17 @@ const EN_CONTENT: GuideLocaleContent = {
       targets: [{ label: 'Open Chat', to: '/chat' }],
     },
     {
-      id: 'tray-shortcuts-buddy',
+      id: 'server-connection',
       category: 'quickstart',
       badge: 'builtin',
-      title: 'Tray Persistence, Hotkeys & Desktop Buddy',
-      shortDesc: 'Background tray residency, Alt+Shift+B & floating companion',
-      summary: 'Closing the main window hides it cleanly to the tray so schedules and IM sockets remain online.',
-      supports: [
-        {
-          name: 'System tray residency',
-          tag: 'Tray Resident',
-          detail: 'Keeps schedules and messaging bots alive in the background; reopen or quit from the tray icon.',
-        },
-        {
-          name: 'Global summon hotkey',
-          tag: 'Alt+Shift+B',
-          detail: 'Summon Buddy above any active app with instant composer focus, or press again to hide.',
-        },
-        {
-          name: '16 customizable app bindings',
-          tag: 'Keymap',
-          detail: 'Rebind search, sidebar navigation, zoom, theme toggle (Mod+Shift+D), and Buddy (Mod+Shift+B).',
-        },
-        {
-          name: 'Desktop Buddy companion',
-          tag: 'Floating Pet',
-          detail: 'Optional desktop float, always-on-top, edge-peek auto-tuck, and 5 animated activity states.',
-        },
-      ],
-      howToSteps: [
-        {
-          title: 'Customize shortcuts',
-          detail: 'Open Shortcuts (or press Mod+/), click any action to record new keys, or Backspace to unbind.',
-        },
-        {
-          title: 'Configure desktop Buddy',
-          detail: 'Scroll to the Buddy section inside Appearance & language to adjust float, edge peek, or reset position.',
-        },
-      ],
-      tips: ['Conflict warnings trigger immediately when a recorded combo matches an existing binding.'],
-      faqIds: ['faq-tray-quit'],
-      keywords: ['tray', 'shortcut', 'hotkey', 'alt+shift+b', 'buddy', 'desktop pet', 'peek', 'float'],
-      targets: [
-        { label: 'Shortcuts', to: '/settings?page=shortcuts' },
-        { label: 'Appearance & Buddy', to: '/settings?page=appearance' },
-      ],
+      title: 'Server connection',
+      shortDesc: 'One workspace on computers and phones',
+      summary: 'All devices connect to the same VPS or NAS, which stores chats and runs tasks.',
+      supports: [{ name: 'Tailscale / LAN', detail: 'Each device can choose its own address.' }],
+      howToSteps: [{ title: 'Pair', detail: 'Enter the server URL and six-digit code. Check the device name on the server and approve computers with desktop access and phones with default access.' }],
+      keywords: ['tailscale', 'lan', 'Server connection'],
+      faqIds: ['faq-server-running', 'faq-address'],
+      targets: [{ label: 'Server connection', to: '/settings?page=remote' }],
     },
     {
       id: 'schedules-automation',
@@ -1051,7 +879,7 @@ const EN_CONTENT: GuideLocaleContent = {
       badge: 'core',
       title: 'Model Providers Hub',
       shortDesc: 'Configure LLM, Image, Video, Voice & Decision models',
-      summary: 'Each modality keeps clean independent selection while storing API keys in OS keychain encryption.',
+      summary: 'Choose models independently. The server encrypts API keys at rest.',
       supports: [
         {
           name: 'Built-in Wordless gateway',
@@ -1133,44 +961,16 @@ const EN_CONTENT: GuideLocaleContent = {
       targets: [{ label: 'Preferences', to: '/settings?page=company' }],
     },
     {
-      id: 'appearance-notifications',
+      id: 'appearance',
       category: 'essentials',
       badge: 'optional',
-      title: 'Appearance, Wallpapers, Language & Alerts',
-      shortDesc: 'Themes, fonts, low-power video wallpapers & desktop alerts',
-      summary: 'Tailor visual contrast and decide which background events raise native OS notifications.',
-      supports: [
-        {
-          name: 'Theme, scale & language',
-          tag: 'zh-CN / en-US',
-          detail: 'Light/Dark/System themes, 4 UI scale levels, monospace font choice, and instant locale switching.',
-        },
-        {
-          name: 'Media wallpapers & glass blur',
-          tag: 'PNG / GIF / MP4',
-          detail: 'Local media streaming with dim, blur, card opacity controls, plus auto-pause when unfocused.',
-        },
-        {
-          name: 'Desktop notifications & badges',
-          tag: 'System Alert',
-          detail: 'Per-event toggles (approvals, completions, alerts), privacy preview hiding, Dock badges, and test alert.',
-        },
-      ],
-      howToSteps: [
-        {
-          title: 'Set theme and readability',
-          detail: 'Pick Light/Dark mode or add a local wallpaper with readable card opacity in Appearance & language.',
-        },
-        {
-          title: 'Verify OS alert permissions',
-          detail: 'Enable alert categories in Notifications and click Send test alert to verify system Focus settings.',
-        },
-      ],
-      keywords: ['appearance', 'theme', 'dark', 'light', 'language', 'wallpaper', 'video', 'scale', 'notifications', 'dock'],
-      targets: [
-        { label: 'Appearance & language', to: '/settings?page=appearance' },
-        { label: 'Notifications', to: '/settings?page=notifications' },
-      ],
+      title: 'Appearance and language',
+      shortDesc: 'Themes, font size and language',
+      summary: 'Adjust the interface for comfortable reading.',
+      supports: [{ name: 'Theme', detail: 'Choose a light or dark theme.' }],
+      howToSteps: [{ title: 'Customize', detail: 'Choose a font size and interface language under Appearance.' }],
+      keywords: ['font', 'theme'],
+      targets: [{ label: 'Appearance', to: '/settings?page=appearance' }],
     },
     {
       id: 'billing-usage',
@@ -1254,7 +1054,7 @@ const EN_CONTENT: GuideLocaleContent = {
       badge: 'optional',
       title: 'Long-Term Memory, Rules & Consolidation',
       shortDesc: 'Markdown memory docs, strict rules & background reflection',
-      summary: 'Stores evolving preferences and hard constraints cleanly in local Markdown files with audit history.',
+      summary: 'Paired devices share Markdown memories stored in the server workspace.',
       supports: [
         {
           name: '4 Markdown memory domains',
@@ -1337,8 +1137,8 @@ const EN_CONTENT: GuideLocaleContent = {
       supports: [
         {
           name: 'One-click OAuth 2.1 connectors',
-          tag: 'DCR · PKCE · Local Keychain',
-          detail: 'RFC 8252 loopback sign-in with OS keychain token encryption, refresh locking, cancel/manual-URL fallback, and official endpoints only.',
+          tag: 'DCR · PKCE',
+          detail: 'The server manages connector credentials and authorization.',
         },
         {
           name: 'Standard MCP & encrypted secret vault',
@@ -1396,9 +1196,9 @@ const EN_CONTENT: GuideLocaleContent = {
           detail: 'Dual-PAT mode, /buddy anti-loop wake word, zero-quota 304 polling, plus PR diff/CI/Review tools.',
         },
         {
-          name: 'Android remote control & live browser takeover',
-          tag: 'E2EE + CDP Live',
-          detail: 'Pair Buddy Android via LAN QR, Tailscale/Cloudflare Tunnel, or stateless E2EE relay, with opt-in live touch control of desktop Chrome tabs.',
+          name: 'Direct mobile connection',
+          tag: 'Tailscale / LAN',
+          detail: 'Use a server URL and pairing code. Your computer can stay off.',
         },
       ],
       howToSteps: [
@@ -1408,14 +1208,14 @@ const EN_CONTENT: GuideLocaleContent = {
         },
         {
           title: 'Test before toggling live',
-          detail: 'Save credentials, click Test Connection to confirm bot identity, then switch Enabled on.',
+          detail: 'Test the bot identity, then enable the channel. The server maintains the connection.',
         },
       ],
       tips: ['WeCom limits each BotID to 1 concurrent socket; Slack & Telegram automatically respect Network & proxy.'],
       faqIds: ['faq-channels-public-ip'],
-      keywords: ['feishu', 'lark', 'dingtalk', 'slack', 'wecom', 'telegram', 'qq', 'qqbot', 'github', 'channel', 'pat', 'socket', 'android', 'mobile', 'remote', 'qr', 'tailscale', 'browser takeover'],
+      keywords: ['飞书', 'feishu', 'lark', '钉钉', 'dingtalk', 'slack', '企业微信', 'wecom', 'telegram', 'qq', 'github', 'android', 'tailscale'],
       targets: [
-        { label: 'Android Remote Control', to: '/settings?page=remote' },
+        { label: 'Server connection', to: '/settings?page=remote' },
         { label: 'Feishu', to: '/settings?page=channelFeishu' },
         { label: 'DingTalk', to: '/settings?page=channelDingtalk' },
         { label: 'Slack', to: '/settings?page=channelSlack' },
@@ -1426,47 +1226,16 @@ const EN_CONTENT: GuideLocaleContent = {
       ],
     },
     {
-      id: 'web-tools-computer-use',
+      id: 'web-tools',
       category: 'operations',
       badge: 'optional',
-      title: 'Web Search, Browser & Desktop Control',
-      shortDesc: 'Live search providers, Chrome session control & native UI',
-      summary: 'Give Buddy live web discovery, persistent browser logins, and guarded desktop app automation.',
-      supports: [
-        {
-          name: 'Web search & weather defaults',
-          tag: 'Exa · Tavily · Firecrawl',
-          detail: '3-step free-key setup with live test and automatic multi-provider failover, plus local timezone/city.',
-        },
-        {
-          name: 'Web browser automation',
-          tag: 'CDP / Auto-Connect',
-          detail: 'Use isolated Chrome profiles or attach to your active Chrome tab (--pin-tab) with domain rules.',
-        },
-        {
-          name: 'Desktop UI automation',
-          tag: 'Hybrid / Background',
-          detail: 'Accessibility-first with vision fallback for custom UIs; blocks keychains and wallets via default blacklist.',
-        },
-      ],
-      howToSteps: [
-        {
-          title: 'Enable web search',
-          detail: 'Open Web & common tools, expand a provider guide for a free key, test, and set as default.',
-        },
-        {
-          title: 'Install drivers & grant OS permissions',
-          detail: 'Install browser/desktop drivers as needed; on macOS, grant Accessibility and Screen Recording.',
-        },
-      ],
-      tips: ['CAPTCHAs, QR logins, and checkouts pause automatically so you can step in securely.'],
-      faqIds: ['faq-desktop-perms'],
-      keywords: ['search', 'exa', 'tavily', 'firecrawl', 'weather', 'browser', 'chrome', 'cdp', 'desktop', 'accessibility', 'screen recording'],
-      targets: [
-        { label: 'Web & tools', to: '/settings?page=assistantTools' },
-        { label: 'Web browser', to: '/settings?page=browser' },
-        { label: 'Desktop apps', to: '/settings?page=desktop' },
-      ],
+      title: 'Web search and weather',
+      shortDesc: 'Search providers and default city',
+      summary: 'The server makes search and weather requests.',
+      supports: [{ name: 'Search provider', detail: 'Exa / Tavily / Firecrawl' }],
+      howToSteps: [{ title: 'Test connection', detail: 'Enter and test a provider key, then choose the default provider and city.' }],
+      keywords: ['weather', 'search'],
+      targets: [{ label: 'Web tools', to: '/settings?page=assistantTools' }],
     },
     {
       id: 'network-proxy',
@@ -1505,24 +1274,19 @@ const EN_CONTENT: GuideLocaleContent = {
       id: 'runtime-compaction',
       category: 'operations',
       badge: 'optional',
-      title: 'Runtimes, Offline OCR, Shell & Compaction',
-      shortDesc: 'Node/Python paths, 45MB offline OCR & 272K thread compaction',
-      summary: 'Pick custom script environments, extract image text privately offline, and keep long sessions lean.',
+      title: 'Server runtimes and compaction',
+      shortDesc: 'Configure interpreters, shell policy and compaction',
+      summary: 'Scripts run on the server. Use paths inside the container.',
       supports: [
         {
           name: 'Node & Python runtimes',
           tag: 'venv · uv · conda',
-          detail: 'Auto-discovers installed interpreters and lets you pin custom project venv/conda paths.',
-        },
-        {
-          name: 'Private offline OCR',
-          tag: '45MB Local',
-          detail: 'Bundled on-device recognition with paragraph or line-coordinate modes—images never leave disk.',
+          detail: 'Check the executable path on the server before enabling it.',
         },
         {
           name: 'Workspace shell guard',
           tag: 'Shell Policy',
-          detail: 'Restricts file scope cleanly while keeping destructive commands behind approval checkpoints.',
+          detail: 'The server requests approval according to policy.',
         },
         {
           name: 'Smart context compaction',
@@ -1540,52 +1304,24 @@ const EN_CONTENT: GuideLocaleContent = {
           detail: 'Inspect background and blocking compaction thresholds inside Context compaction if desired.',
         },
       ],
-      keywords: ['runtime', 'node', 'python', 'venv', 'conda', 'ocr', 'sandbox', 'shell', 'compaction', '272k'],
+      keywords: ['runtime', 'node', 'python', 'venv', 'shell', 'compaction'],
       targets: [
         { label: 'Runtime & shell', to: '/settings?page=runtime' },
         { label: 'Context compaction', to: '/settings?page=compaction' },
       ],
     },
     {
-      id: 'watchdog-about',
+      id: 'server-about',
       category: 'operations',
       badge: 'builtin',
-      title: 'Watchdog, Updates & Local Diagnostics',
-      shortDesc: 'Stall detection, app upgrades, data folder & env checks',
-      summary: 'A separate supervisor watches stalled workers while About centralizes updates and diagnostics.',
-      supports: [
-        {
-          name: 'Watchdog supervisor',
-          tag: 'Daemon Monitor',
-          detail: 'Spots stalled tasks, repeated loops, and dropped MCPs; reconnects safe allowlisted services and answers Q&A.',
-        },
-        {
-          name: 'Release checker & updater',
-          tag: 'Auto-Update',
-          detail: 'Checks GitHub Releases, supports silent upgrades or verified DMG installs, skip version, and snooze.',
-        },
-        {
-          name: 'Local data & self-checks',
-          tag: 'Diagnostics',
-          detail: 'Replay the 5-step onboarding wizard, open/copy userData directory, and run native module health checks.',
-        },
-      ],
-      howToSteps: [
-        {
-          title: 'Inspect stalls or dropped tools',
-          detail: 'Open Watchdog to check live alerts or ask its read-only diagnostic prompt.',
-        },
-        {
-          title: 'Locate backups or run self-checks',
-          detail: 'Open About to copy your data directory path, replay onboarding, or expand runtime checks.',
-        },
-      ],
-      faqIds: ['faq-local-data'],
-      keywords: ['watchdog', 'stall', 'about', 'update', 'release', 'data folder', 'diagnostics', 'onboarding'],
-      targets: [
-        { label: 'Watchdog', to: '/settings?page=watchdog' },
-        { label: 'About', to: '/settings?page=about' },
-      ],
+      title: 'Versions and maintenance',
+      shortDesc: 'Check the client version and maintain the server',
+      summary: 'Update the client and server separately.',
+      supports: [{ name: 'Docker Compose', detail: 'Keep the data volume and master key.' }],
+      howToSteps: [{ title: 'Update', detail: 'Back up the server, follow the deployment guide and install the new client.' }],
+      faqIds: ['faq-server-data'],
+      keywords: ['docker', 'compose'],
+      targets: [{ label: 'About', to: '/settings?page=about' }],
     },
   ],
   faqs: [
@@ -1607,27 +1343,18 @@ const EN_CONTENT: GuideLocaleContent = {
       ],
     },
     {
-      id: 'faq-tray-quit',
-      question: 'App keeps running after closing the window—how do I fully quit?',
-      cause: 'Closing hides the window to the system tray so scheduled jobs and IM sockets stay active in the background.',
-      steps: [
-        'Use Alt+Shift+B (or click the tray icon) anytime to bring the window back.',
-        'To shut down the process completely, right-click the tray icon and choose Quit (or Cmd+Q on macOS).',
-      ],
-      keywords: ['close', 'tray', 'quit', 'background', 'alt+shift+b', 'summon'],
-      targets: [{ label: 'Shortcuts', to: '/settings?page=shortcuts' }],
+      id: 'faq-server-running',
+      question: 'Will schedules run if my computer is off?',
+      cause: 'Schedules run on the server.',
+      steps: ['Keep the container running and the schedule enabled.'],
+      keywords: ['docker'],
     },
     {
-      id: 'faq-desktop-perms',
-      question: 'Desktop Control reports missing Accessibility or Screen Recording permissions on macOS',
-      cause: 'macOS privacy controls block simulated input and screen capture until approved, and Screen Recording needs an app restart.',
-      steps: [
-        'Open Computer Use -> Desktop apps and click the permission prompt link to jump to Privacy & Security.',
-        'Enable Buddy (or your terminal/IDE + Electron when running from source) under both Accessibility and Screen Recording.',
-        'Fully quit and relaunch the app, then click Re-check inside Desktop apps.',
-      ],
-      keywords: ['macos', 'permission', 'accessibility', 'screen recording', 'desktop', 'restart'],
-      targets: [{ label: 'Desktop apps', to: '/settings?page=desktop' }],
+      id: 'faq-address',
+      question: 'How do I reconnect on another network?',
+      cause: 'The previous address may be unreachable.',
+      steps: ['Enter the new URL for the same server, then save and reconnect.'],
+      keywords: ['tailscale'],
     },
     {
       id: 'faq-channels-public-ip',
@@ -1656,14 +1383,11 @@ const EN_CONTENT: GuideLocaleContent = {
       targets: [{ label: 'Manage Skills', to: '/settings?page=capabilitiesSkills' }],
     },
     {
-      id: 'faq-local-data',
-      question: 'Where are conversations, memories, workspace files, and keys stored?',
-      cause: 'All history and Markdown memories live in your local userData folder; keys stay OS-keychain encrypted in the main process.',
-      steps: [
-        'Open Settings -> About and copy or reveal the Local Data Folder path for backups or logs.',
-      ],
-      keywords: ['data', 'folder', 'privacy', 'keychain', 'encrypted', 'backup'],
-      targets: [{ label: 'About & data folder', to: '/settings?page=about' }],
+      id: 'faq-server-data',
+      question: 'Where are chats and workspace files stored?',
+      cause: 'Compose stores server data in the volume mounted at /data.',
+      steps: ['Stop the service, back up the volume and keep BUDDY_MASTER_KEY separately. Both are needed for recovery.'],
+      keywords: ['backup'],
     },
   ],
 };

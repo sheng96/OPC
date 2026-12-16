@@ -1,0 +1,26 @@
+services:
+  buddy:
+    build:
+      context: ../..
+      dockerfile: services/nas/Dockerfile
+      target: ${BUDDY_IMAGE_TARGET:-server}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      BUDDY_URLS: "${BUDDY_URLS:-http://${BUDDY_BIND_IP:-127.0.0.1}:18790}"
+      BUDDY_MASTER_KEY: ${BUDDY_MASTER_KEY:?Set BUDDY_MASTER_KEY}
+      BUDDY_BASE_URL: ${BUDDY_BASE_URL:-}
+      BUDDY_MODEL: ${BUDDY_MODEL:-}
+      BUDDY_API_KEY: ${BUDDY_API_KEY:-}
+    ports:
+      - "${BUDDY_BIND_IP:-127.0.0.1}:18790:18790"
+    volumes:
+      - buddy-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  buddy-data:

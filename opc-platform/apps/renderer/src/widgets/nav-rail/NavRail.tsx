@@ -4,9 +4,8 @@ import {
   LayoutGrid,
   MessageCircle,
   Settings,
-  Smartphone,
+  Server,
 } from 'lucide-react';
-import type { RemoteStatusView } from '@opc/shared/ipc';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { assistantName, userName } from '@/entities/company/model/options';
@@ -16,7 +15,6 @@ import { cn } from '@/shared/lib/cn';
 import { BuddyMark } from '@/shared/ui/BuddyMark';
 import { emitBuddySignal } from '@/shared/ui/buddyEvents';
 import { IdentityPopover } from '@/widgets/title-bar/IdentityPopover';
-import { hasPendingUpdateBadge, useAppUpdates } from '@/features/updates/model/useAppUpdates';
 import { appendShortcutHint } from '@/shared/shortcuts/matcher';
 import { useEffectiveShortcuts } from '@/shared/shortcuts/useShortcuts';
 
@@ -40,49 +38,7 @@ export function NavRail() {
   const remoteActive =
     isSettingsRoute && new URLSearchParams(location.search).get('page') === 'remote';
   const settingsActive = isSettingsRoute && !remoteActive;
-  const [remoteStatus, setRemoteStatus] = useState<RemoteStatusView | null>(null);
-  const updateSnapshot = useAppUpdates((state) => state.snapshot);
-  const showUpdateDot = hasPendingUpdateBadge(updateSnapshot);
   const shortcuts = useEffectiveShortcuts();
-
-  useEffect(() => {
-    const api = typeof window !== 'undefined' ? window.opc?.remote : undefined;
-    if (!api) return undefined;
-    let active = true;
-    void api
-      .getStatus()
-      .then((status) => {
-        if (active) setRemoteStatus(status);
-      })
-      .catch(() => undefined);
-    const unsubChanged = api.onChanged((status) => {
-      if (active) setRemoteStatus(status);
-    });
-    return () => {
-      active = false;
-      unsubChanged();
-    };
-  }, []);
-
-  const remotePendingCount = remoteStatus?.pendingPairings.length ?? 0;
-  const remoteOnlineCount = remoteStatus?.onlineDeviceIds.length ?? 0;
-  const remoteRelayUpdate = Boolean(remoteStatus?.relayUpdateAvailable);
-  const remoteTooltip =
-    remotePendingCount > 0
-      ? t('nav.remotePendingPairing', { count: remotePendingCount })
-      : remoteOnlineCount > 0
-        ? t('nav.remoteOnline', { count: remoteOnlineCount })
-        : remoteRelayUpdate
-          ? t('nav.remoteRelayUpdate')
-          : t('nav.remote');
-  const remoteDotClass =
-    remotePendingCount > 0
-      ? 'bg-warning'
-      : remoteOnlineCount > 0
-        ? 'bg-emerald-500'
-        : remoteRelayUpdate
-          ? 'bg-accent'
-          : null;
 
   useEffect(() => {
     return () => {
@@ -194,19 +150,10 @@ export function NavRail() {
           onClick={() => navigate('/settings?page=remote')}
           aria-label={t('nav.remote')}
           aria-current={remoteActive ? 'page' : undefined}
-          title={remoteTooltip}
+          title={t('nav.remote')}
           className={cn('buddy-rail-button relative', remoteActive && 'buddy-rail-button-active')}
         >
-          <Smartphone size={18} strokeWidth={1.75} />
-          {remoteDotClass ? (
-            <span
-              aria-hidden
-              className={cn(
-                'absolute right-2 top-2 size-2 rounded-full ring-2 ring-surface',
-                remoteDotClass,
-              )}
-            />
-          ) : null}
+          <Server size={18} strokeWidth={1.75} />
         </button>
         <button
           type="button"
@@ -217,12 +164,6 @@ export function NavRail() {
           className={cn('buddy-rail-button buddy-settings-button relative', settingsActive && 'buddy-rail-button-active')}
         >
           <Settings size={18} strokeWidth={1.75} />
-          {showUpdateDot ? (
-            <span
-              aria-hidden
-              className="absolute right-2 top-2 size-2 rounded-full bg-accent ring-2 ring-surface"
-            />
-          ) : null}
         </button>
         <div ref={identityRef} className="relative">
           <button

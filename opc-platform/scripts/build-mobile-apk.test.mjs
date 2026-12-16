@@ -129,7 +129,7 @@ describe('build-mobile-apk helpers', () => {
 
     const first = ensureLocalProperties({ androidDir, sdkDir });
     expect(first.written).toBe(true);
-    expect(readFileSync(first.path, 'utf8')).toContain(`sdk.dir=${sdkDir}`);
+    expect(parseLocalPropertiesSdkDir(readFileSync(first.path, 'utf8'))).toBe(sdkDir);
 
     const second = ensureLocalProperties({ androidDir, sdkDir });
     expect(second.written).toBe(false);
@@ -190,7 +190,7 @@ describe('build-mobile-apk helpers', () => {
       args: ['/repo/android/gradlew', 'assembleRelease'],
     });
     expect(buildGradleInvocation('C:\\repo\\android', 'win32')).toEqual({
-      command: path.join('C:\\repo\\android', 'gradlew.bat'),
+      command: path.win32.join('C:\\repo\\android', 'gradlew.bat'),
       args: ['assembleDebug'],
     });
   });

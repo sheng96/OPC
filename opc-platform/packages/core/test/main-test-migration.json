@@ -1,0 +1,1822 @@
+{
+  "movedTests": [
+    {
+      "from": "apps/main/src/assistant/assistantTools.test.ts",
+      "to": "packages/core/src/assistant/assistantTools.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/browser/broker.test.ts",
+      "to": "packages/core/src/browser/broker.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/browser/detectBrowser.test.ts",
+      "to": "packages/core/src/browser/detectBrowser.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/browser/install.test.ts",
+      "to": "packages/core/src/browser/install.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/accessGuard.test.ts",
+      "to": "packages/core/src/channels/accessGuard.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/channelManager.test.ts",
+      "to": "packages/core/src/channels/channelManager.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/dingtalk/dingtalkApi.test.ts",
+      "to": "packages/core/src/channels/dingtalk/dingtalkApi.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/dingtalk/dingtalkFormat.test.ts",
+      "to": "packages/core/src/channels/dingtalk/dingtalkFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/feishu/feishuFormat.test.ts",
+      "to": "packages/core/src/channels/feishu/feishuFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/github/githubApi.test.ts",
+      "to": "packages/core/src/channels/github/githubApi.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/github/githubFormat.test.ts",
+      "to": "packages/core/src/channels/github/githubFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/github/githubPlugin.test.ts",
+      "to": "packages/core/src/channels/github/githubPlugin.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/github/githubTools.test.ts",
+      "to": "packages/core/src/channels/github/githubTools.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqApi.test.ts",
+      "to": "packages/core/src/channels/qq/qqApi.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqFormat.test.ts",
+      "to": "packages/core/src/channels/qq/qqFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqPlugin.test.ts",
+      "to": "packages/core/src/channels/qq/qqPlugin.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/slack/slackApi.test.ts",
+      "to": "packages/core/src/channels/slack/slackApi.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/slack/slackFormat.test.ts",
+      "to": "packages/core/src/channels/slack/slackFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/telegram/telegramApi.test.ts",
+      "to": "packages/core/src/channels/telegram/telegramApi.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/telegram/telegramFormat.test.ts",
+      "to": "packages/core/src/channels/telegram/telegramFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/channels/wecom/wecomFormat.test.ts",
+      "to": "packages/core/src/channels/wecom/wecomFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/chat/chatService.test.ts",
+      "to": "packages/core/src/chat/chatService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/chat/conversationArtifacts.test.ts",
+      "to": "packages/core/src/chat/conversationArtifacts.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/chat/mediaProtocol.test.ts",
+      "to": "packages/core/src/chat/mediaProtocol.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/company/companyService.test.ts",
+      "to": "packages/core/src/company/companyService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/dataLayer.test.ts",
+      "to": "packages/core/src/data/dataLayer.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/realUpgrade.test.ts",
+      "to": "packages/core/src/data/realUpgrade.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/realtimeFlowRepository.test.ts",
+      "to": "packages/core/src/data/realtimeFlowRepository.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/routerScheduleRepository.test.ts",
+      "to": "packages/core/src/data/routerScheduleRepository.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/threadRepository.test.ts",
+      "to": "packages/core/src/data/threadRepository.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/usageRepository.test.ts",
+      "to": "packages/core/src/data/usageRepository.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/data/companyDatabase.test.ts",
+      "to": "packages/core/src/data/companyDatabase.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/desktop/policy.test.ts",
+      "to": "packages/core/src/desktop/policy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/desktop/vision.test.ts",
+      "to": "packages/core/src/desktop/vision.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/douyin/broker.test.ts",
+      "to": "packages/core/src/douyin/broker.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/douyin/install.test.ts",
+      "to": "packages/core/src/douyin/install.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/extensions/host.test.ts",
+      "to": "packages/core/src/extensions/host.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/extensions/scanner.test.ts",
+      "to": "packages/core/src/extensions/scanner.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/extensions/shim.test.ts",
+      "to": "packages/core/src/extensions/shim.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/mcp/approval.test.ts",
+      "to": "packages/core/src/mcp/approval.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/mcp/auth.test.ts",
+      "to": "packages/core/src/mcp/auth.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/mcp/mcp.test.ts",
+      "to": "packages/core/src/mcp/mcp.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/mcp/policy.test.ts",
+      "to": "packages/core/src/mcp/policy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/mcp/secrets.test.ts",
+      "to": "packages/core/src/mcp/secrets.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/mcp/settings.test.ts",
+      "to": "packages/core/src/mcp/settings.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/memory/factService.test.ts",
+      "to": "packages/core/src/memory/factService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/memory/markdownMemoryStore.test.ts",
+      "to": "packages/core/src/memory/markdownMemoryStore.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/memory/memoryLifecycle.test.ts",
+      "to": "packages/core/src/memory/memoryLifecycle.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/memory/memoryReflector.test.ts",
+      "to": "packages/core/src/memory/memoryReflector.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/memory/memorySearchIndex.test.ts",
+      "to": "packages/core/src/memory/memorySearchIndex.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/cacheDiagnostics.test.ts",
+      "to": "packages/core/src/models/cacheDiagnostics.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/catalog.test.ts",
+      "to": "packages/core/src/models/catalog.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/credentialStore.test.ts",
+      "to": "packages/core/src/models/credentialStore.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/decisionService.test.ts",
+      "to": "packages/core/src/models/decisionService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/decisionWire.test.ts",
+      "to": "packages/core/src/models/decisionWire.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/imageCapabilities.test.ts",
+      "to": "packages/core/src/models/imageCapabilities.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/imageGeneration.test.ts",
+      "to": "packages/core/src/models/imageGeneration.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/maxTokens.test.ts",
+      "to": "packages/core/src/models/maxTokens.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/modelConfigService.test.ts",
+      "to": "packages/core/src/models/modelConfigService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/pricingMatch.test.ts",
+      "to": "packages/core/src/models/pricingMatch.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/runtime.test.ts",
+      "to": "packages/core/src/models/runtime.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/scopedCredentials.test.ts",
+      "to": "packages/core/src/models/scopedCredentials.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/models/speech.test.ts",
+      "to": "packages/core/src/models/speech.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/speechService.test.ts",
+      "to": "packages/core/src/models/speechService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/speechStream.test.ts",
+      "to": "packages/core/src/models/speechStream.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/toolCallCompat.test.ts",
+      "to": "packages/core/src/models/toolCallCompat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/videoDiscovery.test.ts",
+      "to": "packages/core/src/models/videoDiscovery.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/videoGeneration.test.ts",
+      "to": "packages/core/src/models/videoGeneration.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/videoService.test.ts",
+      "to": "packages/core/src/models/videoService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/wordless.test.ts",
+      "to": "packages/core/src/models/wordless.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/models/workerModel.test.ts",
+      "to": "packages/core/src/models/workerModel.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/network/modelNetwork.test.ts",
+      "to": "packages/core/src/network/modelNetwork.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/network/networkClient.test.ts",
+      "to": "packages/core/src/network/networkClient.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/network/proxyConfig.test.ts",
+      "to": "packages/core/src/network/proxyConfig.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/network/proxyService.test.ts",
+      "to": "packages/core/src/network/proxyService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/observatory/observatoryService.test.ts",
+      "to": "packages/core/src/observatory/observatoryService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/preview/docPreviewService.test.ts",
+      "to": "packages/core/src/preview/docPreviewService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/preview/docProtocol.test.ts",
+      "to": "packages/core/src/preview/docProtocol.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/preview/docTypes.test.ts",
+      "to": "packages/core/src/preview/docTypes.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/preview/spreadsheetReader.test.ts",
+      "to": "packages/core/src/preview/spreadsheetReader.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/process/execFilePlatform.test.ts",
+      "to": "packages/core/src/process/execFilePlatform.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/activeWindow.test.ts",
+      "to": "packages/core/src/realtime/activeWindow.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/browserCdpAdapter.test.ts",
+      "to": "packages/core/src/realtime/adapters/browserCdpAdapter.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/sseAdapter.test.ts",
+      "to": "packages/core/src/realtime/adapters/sseAdapter.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/webhookServer.test.ts",
+      "to": "packages/core/src/realtime/adapters/webhookServer.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/engine.test.ts",
+      "to": "packages/core/src/realtime/engine.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/evaluator.test.ts",
+      "to": "packages/core/src/realtime/evaluator.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/realtime/extractor.test.ts",
+      "to": "packages/core/src/realtime/extractor.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/remote/coreRpcRouter.test.ts",
+      "to": "packages/core/src/remote/coreRpcRouter.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/remote/remoteCryptoNode.test.ts",
+      "to": "packages/core/src/remote/remoteCryptoNode.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/remote/remoteDeviceRepository.test.ts",
+      "to": "packages/core/src/remote/remoteDeviceRepository.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/remote/remoteGatewayServer.test.ts",
+      "to": "packages/core/src/remote/remoteGatewayServer.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/externalReply.test.ts",
+      "to": "packages/core/src/router/externalReply.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/inline.test.ts",
+      "to": "packages/core/src/router/inline.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/router.test.ts",
+      "to": "packages/core/src/router/router.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerCapabilities.test.ts",
+      "to": "packages/core/src/router/routerCapabilities.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerHost.test.ts",
+      "to": "packages/core/src/router/routerHost.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerInterrupt.test.ts",
+      "to": "packages/core/src/router/routerInterrupt.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerModel.test.ts",
+      "to": "packages/core/src/router/routerModel.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerRecallFormat.test.ts",
+      "to": "packages/core/src/router/routerRecallFormat.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerSession.test.ts",
+      "to": "packages/core/src/router/routerSession.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/routerTools.test.ts",
+      "to": "packages/core/src/router/routerTools.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/scheduleEngine.test.ts",
+      "to": "packages/core/src/router/scheduleEngine.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/scheduleRule.test.ts",
+      "to": "packages/core/src/router/scheduleRule.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/semanticGate.test.ts",
+      "to": "packages/core/src/router/semanticGate.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/threadBusy.test.ts",
+      "to": "packages/core/src/router/threadBusy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/triage.test.ts",
+      "to": "packages/core/src/router/triage.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/triagePolicy.test.ts",
+      "to": "packages/core/src/router/triagePolicy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/workDispatch.test.ts",
+      "to": "packages/core/src/router/workDispatch.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/runtime/service.test.ts",
+      "to": "packages/core/src/runtime/service.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/sandbox/extension.test.ts",
+      "to": "packages/core/src/sandbox/extension.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/sandbox/policy.test.ts",
+      "to": "packages/core/src/sandbox/policy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/sandbox/settings.test.ts",
+      "to": "packages/core/src/sandbox/settings.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/skills/extension.test.ts",
+      "to": "packages/core/src/skills/extension.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/skills/host.test.ts",
+      "to": "packages/core/src/skills/host.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/skills/installer.test.ts",
+      "to": "packages/core/src/skills/installer.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/skills/packs.test.ts",
+      "to": "packages/core/src/skills/packs.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/skills/scanner.test.ts",
+      "to": "packages/core/src/skills/scanner.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/artifacts.test.ts",
+      "to": "packages/core/src/work/artifacts.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/billingSettings.test.ts",
+      "to": "packages/core/src/work/billingSettings.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/browserTool.test.ts",
+      "to": "packages/core/src/work/browserTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/capabilities.test.ts",
+      "to": "packages/core/src/work/capabilities.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/work/children.test.ts",
+      "to": "packages/core/src/work/children.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/contextHygiene.test.ts",
+      "to": "packages/core/src/work/contextHygiene.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/decisionTool.test.ts",
+      "to": "packages/core/src/work/decisionTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/decomposition.test.ts",
+      "to": "packages/core/src/work/decomposition.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/deleteArtifacts.test.ts",
+      "to": "packages/core/src/work/deleteArtifacts.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/work/deliverableCheck.test.ts",
+      "to": "packages/core/src/work/deliverableCheck.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/desktopTool.test.ts",
+      "to": "packages/core/src/work/desktopTool.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/work/douyinTool.test.ts",
+      "to": "packages/core/src/work/douyinTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/durableWorkRunner.test.ts",
+      "to": "packages/core/src/work/durableWorkRunner.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/escalateTool.test.ts",
+      "to": "packages/core/src/work/escalateTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/exec.test.ts",
+      "to": "packages/core/src/work/exec.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/failure.test.ts",
+      "to": "packages/core/src/work/failure.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/harnessBrain.test.ts",
+      "to": "packages/core/src/work/harnessBrain.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/imageProcessor.test.ts",
+      "to": "packages/core/src/work/imageProcessor.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/imageTool.test.ts",
+      "to": "packages/core/src/work/imageTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/investigateTool.test.ts",
+      "to": "packages/core/src/work/investigateTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/livingWorker.test.ts",
+      "to": "packages/core/src/work/livingWorker.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/ocrTool.test.ts",
+      "to": "packages/core/src/work/ocrTool.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/work/ownerQueue.test.ts",
+      "to": "packages/core/src/work/ownerQueue.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/recallTool.test.ts",
+      "to": "packages/core/src/work/recallTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/records.test.ts",
+      "to": "packages/core/src/work/records.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/registrySubject.test.ts",
+      "to": "packages/core/src/work/registrySubject.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/reportPolicy.test.ts",
+      "to": "packages/core/src/work/reportPolicy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/runtimeIdentity.test.ts",
+      "to": "packages/core/src/work/runtimeIdentity.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/speechTool.test.ts",
+      "to": "packages/core/src/work/speechTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/steerThread.test.ts",
+      "to": "packages/core/src/work/steerThread.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/work/subagent.test.ts",
+      "to": "packages/core/src/work/subagent.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/threadOutcome.test.ts",
+      "to": "packages/core/src/work/threadOutcome.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/toolPolicy.test.ts",
+      "to": "packages/core/src/work/toolPolicy.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/toolSearchFamily.test.ts",
+      "to": "packages/core/src/work/toolSearchFamily.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/trace.test.ts",
+      "to": "packages/core/src/work/trace.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/usage.test.ts",
+      "to": "packages/core/src/work/usage.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/videoTool.test.ts",
+      "to": "packages/core/src/work/videoTool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/workThreadReport.test.ts",
+      "to": "packages/core/src/work/workThreadReport.test.ts",
+      "changedImports": true
+    },
+    {
+      "from": "apps/main/src/work/workerPool.test.ts",
+      "to": "packages/core/src/work/workerPool.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/work/workspace.test.ts",
+      "to": "packages/core/src/work/workspace.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/cache/cacheService.test.ts",
+      "to": "packages/core/src/cache/cacheService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/models/translationService.test.ts",
+      "to": "packages/core/src/models/translationService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/remote/mobileReleaseService.test.ts",
+      "to": "packages/core/src/remote/mobileReleaseService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/remote/relayDeployService.test.ts",
+      "to": "packages/core/src/remote/relayDeployService.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/router/folderWatcher.test.ts",
+      "to": "packages/core/src/router/folderWatcher.test.ts",
+      "changedImports": false
+    },
+    {
+      "from": "apps/main/src/update/updatePolicy.test.ts",
+      "to": "packages/core/src/update/updatePolicy.test.ts",
+      "changedImports": false
+    }
+  ],
+  "productionFacades": [
+    {
+      "from": "apps/main/src/appPaths.ts",
+      "to": "packages/core/src/appPaths.ts"
+    },
+    {
+      "from": "apps/main/src/assistant/assistantTools.ts",
+      "to": "packages/core/src/assistant/assistantTools.ts"
+    },
+    {
+      "from": "apps/main/src/assistantRuntime.ts",
+      "to": "packages/core/src/assistantRuntime.ts"
+    },
+    {
+      "from": "apps/main/src/browser/broker.ts",
+      "to": "packages/core/src/browser/broker.ts"
+    },
+    {
+      "from": "apps/main/src/browser/detectBrowser.ts",
+      "to": "packages/core/src/browser/detectBrowser.ts"
+    },
+    {
+      "from": "apps/main/src/browser/install.ts",
+      "to": "packages/core/src/browser/install.ts"
+    },
+    {
+      "from": "apps/main/src/cache/cacheService.ts",
+      "to": "packages/core/src/cache/cacheService.ts"
+    },
+    {
+      "from": "apps/main/src/cache/index.ts",
+      "to": "packages/core/src/cache/index.ts"
+    },
+    {
+      "from": "apps/main/src/cache/memoryCache.ts",
+      "to": "packages/core/src/cache/memoryCache.ts"
+    },
+    {
+      "from": "apps/main/src/cache/sqliteCacheStore.ts",
+      "to": "packages/core/src/cache/sqliteCacheStore.ts"
+    },
+    {
+      "from": "apps/main/src/cache/types.ts",
+      "to": "packages/core/src/cache/types.ts"
+    },
+    {
+      "from": "apps/main/src/channels/accessGuard.ts",
+      "to": "packages/core/src/channels/accessGuard.ts"
+    },
+    {
+      "from": "apps/main/src/channels/blockArtifacts.ts",
+      "to": "packages/core/src/channels/blockArtifacts.ts"
+    },
+    {
+      "from": "apps/main/src/channels/channelManager.ts",
+      "to": "packages/core/src/channels/channelManager.ts"
+    },
+    {
+      "from": "apps/main/src/channels/dingtalk/dingtalkApi.ts",
+      "to": "packages/core/src/channels/dingtalk/dingtalkApi.ts"
+    },
+    {
+      "from": "apps/main/src/channels/dingtalk/dingtalkFormat.ts",
+      "to": "packages/core/src/channels/dingtalk/dingtalkFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/dingtalk/dingtalkPlugin.ts",
+      "to": "packages/core/src/channels/dingtalk/dingtalkPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/channels/feishu/feishuFormat.ts",
+      "to": "packages/core/src/channels/feishu/feishuFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/feishu/feishuPlugin.ts",
+      "to": "packages/core/src/channels/feishu/feishuPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/channels/github/githubApi.ts",
+      "to": "packages/core/src/channels/github/githubApi.ts"
+    },
+    {
+      "from": "apps/main/src/channels/github/githubFormat.ts",
+      "to": "packages/core/src/channels/github/githubFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/github/githubPlugin.ts",
+      "to": "packages/core/src/channels/github/githubPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/channels/github/githubTools.ts",
+      "to": "packages/core/src/channels/github/githubTools.ts"
+    },
+    {
+      "from": "apps/main/src/channels/lazyPlugins.ts",
+      "to": "packages/core/src/channels/lazyPlugins.ts"
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqApi.ts",
+      "to": "packages/core/src/channels/qq/qqApi.ts"
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqFormat.ts",
+      "to": "packages/core/src/channels/qq/qqFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqPlugin.ts",
+      "to": "packages/core/src/channels/qq/qqPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/channels/qq/qqSocket.ts",
+      "to": "packages/core/src/channels/qq/qqSocket.ts"
+    },
+    {
+      "from": "apps/main/src/channels/slack/slackApi.ts",
+      "to": "packages/core/src/channels/slack/slackApi.ts"
+    },
+    {
+      "from": "apps/main/src/channels/slack/slackFormat.ts",
+      "to": "packages/core/src/channels/slack/slackFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/slack/slackPlugin.ts",
+      "to": "packages/core/src/channels/slack/slackPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/channels/slack/slackSocket.ts",
+      "to": "packages/core/src/channels/slack/slackSocket.ts"
+    },
+    {
+      "from": "apps/main/src/channels/store.ts",
+      "to": "packages/core/src/channels/store.ts"
+    },
+    {
+      "from": "apps/main/src/channels/telegram/telegramApi.ts",
+      "to": "packages/core/src/channels/telegram/telegramApi.ts"
+    },
+    {
+      "from": "apps/main/src/channels/telegram/telegramFormat.ts",
+      "to": "packages/core/src/channels/telegram/telegramFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/telegram/telegramPlugin.ts",
+      "to": "packages/core/src/channels/telegram/telegramPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/channels/types.ts",
+      "to": "packages/core/src/channels/types.ts"
+    },
+    {
+      "from": "apps/main/src/channels/wecom/wecomFormat.ts",
+      "to": "packages/core/src/channels/wecom/wecomFormat.ts"
+    },
+    {
+      "from": "apps/main/src/channels/wecom/wecomPlugin.ts",
+      "to": "packages/core/src/channels/wecom/wecomPlugin.ts"
+    },
+    {
+      "from": "apps/main/src/chat/chatService.ts",
+      "to": "packages/core/src/chat/chatService.ts"
+    },
+    {
+      "from": "apps/main/src/chat/conversationArtifacts.ts",
+      "to": "packages/core/src/chat/conversationArtifacts.ts"
+    },
+    {
+      "from": "apps/main/src/chat/mediaProtocol.ts",
+      "to": "packages/core/src/chat/mediaProtocol.ts"
+    },
+    {
+      "from": "apps/main/src/company/companyService.ts",
+      "to": "packages/core/src/company/companyService.ts"
+    },
+    {
+      "from": "apps/main/src/data/companyDatabase.ts",
+      "to": "packages/core/src/data/companyDatabase.ts"
+    },
+    {
+      "from": "apps/main/src/data/modelConfigRepository.ts",
+      "to": "packages/core/src/data/modelConfigRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/realtimeFlowRepository.ts",
+      "to": "packages/core/src/data/realtimeFlowRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/routerScheduleRepository.ts",
+      "to": "packages/core/src/data/routerScheduleRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/schema.ts",
+      "to": "packages/core/src/data/schema.ts"
+    },
+    {
+      "from": "apps/main/src/data/scrub.ts",
+      "to": "packages/core/src/data/scrub.ts"
+    },
+    {
+      "from": "apps/main/src/data/sqliteVec.ts",
+      "to": "packages/core/src/data/sqliteVec.ts"
+    },
+    {
+      "from": "apps/main/src/data/systemEventRepository.ts",
+      "to": "packages/core/src/data/systemEventRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/taskRepository.ts",
+      "to": "packages/core/src/data/taskRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/threadRepository.ts",
+      "to": "packages/core/src/data/threadRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/usageRepository.ts",
+      "to": "packages/core/src/data/usageRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/watchdogActionRepository.ts",
+      "to": "packages/core/src/data/watchdogActionRepository.ts"
+    },
+    {
+      "from": "apps/main/src/data/watchdogIncidentRepository.ts",
+      "to": "packages/core/src/data/watchdogIncidentRepository.ts"
+    },
+    {
+      "from": "apps/main/src/desktop/policy.ts",
+      "to": "packages/core/src/desktop/policy.ts"
+    },
+    {
+      "from": "apps/main/src/desktop/vision.ts",
+      "to": "packages/core/src/desktop/vision.ts"
+    },
+    {
+      "from": "apps/main/src/douyin/broker.ts",
+      "to": "packages/core/src/douyin/broker.ts"
+    },
+    {
+      "from": "apps/main/src/douyin/install.ts",
+      "to": "packages/core/src/douyin/install.ts"
+    },
+    {
+      "from": "apps/main/src/extensions/host.ts",
+      "to": "packages/core/src/extensions/host.ts"
+    },
+    {
+      "from": "apps/main/src/extensions/scanner.ts",
+      "to": "packages/core/src/extensions/scanner.ts"
+    },
+    {
+      "from": "apps/main/src/extensions/shim.ts",
+      "to": "packages/core/src/extensions/shim.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/approval.ts",
+      "to": "packages/core/src/mcp/approval.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/auth.ts",
+      "to": "packages/core/src/mcp/auth.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/config.ts",
+      "to": "packages/core/src/mcp/config.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/connection.ts",
+      "to": "packages/core/src/mcp/connection.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/contract.ts",
+      "to": "packages/core/src/mcp/contract.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/extension.ts",
+      "to": "packages/core/src/mcp/extension.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/policy.ts",
+      "to": "packages/core/src/mcp/policy.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/secrets.ts",
+      "to": "packages/core/src/mcp/secrets.ts"
+    },
+    {
+      "from": "apps/main/src/mcp/settings.ts",
+      "to": "packages/core/src/mcp/settings.ts"
+    },
+    {
+      "from": "apps/main/src/memory/factService.ts",
+      "to": "packages/core/src/memory/factService.ts"
+    },
+    {
+      "from": "apps/main/src/memory/markdownMemoryStore.ts",
+      "to": "packages/core/src/memory/markdownMemoryStore.ts"
+    },
+    {
+      "from": "apps/main/src/memory/memoryLifecycle.ts",
+      "to": "packages/core/src/memory/memoryLifecycle.ts"
+    },
+    {
+      "from": "apps/main/src/memory/memoryReflector.ts",
+      "to": "packages/core/src/memory/memoryReflector.ts"
+    },
+    {
+      "from": "apps/main/src/memory/memorySearchIndex.ts",
+      "to": "packages/core/src/memory/memorySearchIndex.ts"
+    },
+    {
+      "from": "apps/main/src/memory/rememberTool.ts",
+      "to": "packages/core/src/memory/rememberTool.ts"
+    },
+    {
+      "from": "apps/main/src/models/cacheDiagnostics.ts",
+      "to": "packages/core/src/models/cacheDiagnostics.ts"
+    },
+    {
+      "from": "apps/main/src/models/catalog.ts",
+      "to": "packages/core/src/models/catalog.ts"
+    },
+    {
+      "from": "apps/main/src/models/credentialStore.ts",
+      "to": "packages/core/src/models/credentialStore.ts"
+    },
+    {
+      "from": "apps/main/src/models/decisionService.ts",
+      "to": "packages/core/src/models/decisionService.ts"
+    },
+    {
+      "from": "apps/main/src/models/imageCapabilities.ts",
+      "to": "packages/core/src/models/imageCapabilities.ts"
+    },
+    {
+      "from": "apps/main/src/models/imageGeneration.ts",
+      "to": "packages/core/src/models/imageGeneration.ts"
+    },
+    {
+      "from": "apps/main/src/models/imageService.ts",
+      "to": "packages/core/src/models/imageService.ts"
+    },
+    {
+      "from": "apps/main/src/models/modelConfigService.ts",
+      "to": "packages/core/src/models/modelConfigService.ts"
+    },
+    {
+      "from": "apps/main/src/models/pricingMatch.ts",
+      "to": "packages/core/src/models/pricingMatch.ts"
+    },
+    {
+      "from": "apps/main/src/models/runtime.ts",
+      "to": "packages/core/src/models/runtime.ts"
+    },
+    {
+      "from": "apps/main/src/models/speech.ts",
+      "to": "packages/core/src/models/speech.ts"
+    },
+    {
+      "from": "apps/main/src/models/speechService.ts",
+      "to": "packages/core/src/models/speechService.ts"
+    },
+    {
+      "from": "apps/main/src/models/speechStream.ts",
+      "to": "packages/core/src/models/speechStream.ts"
+    },
+    {
+      "from": "apps/main/src/models/toolCallCompat.ts",
+      "to": "packages/core/src/models/toolCallCompat.ts"
+    },
+    {
+      "from": "apps/main/src/models/translationService.ts",
+      "to": "packages/core/src/models/translationService.ts"
+    },
+    {
+      "from": "apps/main/src/models/usagePricing.ts",
+      "to": "packages/core/src/models/usagePricing.ts"
+    },
+    {
+      "from": "apps/main/src/models/video/newApiVideos.ts",
+      "to": "packages/core/src/models/video/newApiVideos.ts"
+    },
+    {
+      "from": "apps/main/src/models/video/openAiVideos.ts",
+      "to": "packages/core/src/models/video/openAiVideos.ts"
+    },
+    {
+      "from": "apps/main/src/models/video/openRouterVideos.ts",
+      "to": "packages/core/src/models/video/openRouterVideos.ts"
+    },
+    {
+      "from": "apps/main/src/models/video/videoTransport.ts",
+      "to": "packages/core/src/models/video/videoTransport.ts"
+    },
+    {
+      "from": "apps/main/src/models/video/videoTypes.ts",
+      "to": "packages/core/src/models/video/videoTypes.ts"
+    },
+    {
+      "from": "apps/main/src/models/videoCatalog.ts",
+      "to": "packages/core/src/models/videoCatalog.ts"
+    },
+    {
+      "from": "apps/main/src/models/videoDiscovery.ts",
+      "to": "packages/core/src/models/videoDiscovery.ts"
+    },
+    {
+      "from": "apps/main/src/models/videoGeneration.ts",
+      "to": "packages/core/src/models/videoGeneration.ts"
+    },
+    {
+      "from": "apps/main/src/models/videoService.ts",
+      "to": "packages/core/src/models/videoService.ts"
+    },
+    {
+      "from": "apps/main/src/models/wordless.ts",
+      "to": "packages/core/src/models/wordless.ts"
+    },
+    {
+      "from": "apps/main/src/models/workerModel.ts",
+      "to": "packages/core/src/models/workerModel.ts"
+    },
+    {
+      "from": "apps/main/src/network/modelNetwork.ts",
+      "to": "packages/core/src/network/modelNetwork.ts"
+    },
+    {
+      "from": "apps/main/src/network/networkClient.ts",
+      "to": "packages/core/src/network/networkClient.ts"
+    },
+    {
+      "from": "apps/main/src/network/proxyConfig.ts",
+      "to": "packages/core/src/network/proxyConfig.ts"
+    },
+    {
+      "from": "apps/main/src/network/proxyService.ts",
+      "to": "packages/core/src/network/proxyService.ts"
+    },
+    {
+      "from": "apps/main/src/network/wsProxyAgent.ts",
+      "to": "packages/core/src/network/wsProxyAgent.ts"
+    },
+    {
+      "from": "apps/main/src/observatory/observatoryService.ts",
+      "to": "packages/core/src/observatory/observatoryService.ts"
+    },
+    {
+      "from": "apps/main/src/preview/docPreviewService.ts",
+      "to": "packages/core/src/preview/docPreviewService.ts"
+    },
+    {
+      "from": "apps/main/src/preview/docProtocol.ts",
+      "to": "packages/core/src/preview/docProtocol.ts"
+    },
+    {
+      "from": "apps/main/src/preview/docTypes.ts",
+      "to": "packages/core/src/preview/docTypes.ts"
+    },
+    {
+      "from": "apps/main/src/preview/spreadsheetReader.ts",
+      "to": "packages/core/src/preview/spreadsheetReader.ts"
+    },
+    {
+      "from": "apps/main/src/preview/spreadsheetWorker.ts",
+      "to": "packages/core/src/preview/spreadsheetWorker.ts"
+    },
+    {
+      "from": "apps/main/src/process/execFilePlatform.ts",
+      "to": "packages/core/src/process/execFilePlatform.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/activeWindow.ts",
+      "to": "packages/core/src/realtime/activeWindow.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/browserCdpAdapter.ts",
+      "to": "packages/core/src/realtime/adapters/browserCdpAdapter.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/fsAdapter.ts",
+      "to": "packages/core/src/realtime/adapters/fsAdapter.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/httpAdapter.ts",
+      "to": "packages/core/src/realtime/adapters/httpAdapter.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/sseAdapter.ts",
+      "to": "packages/core/src/realtime/adapters/sseAdapter.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/types.ts",
+      "to": "packages/core/src/realtime/adapters/types.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/webhookServer.ts",
+      "to": "packages/core/src/realtime/adapters/webhookServer.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/adapters/wsAdapter.ts",
+      "to": "packages/core/src/realtime/adapters/wsAdapter.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/dryRun.ts",
+      "to": "packages/core/src/realtime/dryRun.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/engine.ts",
+      "to": "packages/core/src/realtime/engine.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/evaluator.ts",
+      "to": "packages/core/src/realtime/evaluator.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/extractor.ts",
+      "to": "packages/core/src/realtime/extractor.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/service.ts",
+      "to": "packages/core/src/realtime/service.ts"
+    },
+    {
+      "from": "apps/main/src/realtime/validation.ts",
+      "to": "packages/core/src/realtime/validation.ts"
+    },
+    {
+      "from": "apps/main/src/remote/coreRpcRouter.ts",
+      "to": "packages/core/src/remote/coreRpcRouter.ts"
+    },
+    {
+      "from": "apps/main/src/remote/eventHub.ts",
+      "to": "packages/core/src/remote/eventHub.ts"
+    },
+    {
+      "from": "apps/main/src/remote/mobileReleaseService.ts",
+      "to": "packages/core/src/remote/mobileReleaseService.ts"
+    },
+    {
+      "from": "apps/main/src/remote/relayDeployService.ts",
+      "to": "packages/core/src/remote/relayDeployService.ts"
+    },
+    {
+      "from": "apps/main/src/remote/relayTunnelClient.ts",
+      "to": "packages/core/src/remote/relayTunnelClient.ts"
+    },
+    {
+      "from": "apps/main/src/remote/remoteCryptoNode.ts",
+      "to": "packages/core/src/remote/remoteCryptoNode.ts"
+    },
+    {
+      "from": "apps/main/src/remote/remoteDeviceRepository.ts",
+      "to": "packages/core/src/remote/remoteDeviceRepository.ts"
+    },
+    {
+      "from": "apps/main/src/remote/remoteGatewayServer.ts",
+      "to": "packages/core/src/remote/remoteGatewayServer.ts"
+    },
+    {
+      "from": "apps/main/src/router/folderWatcher.ts",
+      "to": "packages/core/src/router/folderWatcher.ts"
+    },
+    {
+      "from": "apps/main/src/router/inline.ts",
+      "to": "packages/core/src/router/inline.ts"
+    },
+    {
+      "from": "apps/main/src/router/router.ts",
+      "to": "packages/core/src/router/router.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerCapabilities.ts",
+      "to": "packages/core/src/router/routerCapabilities.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerHost.ts",
+      "to": "packages/core/src/router/routerHost.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerModel.ts",
+      "to": "packages/core/src/router/routerModel.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerRecallFormat.ts",
+      "to": "packages/core/src/router/routerRecallFormat.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerSession.ts",
+      "to": "packages/core/src/router/routerSession.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerStorage.ts",
+      "to": "packages/core/src/router/routerStorage.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerTools.ts",
+      "to": "packages/core/src/router/routerTools.ts"
+    },
+    {
+      "from": "apps/main/src/router/routerTrace.ts",
+      "to": "packages/core/src/router/routerTrace.ts"
+    },
+    {
+      "from": "apps/main/src/router/scheduleEngine.ts",
+      "to": "packages/core/src/router/scheduleEngine.ts"
+    },
+    {
+      "from": "apps/main/src/router/scheduleRule.ts",
+      "to": "packages/core/src/router/scheduleRule.ts"
+    },
+    {
+      "from": "apps/main/src/router/semanticGate.ts",
+      "to": "packages/core/src/router/semanticGate.ts"
+    },
+    {
+      "from": "apps/main/src/router/threadBusy.ts",
+      "to": "packages/core/src/router/threadBusy.ts"
+    },
+    {
+      "from": "apps/main/src/router/threadKey.ts",
+      "to": "packages/core/src/router/threadKey.ts"
+    },
+    {
+      "from": "apps/main/src/router/triage.ts",
+      "to": "packages/core/src/router/triage.ts"
+    },
+    {
+      "from": "apps/main/src/router/triagePolicy.ts",
+      "to": "packages/core/src/router/triagePolicy.ts"
+    },
+    {
+      "from": "apps/main/src/router/workDispatch.ts",
+      "to": "packages/core/src/router/workDispatch.ts"
+    },
+    {
+      "from": "apps/main/src/runtime/detect.ts",
+      "to": "packages/core/src/runtime/detect.ts"
+    },
+    {
+      "from": "apps/main/src/runtime/profiles.ts",
+      "to": "packages/core/src/runtime/profiles.ts"
+    },
+    {
+      "from": "apps/main/src/runtime/service.ts",
+      "to": "packages/core/src/runtime/service.ts"
+    },
+    {
+      "from": "apps/main/src/runtime/shims.ts",
+      "to": "packages/core/src/runtime/shims.ts"
+    },
+    {
+      "from": "apps/main/src/sandbox/detect.ts",
+      "to": "packages/core/src/sandbox/detect.ts"
+    },
+    {
+      "from": "apps/main/src/sandbox/executionEnv.ts",
+      "to": "packages/core/src/sandbox/executionEnv.ts"
+    },
+    {
+      "from": "apps/main/src/sandbox/extension.ts",
+      "to": "packages/core/src/sandbox/extension.ts"
+    },
+    {
+      "from": "apps/main/src/sandbox/policy.ts",
+      "to": "packages/core/src/sandbox/policy.ts"
+    },
+    {
+      "from": "apps/main/src/sandbox/settings.ts",
+      "to": "packages/core/src/sandbox/settings.ts"
+    },
+    {
+      "from": "apps/main/src/sandbox/workspaces.ts",
+      "to": "packages/core/src/sandbox/workspaces.ts"
+    },
+    {
+      "from": "apps/main/src/skills/customStore.ts",
+      "to": "packages/core/src/skills/customStore.ts"
+    },
+    {
+      "from": "apps/main/src/skills/extension.ts",
+      "to": "packages/core/src/skills/extension.ts"
+    },
+    {
+      "from": "apps/main/src/skills/host.ts",
+      "to": "packages/core/src/skills/host.ts"
+    },
+    {
+      "from": "apps/main/src/skills/installer.ts",
+      "to": "packages/core/src/skills/installer.ts"
+    },
+    {
+      "from": "apps/main/src/skills/packs.ts",
+      "to": "packages/core/src/skills/packs.ts"
+    },
+    {
+      "from": "apps/main/src/skills/scanner.ts",
+      "to": "packages/core/src/skills/scanner.ts"
+    },
+    {
+      "from": "apps/main/src/update/releaseClient.ts",
+      "to": "packages/core/src/update/releaseClient.ts"
+    },
+    {
+      "from": "apps/main/src/update/updatePolicy.ts",
+      "to": "packages/core/src/update/updatePolicy.ts"
+    },
+    {
+      "from": "apps/main/src/work/acceptanceGate.ts",
+      "to": "packages/core/src/work/acceptanceGate.ts"
+    },
+    {
+      "from": "apps/main/src/work/acceptanceTemplate.ts",
+      "to": "packages/core/src/work/acceptanceTemplate.ts"
+    },
+    {
+      "from": "apps/main/src/work/artifacts.ts",
+      "to": "packages/core/src/work/artifacts.ts"
+    },
+    {
+      "from": "apps/main/src/work/billingSettings.ts",
+      "to": "packages/core/src/work/billingSettings.ts"
+    },
+    {
+      "from": "apps/main/src/work/brain.ts",
+      "to": "packages/core/src/work/brain.ts"
+    },
+    {
+      "from": "apps/main/src/work/browserTool.ts",
+      "to": "packages/core/src/work/browserTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/children.ts",
+      "to": "packages/core/src/work/children.ts"
+    },
+    {
+      "from": "apps/main/src/work/contextHygiene.ts",
+      "to": "packages/core/src/work/contextHygiene.ts"
+    },
+    {
+      "from": "apps/main/src/work/decisionTool.ts",
+      "to": "packages/core/src/work/decisionTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/decomposeTool.ts",
+      "to": "packages/core/src/work/decomposeTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/decomposition.ts",
+      "to": "packages/core/src/work/decomposition.ts"
+    },
+    {
+      "from": "apps/main/src/work/deliverableCheck.ts",
+      "to": "packages/core/src/work/deliverableCheck.ts"
+    },
+    {
+      "from": "apps/main/src/work/desktopTool.ts",
+      "to": "packages/core/src/work/desktopTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/douyinTool.ts",
+      "to": "packages/core/src/work/douyinTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/durableWorkRunner.ts",
+      "to": "packages/core/src/work/durableWorkRunner.ts"
+    },
+    {
+      "from": "apps/main/src/work/escalateTool.ts",
+      "to": "packages/core/src/work/escalateTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/exec.ts",
+      "to": "packages/core/src/work/exec.ts"
+    },
+    {
+      "from": "apps/main/src/work/failure.ts",
+      "to": "packages/core/src/work/failure.ts"
+    },
+    {
+      "from": "apps/main/src/work/harnessBrain.ts",
+      "to": "packages/core/src/work/harnessBrain.ts"
+    },
+    {
+      "from": "apps/main/src/work/imageProcessor.ts",
+      "to": "packages/core/src/work/imageProcessor.ts"
+    },
+    {
+      "from": "apps/main/src/work/imageTool.ts",
+      "to": "packages/core/src/work/imageTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/investigateTool.ts",
+      "to": "packages/core/src/work/investigateTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/ocrTool.ts",
+      "to": "packages/core/src/work/ocrTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/ownerQueue.ts",
+      "to": "packages/core/src/work/ownerQueue.ts"
+    },
+    {
+      "from": "apps/main/src/work/recallTool.ts",
+      "to": "packages/core/src/work/recallTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/records.ts",
+      "to": "packages/core/src/work/records.ts"
+    },
+    {
+      "from": "apps/main/src/work/registrySubject.ts",
+      "to": "packages/core/src/work/registrySubject.ts"
+    },
+    {
+      "from": "apps/main/src/work/reportPolicy.ts",
+      "to": "packages/core/src/work/reportPolicy.ts"
+    },
+    {
+      "from": "apps/main/src/work/runtimeIdentity.ts",
+      "to": "packages/core/src/work/runtimeIdentity.ts"
+    },
+    {
+      "from": "apps/main/src/work/speechTool.ts",
+      "to": "packages/core/src/work/speechTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/subagent.ts",
+      "to": "packages/core/src/work/subagent.ts"
+    },
+    {
+      "from": "apps/main/src/work/threadOutcome.ts",
+      "to": "packages/core/src/work/threadOutcome.ts"
+    },
+    {
+      "from": "apps/main/src/work/toolPolicy.ts",
+      "to": "packages/core/src/work/toolPolicy.ts"
+    },
+    {
+      "from": "apps/main/src/work/toolSearchFamily.ts",
+      "to": "packages/core/src/work/toolSearchFamily.ts"
+    },
+    {
+      "from": "apps/main/src/work/trace.ts",
+      "to": "packages/core/src/work/trace.ts"
+    },
+    {
+      "from": "apps/main/src/work/usage.ts",
+      "to": "packages/core/src/work/usage.ts"
+    },
+    {
+      "from": "apps/main/src/work/videoTool.ts",
+      "to": "packages/core/src/work/videoTool.ts"
+    },
+    {
+      "from": "apps/main/src/work/workerPool.ts",
+      "to": "packages/core/src/work/workerPool.ts"
+    },
+    {
+      "from": "apps/main/src/work/workService.ts",
+      "to": "packages/core/src/work/workService.ts"
+    },
+    {
+      "from": "apps/main/src/work/workspace.ts",
+      "to": "packages/core/src/work/workspace.ts"
+    },
+    {
+      "from": "apps/main/src/work/workTaskDefinition.ts",
+      "to": "packages/core/src/work/workTaskDefinition.ts"
+    }
+  ],
+  "retainedNodeHelperClosure": [
+    "packages/core/src/cache/index.ts",
+    "packages/core/src/models/translationService.ts",
+    "packages/core/src/router/folderWatcher.ts",
+    "packages/core/src/remote/mobileReleaseService.ts",
+    "packages/core/src/remote/relayDeployService.ts",
+    "packages/core/src/cache/cacheService.ts",
+    "packages/core/src/cache/types.ts",
+    "packages/core/src/update/releaseClient.ts",
+    "packages/core/src/update/updatePolicy.ts",
+    "packages/core/src/cache/memoryCache.ts",
+    "packages/core/src/cache/sqliteCacheStore.ts"
+  ],
+  "remainingMainTests": [
+    "apps/main/src/appearance/wallpaperService.test.ts",
+    "apps/main/src/buddy/buddyWindowService.test.ts",
+    "apps/main/src/desktop/broker.test.ts",
+    "apps/main/src/desktop/install.test.ts",
+    "apps/main/src/models/authService.test.ts",
+    "apps/main/src/notifications/notificationPolicy.test.ts",
+    "apps/main/src/notifications/notificationService.test.ts",
+    "apps/main/src/ocr/assets.test.ts",
+    "apps/main/src/ocr/settings.test.ts",
+    "apps/main/src/protocols/registerSchemes.test.ts",
+    "apps/main/src/system/brandIcon.test.ts",
+    "apps/main/src/system/faviconService.test.ts",
+    "apps/main/src/system/legacyUserData.test.ts",
+    "apps/main/src/system/localPathActions.test.ts",
+    "apps/main/src/system/mainWindowTray.test.ts",
+    "apps/main/src/system/shortcutService.test.ts",
+    "apps/main/src/update/electronAutoUpdater.test.ts",
+    "apps/main/src/update/updateService.test.ts"
+  ],
+  "testInitialization": "packages/core/test/installSecretCipher.ts",
+  "fixtureReferences": [
+    {
+      "test": "channels/feishu/feishuFormat.test.ts",
+      "line": 49,
+      "text": "  it('extracts image and file resources', () => {"
+    },
+    {
+      "test": "mcp/mcp.test.ts",
+      "line": 34,
+      "text": "/** 一个够用的假服务器：initialize / tools/list / tools/call / resources/*。 */"
+    },
+    {
+      "test": "mcp/mcp.test.ts",
+      "line": 61,
+      "text": "      case 'resources/list':"
+    },
+    {
+      "test": "mcp/mcp.test.ts",
+      "line": 64,
+      "text": "      case 'resources/read':"
+    },
+    {
+      "test": "mcp/mcp.test.ts",
+      "line": 67,
+      "text": "      case 'resources/templates/list':"
+    },
+    {
+      "test": "skills/extension.test.ts",
+      "line": 169,
+      "text": "      bundledDir: path.resolve('resources', 'skills'),"
+    },
+    {
+      "test": "skills/extension.test.ts",
+      "line": 213,
+      "text": "      bundledDir: path.resolve('resources', 'skills'),"
+    },
+    {
+      "test": "skills/host.test.ts",
+      "line": 23,
+      "text": "  bundledDir = path.join(root, 'resources', 'skills');"
+    },
+    {
+      "test": "skills/host.test.ts",
+      "line": 195,
+      "text": "    expect(() => instance.saveCustom(project, { ...input, sourceDir: '../resources/skills/skill-creator' })).toThrow(/相对目录/);"
+    },
+    {
+      "test": "skills/host.test.ts",
+      "line": 200,
+      "text": "  it('discovers real resources/skills/video-production with Chinese title and creative category', () => {"
+    },
+    {
+      "test": "skills/host.test.ts",
+      "line": 201,
+      "text": "    const realBundledDir = path.resolve(process.cwd(), 'resources', 'skills');"
+    },
+    {
+      "test": "skills/packs.test.ts",
+      "line": 21,
+      "text": "const realSourceDir = path.resolve(process.cwd(), 'resources', 'skill-packs');"
+    },
+    {
+      "test": "skills/packs.test.ts",
+      "line": 150,
+      "text": "describe('office skill pack resources', () => {"
+    },
+    {
+      "test": "skills/scanner.test.ts",
+      "line": 80,
+      "text": "const bundledRoot = 'C:/app/resources/skills';"
+    },
+    {
+      "test": "skills/scanner.test.ts",
+      "line": 181,
+      "text": "    // Also verify the real bundled resources/skills directory parses all newly shipped skills cleanly."
+    },
+    {
+      "test": "skills/scanner.test.ts",
+      "line": 182,
+      "text": "    const realBundledDir = path.resolve(__dirname, '../../../../resources/skills');"
+    },
+    {
+      "test": "work/toolPolicy.test.ts",
+      "line": 92,
+      "text": "      'list_mcp_resources',"
+    }
+  ],
+  "notes": [
+    "Existing core tests are retained without collisions.",
+    "Original test names and assertion bodies remain unchanged; edits are limited to portable imports and replacing Electron cipher mocks with test-only authenticated encryption.",
+    "Remaining main tests belong to removed desktop/native features; root owns their removal.",
+    "No required runtime or test helper remains only in main.",
+    "resources/skills is outside main and must remain available to skill fixture tests."
+  ]
+}

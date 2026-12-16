@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
-  BundledRuntime,
   RuntimeInspection,
   RuntimeKind,
   RuntimeProfileDraft,
@@ -8,19 +7,12 @@ import type {
   ShellExecutionSettings,
   ShellExecutionStatus,
 } from '@opc/shared/domain';
-import type { OcrSettings } from '@opc/shared/ocr';
 
 interface RuntimeViewState {
   snapshot: RuntimeSnapshot | null;
   loading: boolean;
   /** A forced re-detect is running (`--version` spawns). */
   probing: boolean;
-  /** Engines that ship with the app; `null` until the first read. */
-  bundled: BundledRuntime[] | null;
-  /** On/off and output shape of `ocr_image`; `null` until the first read. */
-  ocr: OcrSettings | null;
-  /** A switch or segmented control is being written back. */
-  savingOcr: boolean;
   /** Host sandbox and Windows shell execution policy. */
   shellExecution: ShellExecutionStatus | null;
   savingShellExecution: boolean;
@@ -45,9 +37,6 @@ export function useRuntime() {
     snapshot: null,
     loading: true,
     probing: false,
-    bundled: null,
-    ocr: null,
-    savingOcr: false,
     shellExecution: null,
     savingShellExecution: false,
     error: null,
@@ -94,19 +83,11 @@ export function useRuntime() {
     [bridge],
   );
 
-  /**
-   * One read is enough: the main process sizes the files and hashes them against
-   * the manifest in the same pass, so the badge never says "fine" too early.
-   */
-  const readOcr = useCallback(async () => {
-    if (!bridge?.bundled) return;
+  const readShell = useCallback(async () => {
+    if (!bridge?.shellExecution) return;
     try {
-      const [bundled, ocr, shellExecution] = await Promise.all([
-        bridge.bundled(),
-        bridge.ocr(),
-        bridge.shellExecution ? bridge.shellExecution() : Promise.resolve(null),
-      ]);
-      setState((previous) => ({ ...previous, bundled, ocr, shellExecution }));
+      const shellExecution = await bridge.shellExecution();
+      setState((previous) => ({ ...previous, shellExecution }));
     } catch (error) {
       setState((previous) => ({ ...previous, error: reasonOf(error) }));
     }
@@ -114,8 +95,8 @@ export function useRuntime() {
 
   useEffect(() => {
     void load(false);
-    void readOcr();
-  }, [load, readOcr]);
+    void readShell();
+  }, [load, readShell]);
 
   const run = useCallback(
     async <T,>(action: () => Promise<T> | undefined): Promise<T | undefined> => {
@@ -133,22 +114,6 @@ export function useRuntime() {
 
   const actions = {
     reload: (probe = false) => load(probe),
-    /**
-     * Apply immediately and keep the server's answer: the tool reads the same row
-     * on its next call, so optimistic state would only hide a failed write.
-     */
-    setOcr: (next: OcrSettings) =>
-      run(async () => {
-        if (!bridge) return undefined;
-        setState((previous) => ({ ...previous, savingOcr: true }));
-        try {
-          const saved = await bridge.setOcr(next);
-          setState((previous) => ({ ...previous, ocr: saved }));
-          return saved;
-        } finally {
-          setState((previous) => ({ ...previous, savingOcr: false }));
-        }
-      }),
     setShellExecution: (next: ShellExecutionSettings) =>
       run(async () => {
         if (!bridge?.setShellExecution) return undefined;
@@ -170,8 +135,6 @@ export function useRuntime() {
         );
         return next;
       }),
-    chooseBinary: (kind: RuntimeKind): Promise<string> =>
-      bridge?.chooseBinary(kind) ?? Promise.resolve(''),
     inspect: (kind: RuntimeKind, binary: string): Promise<RuntimeInspection | undefined> =>
       run(() => bridge?.inspect(kind, binary)),
     /** Saving a custom profile makes it current; refresh + probe so its version shows. */

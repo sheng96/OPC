@@ -87,8 +87,8 @@ describe('guideContent', () => {
     expect(filterGuideItems(zh.items, 'integrations', '飞书').map((i) => i.id)).toEqual([
       'channels-im-github',
     ]);
-    expect(filterGuideItems(zh.items, 'operations', '辅助功能').map((i) => i.id)).toEqual([
-      'web-tools-computer-use',
+    expect(filterGuideItems(zh.items, 'operations', '天气').map((i) => i.id)).toEqual([
+      'web-tools',
     ]);
     expect(filterGuideFaqs(zh.faqs, 'model_error').map((f) => f.id)).toEqual(['faq-model-error']);
   });

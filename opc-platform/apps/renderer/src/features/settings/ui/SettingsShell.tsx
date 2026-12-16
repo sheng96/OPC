@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { ChannelView } from '@opc/shared/domain';
 import { AppearancePage } from './pages/AppearancePage';
-import { NotificationsPage } from './pages/NotificationsPage';
 import { CompanyPage } from './pages/CompanyPage';
 import { BillingPage } from './pages/BillingPage';
 import { CompactionPage } from './pages/CompactionPage';
@@ -15,9 +14,7 @@ import { RuntimePage } from './pages/RuntimePage';
 import { WorkspaceRulesPage } from './pages/WorkspaceRulesPage';
 import { ConsolidationPage } from './pages/ConsolidationPage';
 import { TriagePage } from './pages/TriagePage';
-import { WatchdogPage } from './pages/WatchdogPage';
 import { AssistantToolsPage } from './pages/AssistantToolsPage';
-import { ShortcutsPage } from './pages/ShortcutsPage';
 
 const AboutPage = lazy(() =>
   import('./pages/AboutPage').then((mod) => ({ default: mod.AboutPage })),
@@ -33,12 +30,6 @@ const MemoryPage = lazy(() =>
 );
 const McpPage = lazy(() =>
   import('./pages/McpPage').then((mod) => ({ default: mod.McpPage })),
-);
-const BrowserPage = lazy(() =>
-  import('./pages/BrowserPage').then((mod) => ({ default: mod.BrowserPage })),
-);
-const DesktopPage = lazy(() =>
-  import('./pages/DesktopPage').then((mod) => ({ default: mod.DesktopPage })),
 );
 const CapabilitiesExtensionsPage = lazy(() =>
   import('./pages/CapabilitiesExtensionsPage').then((mod) => ({
@@ -56,14 +47,11 @@ const UsagePage = lazy(() =>
 const GuidePage = lazy(() =>
   import('./pages/GuidePage').then((mod) => ({ default: mod.GuidePage })),
 );
-const RemoteDevicesPage = lazy(() =>
-  import('./pages/RemoteDevicesPage').then((mod) => ({ default: mod.RemoteDevicesPage })),
-);
+import { ServerConnection } from '@/remote/ServerConnection';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Boxes, Brain, Cpu, Globe, Info, Monitor, Settings2, Share2 } from 'lucide-react';
+import { BookOpen, Boxes, Brain, Cpu, Globe, Info, Settings2, Share2 } from 'lucide-react';
 import { ChannelBrandIcon, type ChannelBrandId } from '@/shared/icons/ChannelBrandIcon';
 import { cn } from '@/shared/lib/cn';
-import { hasPendingUpdateBadge, useAppUpdates } from '@/features/updates/model/useAppUpdates';
 import {
   isSettingsPageId,
   type SettingsPageId,
@@ -125,8 +113,6 @@ export function SettingsShell() {
 
   const [channelViews, setChannelViews] = useState<ChannelView[]>([]);
   const [channelsLoaded, setChannelsLoaded] = useState(false);
-  const updateSnapshot = useAppUpdates((state) => state.snapshot);
-  const showUpdateDot = hasPendingUpdateBadge(updateSnapshot);
 
   useEffect(() => {
     const api = window.opc?.channels;
@@ -160,8 +146,7 @@ export function SettingsShell() {
       color: '#8E8E93',
       pages: [
         { id: 'appearance', label: t('settings.page.appearance') },
-        { id: 'notifications', label: t('settings.page.notifications') },
-        { id: 'shortcuts', label: t('settings.page.shortcuts') },
+        { id: 'remote', label: t('settings.page.remote') },
         { id: 'company', label: t('settings.page.company') },
         { id: 'billing', label: t('settings.page.billing') },
         { id: 'usage', label: t('settings.page.usage') },
@@ -202,7 +187,6 @@ export function SettingsShell() {
       pages: [
         { id: 'runtime', label: t('settings.page.runtime') },
         { id: 'compaction', label: t('settings.page.compaction') },
-        { id: 'watchdog', label: t('settings.page.watchdog') },
       ],
     },
     {
@@ -223,7 +207,6 @@ export function SettingsShell() {
       icon: Share2,
       color: '#0A84FF',
       pages: [
-        { id: 'remote', label: t('settings.page.remote'), brandIcon: 'remote' },
         { id: 'channelFeishu', label: t('settings.page.channelFeishu'), channelId: 'feishu' },
         { id: 'channelDingtalk', label: t('settings.page.channelDingtalk'), channelId: 'dingtalk' },
         { id: 'channelSlack', label: t('settings.page.channelSlack'), channelId: 'slack' },
@@ -243,16 +226,6 @@ export function SettingsShell() {
       pages: [
         { id: 'network', label: t('settings.page.network') },
         { id: 'assistantTools', label: t('settings.page.assistantTools') },
-      ],
-    },
-    {
-      id: 'computerUse',
-      label: t('settings.group.computerUse'),
-      icon: Monitor,
-      color: '#1D7AFC',
-      pages: [
-        { id: 'desktop', label: t('settings.page.desktop') },
-        { id: 'browser', label: t('settings.page.browser') },
       ],
     },
     {
@@ -279,8 +252,6 @@ export function SettingsShell() {
     switch (page) {
       case 'appearance':
         return <AppearancePage />;
-      case 'notifications':
-        return <NotificationsPage />;
       case 'company':
         return <CompanyPage />;
       case 'billing':
@@ -291,8 +262,6 @@ export function SettingsShell() {
         return <CompactionPage />;
       case 'triage':
         return <TriagePage />;
-      case 'watchdog':
-        return <WatchdogPage />;
       case 'memory':
         return <MemoryPage />;
       case 'workspaceRules':
@@ -369,7 +338,7 @@ export function SettingsShell() {
           />
         );
       case 'remote':
-        return <RemoteDevicesPage />;
+        return <ServerConnection />;
       case 'llm':
         return <LlmPage />;
       case 'image':
@@ -382,16 +351,10 @@ export function SettingsShell() {
         return <DecisionPage />;
       case 'mcp':
         return <McpPage />;
-      case 'browser':
-        return <BrowserPage />;
-      case 'desktop':
-        return <DesktopPage />;
       case 'network':
         return <NetworkPage />;
       case 'assistantTools':
         return <AssistantToolsPage />;
-      case 'shortcuts':
-        return <ShortcutsPage />;
       case 'guide':
         return <GuidePage />;
       case 'about':
@@ -452,9 +415,6 @@ export function SettingsShell() {
                     <Icon className="size-3" strokeWidth={2.2} />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
-                  {group.id === 'about' && showUpdateDot ? (
-                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />
-                  ) : null}
                   {hasSubmenu ? (
                     <span
                       className={cn(

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { generateSigningKeyPair } from '@opc/remote-protocol';
-import { RelayTunnelClient, type VirtualRemoteSocket } from '../../../apps/main/src/remote/relayTunnelClient';
+import { RelayTunnelClient, type VirtualRemoteSocket } from '@opc/core/remote/relayTunnelClient';
 import {
   createRelayServer,
   RELAY_CLOSE_HOST_RECONNECTING,
