@@ -29,6 +29,7 @@
     "pack:mac": "pnpm build && electron-builder --config electron-builder.yml --mac --dir --publish never",
     "dist:mac": "pnpm build && electron-builder --config electron-builder.yml --mac --publish never",
     "dist:win": "pnpm build && electron-builder --config electron-builder.yml --win --x64 --publish never",
+    "dist:win:portable": "pnpm build && electron-builder --config electron-builder.yml --win zip --x64 --publish never",
     "dist:linux": "pnpm build && electron-builder --config electron-builder.yml --linux --x64 --publish never",
     "verify:packaged-assets": "node scripts/verify-packaged-assets.mjs",
     "typecheck": "pnpm -r typecheck",

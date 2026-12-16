@@ -277,7 +277,8 @@ pnpm build         # 构建 Buddy Remote（原 React 桌面界面 + 最小本机
 pnpm start         # 启动已构建的 Buddy Remote 客户端
 pnpm pack:mac      # 打包 macOS .app（未签名）
 pnpm dist:mac      # 打包 macOS 安装镜像（未签名）
-pnpm dist:win      # 打包 Windows NSIS 安装包
+pnpm dist:win      # 打包 Windows NSIS 安装包与 ZIP 便携版
+pnpm dist:win:portable # 仅打包 Windows ZIP 便携版
 pnpm dist:linux    # 打包 Linux AppImage / deb / rpm
 pnpm mobile:dev    # 启动 Buddy Mobile 前端开发调试
 pnpm mobile:apk:android # 构建 Android 安装包

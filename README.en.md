@@ -277,7 +277,8 @@ pnpm build         # Build Buddy Remote (original React UI + minimal native brid
 pnpm start         # Launch the built Buddy Remote client
 pnpm pack:mac      # Package unsigned macOS .app
 pnpm dist:mac      # Package unsigned macOS dmg
-pnpm dist:win      # Package Windows NSIS installer
+pnpm dist:win      # Package Windows NSIS installer and portable ZIP
+pnpm dist:win:portable # Package only the Windows portable ZIP
 pnpm dist:linux    # Package Linux AppImage / deb / rpm
 pnpm mobile:dev    # Start Buddy Mobile dev server
 pnpm mobile:apk:android # Build Android APK

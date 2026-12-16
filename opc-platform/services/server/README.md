@@ -76,13 +76,19 @@ docker compose logs --tail 50 buddy
 
 ## 2. 连接电脑
 
-1. 安装 Buddy Remote。Windows x64 安装包未签名，安装后从开始菜单启动。首次打开输入可区分的设备名称和上面配置的完整服务器地址。
+1. 启动 Buddy Remote。Windows x64 可以使用 NSIS 安装包，安装后从开始菜单启动；也可以将 ZIP 便携版完整解压到普通用户目录（例如“下载”中的独立文件夹），运行其中的 `Buddy Remote.exe`。首次打开输入可区分的设备名称和上面配置的完整服务器地址。
 2. 在服务器的 `services/server` 目录运行 `docker compose exec buddy node admin.mjs pair`，将 `manualCode` 填入客户端，60 秒内提交。
 3. 在服务器运行 `docker compose exec buddy node admin.mjs list`，核对 `pendingPairings` 的设备名称与来源地址。只确认刚刚发起的设备。
 4. 提交后 60 秒内运行 `docker compose exec buddy node admin.mjs approve REQUEST_ID desktop`，明确授予这台可信电脑配置管理权限。将 `REQUEST_ID` 替换为实际请求 ID。配对成功后再次启动客户端会自动重连。
 5. 在另一台电脑重复以上操作。可发一条消息验证共享记录，设置一个短期提醒后退出客户端，再打开检查执行结果。
 
 若使用图形化容器管理器的终端，在 `/app` 下直接执行 `node admin.mjs pair`、`node admin.mjs list`、`node admin.mjs approve REQUEST_ID desktop`。手机省略 `desktop` 参数；错误地以普通权限配对的电脑无法进入完整界面，可撤销后重新配对。拒绝请求用 `reject REQUEST_ID`，丢失设备时用 `revoke DEVICE_ID`。卸载客户端不会自动撤销授权。
+
+### Windows 安装失败时使用 ZIP 便携版
+
+在开发电脑的 `OPC/opc-platform` 目录执行 `pnpm dist:win:portable`，产物为 `release/remote-desktop/Buddy-版本号-win-x64.zip`。在“下载”等普通用户目录中新建文件夹，完整解压后直接运行其中的 `Buddy Remote.exe`，无需安装程序或管理员权限；不要只复制这个 EXE，旁边的 DLL、`resources` 和 `locales` 目录也必须保留。正常使用时配置与配对信息保存在当前 Windows 用户的 `%APPDATA%\Buddy Remote`，重新解压客户端不会自动清除这些信息。
+
+如果 NSIS 提示无法写入 `uninstallerIcon.ico`，选择 Abort 停止这次安装，先用 ZIP 测试。该图标是安装器写入目标目录的首批文件之一，报错本身不能证明图标损坏；需要根据目录权限、已有进程占用及安全软件拦截记录判断原因。 在受限构建工作区生成的本地产物可能继承 Windows“低完整性”标签，导致安装器无法写入正常用户安装目录；这种情况下将安装包复制到“下载”等普通用户目录再运行。
 
 ## 3. 手机使用（Android / iPhone）
 
