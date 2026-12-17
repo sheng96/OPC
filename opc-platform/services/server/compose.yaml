@@ -1,5 +1,6 @@
 services:
   buddy:
+    image: ghcr.io/sheng96/buddy-server:${BUDDY_IMAGE_TAG:-latest}
     build:
       context: ../..
       dockerfile: services/server/Dockerfile

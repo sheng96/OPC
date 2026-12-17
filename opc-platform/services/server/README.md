@@ -6,7 +6,7 @@
 
 ## 1. 在 Linux VPS 或 NAS 部署
 
-使用支持 Docker Compose v2 的 Linux 服务器，通过本目录的 [`compose.yaml`](./compose.yaml) 部署。首次构建需要下载 Node 镜像、npm 依赖并构建原生 SQLite 模块。将 `Buddy-Server.zip` 上传到 VPS 或 NAS，解压后进入解压目录。默认 `BUDDY_IMAGE_TARGET=server` 仅运行后端，不提供 `/mobile/`。如果需要手机网页，请使用 `Buddy-Server-With-Mobile.zip` 或完整源码，并按第 3 节配置。两种部署都支持电脑和 Android App。使用源码时，从仓库的 `opc-platform` 目录开始。
+使用支持 Docker Compose v2 的 Linux 服务器，通过本目录的 [`compose.yaml`](./compose.yaml) 部署。服务器上直接 `docker compose pull` 拉取自动构建的镜像即可，无需本地构建；只有修改了 `Dockerfile` 或需要手机网页版时才在本地 `--build`（首次本地构建需要下载 Node 镜像、npm 依赖并构建原生 SQLite 模块）。将 `Buddy-Server.zip` 上传到 VPS 或 NAS，解压后进入解压目录。默认 `BUDDY_IMAGE_TARGET=server` 仅运行后端，不提供 `/mobile/`。如果需要手机网页，请使用 `Buddy-Server-With-Mobile.zip` 或完整源码，并按第 3 节配置。两种部署都支持电脑和 Android App。使用源码时，从仓库的 `opc-platform` 目录开始。
 
 ```sh
 cd services/server
@@ -71,11 +71,23 @@ Docker 引擎拉取基础镜像 `node:22-bookworm` 和 `node:22-bookworm-slim` �
 
 `compose.yaml` 已添加 `host.docker.internal:host-gateway` 映射，Agent 可在容器内访问宿主机服务，例如 `curl http://host.docker.internal:8000/...`。在 Linux 上该地址指向容器网桥网关，宿主机服务需监听 `0.0.0.0`、对应网桥地址或由防火墙放行；仅监听 `127.0.0.1:8000` 的服务无法从容器直连（Docker Desktop 通常可以）。
 
+### 拉取自动构建的镜像（推荐）
+
+推送 `v*` 标签后，GitHub Actions（`.github/workflows/release-server-image.yml`）会自动构建 `server` 目标的多架构镜像（linux/amd64、linux/arm64）并推送到 GHCR，服务器上不再需要本地 `--build`。镜像标签为 `ghcr.io/sheng96/buddy-server:版本号` 与 `latest`（预发布版为 `prerelease`）；`compose.yaml` 已将该镜像设为默认 image，可用 `.env` 的 `BUDDY_IMAGE_TAG` 固定版本。
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+GHCR 包默认私有，首次拉取若提示 `unauthorized`，请先执行 `docker login ghcr.io`（用户名 + 带 `read:packages` 权限的 GitHub PAT），或在 GitHub Packages 页面把 `buddy-server` 设为公开，之后免登录拉取。自动构建的镜像只包含后端，不含 `/mobile/` 手机网页版；需要手机网页或改过 `Dockerfile` 时，仍按第 3 节用本地 `docker compose up -d --build` 构建。
+
 ### 启动与验证
 
 ```sh
 docker compose config --quiet
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose ps
 docker compose logs --tail 50 buddy
 ```
@@ -110,7 +122,7 @@ Android 可以安装从本分支构建的 Buddy Mobile APK，通过同一服务�
 
 ## 4. 数据与更新
 
-`buddy-data` 是 Docker 命名卷，挂载到容器的 `/data`；程序位于镜像内的 `/app`，无需挂载宿主机的 NAS 共享目录，也不要求把程序放到 NAS 文件夹中。单实例使用，避免多个进程同时指向同一工作区。备份时先 `docker compose stop buddy`，备份整个数据卷和对应的 `.env`，然后 `docker compose start buddy`。模型密钥和设备签名私钥在数据库中加密，聊天、产出和备份仍需妥善保护。不要更换已有卷的主密钥。不要运行 `docker compose down -v`，这会删除数据卷。更新时保持 Compose 项目名和数据卷不变，保留 `.env`，重新执行 `docker compose up -d --build`。
+`buddy-data` 是 Docker 命名卷，挂载到容器的 `/data`；程序位于镜像内的 `/app`，无需挂载宿主机的 NAS 共享目录，也不要求把程序放到 NAS 文件夹中。单实例使用，避免多个进程同时指向同一工作区。备份时先 `docker compose stop buddy`，备份整个数据卷和对应的 `.env`，然后 `docker compose start buddy`。模型密钥和设备签名私钥在数据库中加密，聊天、产出和备份仍需妥善保护。不要更换已有卷的主密钥。不要运行 `docker compose down -v`，这会删除数据卷。更新时保持 Compose 项目名和数据卷不变，保留 `.env`，重新执行 `docker compose pull && docker compose up -d`（本地改过镜像则改用 `docker compose up -d --build`）。
 
 ## 5. 从完整源码构建客户端或测试
 
