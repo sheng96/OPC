@@ -2877,3 +2877,30 @@ export interface TranslateTextResult {
   error?: string;
 }
 
+/** 设备授权管理视图：只暴露管理页需要的字段，不下发设备公钥。 */
+export type RemoteDeviceTierView = 'standard' | 'desktop';
+
+export interface RemoteDeviceView {
+  id: string;
+  name: string;
+  tier: RemoteDeviceTierView;
+  online: boolean;
+  lastIp: string | null;
+}
+
+export interface RemotePendingPairingView {
+  requestId: string;
+  deviceName: string;
+  remoteIp: string;
+  expiresAt: number;
+}
+
+export interface RemoteServerDevicesView {
+  devices: RemoteDeviceView[];
+  pendingRequests: RemotePendingPairingView[];
+}
+
+export interface RemotePairingCodeView {
+  manualCode: string;
+  expiresAt: number;
+}

@@ -112,3 +112,46 @@ describe('desktop JSON value codec', () => {
     const input=JSON.parse('{"__proto__":{"polluted":true}}'); const decoded=decodeDesktopValue(input); expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype); expect(({} as {polluted?:boolean}).polluted).toBeUndefined();
   });
 });
+
+describe('device authorization channels', () => {
+  const view = { devices: [], pendingRequests: [] };
+  it('forwards device management and pairing actions for trusted desktop devices only', async () => {
+    const status = vi.fn(() => view);
+    const createPairingSession = vi.fn(() => ({ manualCode: '123456', expiresAt: 1000 }));
+    const approvePairing = vi.fn(() => true);
+    const rejectPairing = vi.fn(() => true);
+    const revoke = vi.fn(() => true);
+    const setTier = vi.fn(() => true);
+    const api = createDesktopApi({ devices: { status, createPairingSession, approvePairing, rejectPairing, revoke, setTier } });
+
+    expect(await api.invoke({ channel: 'devices:status', args: [] }, 'desktop')).toEqual(view);
+    expect(await api.invoke({ channel: 'devices:createPairingSession', args: [] }, 'desktop')).toEqual({ manualCode: '123456', expiresAt: 1000 });
+    expect(await api.invoke({ channel: 'devices:approvePairing', args: ['req-1', 'desktop'] }, 'desktop')).toBe(true);
+    expect(approvePairing).toHaveBeenCalledWith('req-1', 'desktop');
+    expect(await api.invoke({ channel: 'devices:rejectPairing', args: ['req-1'] }, 'desktop')).toBe(true);
+    expect(await api.invoke({ channel: 'devices:revoke', args: ['dev-1'] }, 'desktop')).toBe(true);
+    expect(await api.invoke({ channel: 'devices:setTier', args: ['dev-1', 'standard'] }, 'desktop')).toBe(true);
+
+    const standardArgs: Record<string, unknown[]> = {
+      'devices:status': [],
+      'devices:createPairingSession': [],
+      'devices:approvePairing': ['id', 'desktop'],
+      'devices:rejectPairing': ['id'],
+      'devices:revoke': ['id'],
+      'devices:setTier': ['id', 'desktop'],
+    };
+    for (const [channel, args] of Object.entries(standardArgs)) {
+      await expect(api.invoke({ channel, args }, 'standard')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+  });
+  it('rejects unknown tiers and missing adapters before calling the gateway', async () => {
+    const approvePairing = vi.fn(() => true);
+    const setTier = vi.fn(() => true);
+    const api = createDesktopApi({ devices: { approvePairing, setTier } });
+    await expect(api.invoke({ channel: 'devices:approvePairing', args: ['req', 'root'] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    await expect(api.invoke({ channel: 'devices:setTier', args: ['dev', 'admin'] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    expect(approvePairing).not.toHaveBeenCalled();
+    expect(setTier).not.toHaveBeenCalled();
+    await expect(api.invoke({ channel: 'devices:status', args: [] }, 'desktop')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  });
+});

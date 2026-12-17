@@ -144,6 +144,12 @@ export const DESKTOP_BUSINESS_CHANNELS = [
   'channels:rejectPairing',
   'channels:removeAllowlistEntry',
   'channels:forgetTarget',
+  'devices:status',
+  'devices:createPairingSession',
+  'devices:approvePairing',
+  'devices:rejectPairing',
+  'devices:revoke',
+  'devices:setTier',
 ] as const;
 export type DesktopBusinessChannel = (typeof DESKTOP_BUSINESS_CHANNELS)[number];
 export interface DesktopInvokeRequest { channel: DesktopBusinessChannel; args: readonly unknown[]; }
@@ -160,6 +166,7 @@ export const DESKTOP_EVENT_CHANNELS = [
   'skills:changed',
   'observatory:routerEvent',
   'channels:changed',
+  'devices:changed',
   'skillPacks:changed',
   'skillPacks:progress',
   'auth:prompt',

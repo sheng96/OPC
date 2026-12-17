@@ -1,5 +1,6 @@
 import { encodeDesktopValue, decodeDesktopValue, isDesktopBusinessChannel, type DesktopInvokeRequest, type DesktopEvent, type DesktopEventChannel } from '../../../packages/shared/src/desktopTransport';
 import type { RemoteCapabilityTier } from '@opc/remote-protocol';
+import type { RemoteDeviceTierView } from '@opc/shared/domain';
 import type { ChatService } from '@opc/core/chat/chatService';
 import type { CompanyService } from '@opc/core/company/companyService';
 import type { WorkService } from '@opc/core/work/workService';
@@ -49,6 +50,15 @@ export interface DesktopApiDeps {
   skillPacks?: DesktopAdapter;
   /** These adapters preserve the existing standard RPC authorization/business semantics. */
   chatActions?: { sendMessage?: (input: unknown, context: DesktopInvocationContext) => unknown };
+  /** 设备授权管理：仅在 desktop 权限下通过 server.invoke 暴露。 */
+  devices?: {
+    status?: () => unknown;
+    createPairingSession?: () => unknown;
+    approvePairing?: (requestId: string, tier: RemoteDeviceTierView) => unknown;
+    rejectPairing?: (requestId: string) => unknown;
+    revoke?: (deviceId: string) => unknown;
+    setTier?: (deviceId: string, tier: RemoteDeviceTierView) => unknown;
+  };
   threadActions?: DesktopAdapter;
   factActions?: DesktopAdapter;
   mcp?: DesktopAdapter;
@@ -206,6 +216,12 @@ const routes = {
   'channels:rejectPairing': ['channels', 'rejectPairing', 's'],
   'channels:removeAllowlistEntry': ['channels', 'removeAllowlistEntry', 'sss'],
   'channels:forgetTarget': ['channels', 'forgetTarget', 'ss'],
+  'devices:status': ['devices', 'status', ''],
+  'devices:createPairingSession': ['devices', 'createPairingSession', ''],
+  'devices:approvePairing': ['devices', 'approvePairing', 'ss'],
+  'devices:rejectPairing': ['devices', 'rejectPairing', 's'],
+  'devices:revoke': ['devices', 'revoke', 's'],
+  'devices:setTier': ['devices', 'setTier', 'ss'],
 } as const;
 function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function validateArgs(channel: string, args: readonly unknown[], rules: string) {
@@ -262,6 +278,9 @@ export function createDesktopApi(deps: DesktopApiDeps) {
       callArgs.push(context);
     }
     if (serviceName === "threadActions") callArgs.push(context);
+    if (channel === "devices:approvePairing" || channel === "devices:setTier") {
+      if (args[1] !== "standard" && args[1] !== "desktop") throw new DesktopApiError("INVALID_PARAMS", `${channel}: tier must be standard or desktop`);
+    }
     if ((channel === "models:setKey" || channel === "models:test") && args[channel === "models:setKey" ? 2 : 1] !== undefined && !["llm", "decision", "image", "video", "voice"].includes(String(args[channel === "models:setKey" ? 2 : 1]))) throw new DesktopApiError("INVALID_PARAMS", "Invalid model key scope");
     let result = await (fn as (...args: unknown[]) => unknown).apply(service, callArgs);
     if ((channel === "assistantTools:getSettings" || channel === "assistantTools:updateSettings") && object(result)) {

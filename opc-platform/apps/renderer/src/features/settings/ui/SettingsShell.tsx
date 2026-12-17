@@ -48,6 +48,7 @@ const GuidePage = lazy(() =>
   import('./pages/GuidePage').then((mod) => ({ default: mod.GuidePage })),
 );
 import { ServerConnection } from '@/remote/ServerConnection';
+import { DevicesSection } from './pages/DevicesSection';
 import { useTranslation } from 'react-i18next';
 import { BookOpen, Boxes, Brain, Cpu, Globe, Info, Settings2, Share2 } from 'lucide-react';
 import { ChannelBrandIcon, type ChannelBrandId } from '@/shared/icons/ChannelBrandIcon';
@@ -338,7 +339,12 @@ export function SettingsShell() {
           />
         );
       case 'remote':
-        return <ServerConnection />;
+        return (
+          <>
+            <ServerConnection />
+            <DevicesSection />
+          </>
+        );
       case 'llm':
         return <LlmPage />;
       case 'image':

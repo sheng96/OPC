@@ -81,6 +81,9 @@ import type {
   QQChannelSettingsPatch,
   GitHubChannelSettingsPatch,
   GitHubRepoListResult,
+  RemoteDeviceTierView,
+  RemotePairingCodeView,
+  RemoteServerDevicesView,
 } from "@opc/shared/domain";
 import type { DesktopRpcTransport, LocalDesktopBridge } from "./desktopRpcTransport";
 type IpcRendererEvent = undefined;
@@ -484,6 +487,26 @@ const bridge: OpcBridge = {
   },
   workers: {
     list: () => ipcRenderer.invoke(IPC.workers.list),
+  },
+  devices: {
+    status: () => ipcRenderer.invoke(IPC.devices.status) as Promise<RemoteServerDevicesView>,
+    createPairingSession: () =>
+      ipcRenderer.invoke(IPC.devices.createPairingSession) as Promise<RemotePairingCodeView>,
+    approvePairing: (requestId: string, tier: RemoteDeviceTierView) =>
+      ipcRenderer.invoke(IPC.devices.approvePairing, requestId, tier) as Promise<boolean>,
+    rejectPairing: (requestId: string) =>
+      ipcRenderer.invoke(IPC.devices.rejectPairing, requestId) as Promise<boolean>,
+    revoke: (deviceId: string) =>
+      ipcRenderer.invoke(IPC.devices.revoke, deviceId) as Promise<boolean>,
+    setTier: (deviceId: string, tier: RemoteDeviceTierView) =>
+      ipcRenderer.invoke(IPC.devices.setTier, deviceId, tier) as Promise<boolean>,
+    onChanged: (listener: () => void) => {
+      const handler = () => listener();
+      ipcRenderer.on(IPC.devices.changedEvent, handler);
+      return () => {
+        ipcRenderer.off(IPC.devices.changedEvent, handler);
+      };
+    },
   },
   artifacts: {
     read: (taskId: string, relPath: string) =>

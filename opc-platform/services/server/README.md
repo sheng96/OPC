@@ -88,9 +88,10 @@ docker compose logs --tail 50 buddy
 2. 在服务器的 `services/server` 目录运行 `docker compose exec buddy node admin.mjs pair`，将 `manualCode` 填入客户端，60 秒内提交。
 3. 在服务器运行 `docker compose exec buddy node admin.mjs list`，核对 `pendingPairings` 的设备名称与来源地址。只确认刚刚发起的设备。
 4. 提交后 60 秒内运行 `docker compose exec buddy node admin.mjs approve REQUEST_ID desktop`，明确授予这台可信电脑配置管理权限。将 `REQUEST_ID` 替换为实际请求 ID。配对成功后再次启动客户端会自动重连。
-5. 在另一台电脑重复以上操作。可发一条消息验证共享记录，设置一个短期提醒后退出客户端，再打开检查执行结果。
+5. 后续不再需要命令行：在这台已授权的电脑上打开「设置 → 服务器与设备」，点击「生成配对码」，把一次性配对码填到新电脑或手机；请求会实时出现在同一页面的「待批准的设备」中，点「同意（电脑权限）」或「同意（手机权限）」即可完成授权。已授权设备也在这里查看在线状态、切换电脑/手机权限或撤销授权。
+6. 可以发一条消息验证共享记录，设置一个短期提醒后退出客户端，再打开检查执行结果。
 
-若使用图形化容器管理器的终端，在 `/app` 下直接执行 `node admin.mjs pair`、`node admin.mjs list`、`node admin.mjs approve REQUEST_ID desktop`。手机省略 `desktop` 参数；错误地以普通权限配对的电脑无法进入完整界面，可撤销后重新配对。拒绝请求用 `reject REQUEST_ID`，丢失设备时用 `revoke DEVICE_ID`。卸载客户端不会自动撤销授权。
+第 2–4 步的命令行只在服务器还没有任何已授权电脑时（首次部署）需要；已授权电脑全部离线时也可用它们兜底。若使用图形化容器管理器的终端，在 `/app` 下直接执行 `node admin.mjs pair`、`node admin.mjs list`、`node admin.mjs approve REQUEST_ID desktop`、`node admin.mjs revoke DEVICE_ID`。撤销授权不会自动发生在卸载客户端时。
 
 ### Windows 安装失败时使用 ZIP 便携版
 
@@ -100,7 +101,7 @@ docker compose logs --tail 50 buddy
 
 ## 3. 手机使用（Android / iPhone）
 
-Android 可以安装从本分支构建的 Buddy Mobile APK，通过同一服务器地址和新生成的配对码接入。手机审批使用 `docker compose exec buddy node admin.mjs approve REQUEST_ID`，省略 `desktop` 参数，默认 `standard` 只开放对话、计划、任务及文件功能。
+Android 可以安装从本分支构建的 Buddy Mobile APK，通过同一服务器地址和新生成的配对码接入。配对码在已授权电脑的「设置 → 服务器与设备」里点击「生成配对码」获得；手机提交后请求会出现在同一页面，在 60 秒内点「同意（手机权限）」即可（手机默认只开放对话、计划、任务及文件功能）。无法打开桌面端时仍可使用 `docker compose exec buddy node admin.mjs approve REQUEST_ID` 兜底。
 
 如需手机网页，请在包含手机源码的部署包中将 `.env` 设置为 `BUDDY_IMAGE_TARGET=with-mobile`，再运行 `docker compose up -d --build`。iPhone 或不安装 APK 的安卓设备可打开 `https://服务器的HTTPS地址/mobile/`。浏览器必须使用有效 HTTPS，Web Crypto 和麦克风等能力在普通远程 HTTP 页面上不可用。使用 Tailscale Serve 时，先将 `BUDDY_BIND_IP` 改为 `127.0.0.1`，用服务器上的 Tailscale Serve 将 `http://127.0.0.1:18790` 代理为 tailnet 内的 HTTPS 地址（不要开启公网 Funnel），或者使用服务器主机自带的反向代理和可信证书。把这个 HTTPS 地址（不含 `/mobile/`）写入 `BUDDY_URLS` 并重新执行 `docker compose up -d`，同时允许 `/ws` WebSocket 转发；然后在手机浏览器中输入该 origin 和一次性配对码。例如使用 `tailscale serve --bg http://127.0.0.1:18790`，根据提示完成 HTTPS 配置。其他客户端也用输出的 HTTPS 地址，先验证 `/api/health` 返回正常。
 

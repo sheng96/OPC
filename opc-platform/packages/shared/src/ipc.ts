@@ -75,6 +75,9 @@ import type {
   DingTalkChannelSettingsPatch,
   FeishuChannelSettingsPatch,
   GitHubRepoListResult,
+  RemoteDeviceTierView,
+  RemotePairingCodeView,
+  RemoteServerDevicesView,
   SlackChannelSettingsPatch,
   TelegramChannelSettingsPatch,
   TranslateStreamEvent,
@@ -209,6 +212,15 @@ export const IPC = {
     removeAllowlistEntry: "channels:removeAllowlistEntry",
     forgetTarget: "channels:forgetTarget",
     changedEvent: "channels:changed",
+  },
+  devices: {
+    status: "devices:status",
+    createPairingSession: "devices:createPairingSession",
+    approvePairing: "devices:approvePairing",
+    rejectPairing: "devices:rejectPairing",
+    revoke: "devices:revoke",
+    setTier: "devices:setTier",
+    changedEvent: "devices:changed",
   },
   threads: {
     start: "threads:start",
@@ -1090,6 +1102,17 @@ export interface ChannelsBridge {
   onChanged(listener: (channels: ChannelView[]) => void): () => void;
 }
 
+export interface DevicesBridge {
+  status(): Promise<RemoteServerDevicesView>;
+  createPairingSession(): Promise<RemotePairingCodeView>;
+  /** 返回请求是否仍存在（已过期则为 false）。 */
+  approvePairing(requestId: string, tier: RemoteDeviceTierView): Promise<boolean>;
+  rejectPairing(requestId: string): Promise<boolean>;
+  revoke(deviceId: string): Promise<boolean>;
+  setTier(deviceId: string, tier: RemoteDeviceTierView): Promise<boolean>;
+  onChanged(listener: () => void): () => void;
+}
+
 export interface FactsBridge {
   /** 当前生效的事实：整条工作线的（给 threadId），或者整个工作台的。 */
   list(filter?: { threadId?: string }): Promise<FactView[]>;
@@ -1554,6 +1577,7 @@ export interface OpcBridge {
   memory: MemoryBridge;
   router: RouterBridge;
   channels: ChannelsBridge;
+  devices: DevicesBridge;
   billing: BillingBridge;
   usage: UsageBridge;
   threads: ThreadsBridge;

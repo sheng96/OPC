@@ -10,6 +10,7 @@ import { ShellExecutionSettingsStore } from '@opc/core/sandbox/settings';
 import { createDesktopApi } from './desktopApi';
 import { createServerMcpApi } from './mcpApi';
 import type { RemoteRpcContext } from '@opc/core/remote/coreRpcRouter';
+import type { RemoteServerDevicesView } from '@opc/shared/domain';
 import { IPC } from '@opc/shared/ipc';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import { BillingSettingsService } from '@opc/core/work/billingSettings';
@@ -257,7 +258,26 @@ async function start() {
       resolveSessionFile: (id, subPath) => docPreview.resolveProtocolFile(id, subPath),
     },
     onDeviceDisconnected: (id) => speech.cancelStreamsForOwner(`remote:${id}`),
+    onStatusChanged: () => publishDevicesChanged(),
   });
+  const devicesView = (): RemoteServerDevicesView => {
+    const status = gateway.getStatus();
+    return {
+      devices: status.devices.map((device) => ({
+        id: device.id,
+        name: device.name,
+        tier: device.tier,
+        online: device.online === true,
+        lastIp: device.lastIp,
+      })),
+      pendingRequests: status.pendingPairings.map((pending) => ({
+        requestId: pending.requestId,
+        deviceName: pending.deviceName,
+        remoteIp: pending.remoteIp,
+        expiresAt: pending.expiresAt,
+      })),
+    };
+  };
   const observatory = new ObservatoryService({ work, threads, models: modelConfig, workspaceRoot: appPaths.workspaceDir,
     getRouterState: () => goalRouter.observatoryState(), openPath: async () => { throw new Error("只能在服务器上访问工作区"); },
     showItemInFolder: () => { throw new Error("只能在服务器上访问工作区"); },
@@ -267,6 +287,20 @@ async function start() {
     memoryStore, memoryIndex, memoryReflector, assistantTools: shared.assistantTools, runtime, realtimeFlows,
     piSkills, piExtensions, channels, observatory, getModelCatalog: getCatalog,
     publish: (_topic, event) => publishDesktop(event.channel, event.payload),
+    devices: {
+      status: () => devicesView(),
+      createPairingSession: async () => {
+        const session = await gateway.createPairingSession();
+        return { manualCode: session.manualCode, expiresAt: session.expiresAt };
+      },
+      approvePairing: (requestId, tier) => gateway.approvePairing(requestId, tier),
+      rejectPairing: (requestId) => gateway.rejectPairing(requestId),
+      revoke: (deviceId) => gateway.revokeDevice(deviceId),
+      setTier: (deviceId, tier) => {
+        gateway.setDeviceTier(deviceId, tier);
+        return true;
+      },
+    },
     chatActions: { sendMessage: (input, context) => rpcRouter.dispatch("chat.sendMessage", input, context as RemoteRpcContext) },
     threadActions: {
       startGoal: (goal) => controls.startGoal(String(goal)),
@@ -312,6 +346,9 @@ async function start() {
       return () => stops.forEach(stop => stop());
     },
   });
+  function publishDevicesChanged() {
+    publishDesktop(IPC.devices.changedEvent, encodeDesktopValue(undefined));
+  }
   function publishDesktop(channel: string, payload: unknown) {
     if (channel === IPC.company.changedEvent) eventHub.publish("company:changed", decodeDesktopValue(payload));
     for (const device of gateway.getStatus().devices) {
