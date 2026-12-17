@@ -114,7 +114,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          # arm64 也在 intel runner 上交叉打包：macos-15(arm64) 托管机器容量不足，
+          # 且客户端无原生模块，交叉构建产物一致。
+          - os: macos-15-intel
             target: mac
             arch: arm64
           - os: macos-15-intel
