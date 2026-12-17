@@ -303,7 +303,10 @@ const ZH_CONTENT: GuideLocaleContent = {
       supports: [{ name: '主题', detail: '在深色与浅色之间切换。' }],
       howToSteps: [{ title: '调整外观', detail: '打开外观与语言设置，选择字号与界面语言。' }],
       keywords: ['字号', '主题'],
-      targets: [{ label: '外观与语言', to: '/settings?page=appearance' }],
+      targets: [
+        { label: '外观与语言', to: '/settings?page=appearance' },
+        { label: '桌面通知', to: '/settings?page=notifications' },
+      ],
     },
     {
       id: 'billing-usage',
@@ -970,7 +973,10 @@ const EN_CONTENT: GuideLocaleContent = {
       supports: [{ name: 'Theme', detail: 'Choose a light or dark theme.' }],
       howToSteps: [{ title: 'Customize', detail: 'Choose a font size and interface language under Appearance.' }],
       keywords: ['font', 'theme'],
-      targets: [{ label: 'Appearance', to: '/settings?page=appearance' }],
+      targets: [
+        { label: 'Appearance', to: '/settings?page=appearance' },
+        { label: 'Desktop notifications', to: '/settings?page=notifications' },
+      ],
     },
     {
       id: 'billing-usage',

@@ -32,6 +32,7 @@ function openWindow() {
       app.exit(ok ? 0 : 1);
     });
   }
+  win.on('focus', () => win.flashFrame(false));
   void win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   return win;
 }
@@ -62,7 +63,7 @@ app.whenReady().then(() => {
     const body = typeof payload?.body === 'string' ? payload.body.trim() : '';
     const conversationId = typeof payload?.conversationId === 'string' && payload.conversationId ? payload.conversationId : undefined;
     if (!title || !body) return { ok: false, reason: 'invalid' };
-    const notification = new Notification({ title: title.slice(0, 120), body: body.slice(0, 240) });
+    const notification = new Notification({ title: title.slice(0, 120), body: body.slice(0, 240), silent: payload?.silent === true });
     const release = () => activeNotifications.delete(notification);
     notification.on('click', () => {
       release();
@@ -79,6 +80,10 @@ app.whenReady().then(() => {
     notification.on('failed', release);
     activeNotifications.add(notification);
     notification.show();
+    if (payload?.attention === true) {
+      if (process.platform === 'darwin') app.dock?.bounce('informational');
+      else win.flashFrame(true);
+    }
     return { ok: true };
   });
   session.defaultSession.setPermissionRequestHandler((_view, permission, callback) => {

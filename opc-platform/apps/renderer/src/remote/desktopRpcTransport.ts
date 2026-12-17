@@ -4,7 +4,13 @@ import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTrans
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 
 export interface LocalNotificationsBridge {
-  show(input: { title: string; body: string; conversationId?: string }): Promise<{ ok: boolean; reason?: string }>;
+  show(input: {
+    title: string;
+    body: string;
+    conversationId?: string;
+    silent?: boolean;
+    attention?: boolean;
+  }): Promise<{ ok: boolean; reason?: string }>;
   onClick(listener: (payload: { conversationId?: string }) => void): () => void;
 }
 export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'> & {

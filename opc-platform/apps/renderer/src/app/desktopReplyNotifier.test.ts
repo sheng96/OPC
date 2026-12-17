@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatSnapshot, OpcBridge } from '@opc/shared/ipc';
 import type { Message } from '@/entities/message/model/types';
 import { installDesktopReplyNotifier, sanitizeNotificationPreview } from './desktopReplyNotifier';
+import { saveDesktopNotificationSettings } from '@/shared/notifications/desktopNotificationSettings';
 
 function message(id: string, text: string, extra: Partial<Message> = {}): Message {
   return {
@@ -36,12 +37,18 @@ function snapshot(messages: Message[]): ChatSnapshot {
 }
 
 function setup(focused: boolean) {
-  const shown: Array<{ title: string; body: string; conversationId?: string }> = [];
+  const shown: Array<{
+    title: string;
+    body: string;
+    conversationId?: string;
+    silent?: boolean;
+    attention?: boolean;
+  }> = [];
   let clickListener: ((payload: { conversationId?: string }) => void) | undefined;
   const windowStub = {
     opcRemoteLocal: {
       notifications: {
-        show: vi.fn(async (input: { title: string; body: string; conversationId?: string }) => {
+        show: vi.fn(async (input: (typeof shown)[number]) => {
           shown.push(input);
           return { ok: true };
         }),
@@ -51,7 +58,7 @@ function setup(focused: boolean) {
         },
       },
     },
-    location: { hash: '' },
+    location: { hash: '#/settings' },
   };
   vi.stubGlobal('window', windowStub);
   vi.stubGlobal('document', {
@@ -99,7 +106,7 @@ describe('desktopReplyNotifier', () => {
 
     push(snapshot([message('m1', '旧消息'), message('m2', '新回复 **重点**')]));
     expect(shown).toEqual([
-      { title: 'Buddy', body: '新回复 重点', conversationId: 'conv-1' },
+      { title: 'Buddy', body: '新回复 重点', conversationId: 'conv-1', silent: false, attention: true },
     ]);
 
     click({ conversationId: 'conv-1' });
@@ -112,7 +119,9 @@ describe('desktopReplyNotifier', () => {
     push(snapshot([message('m1', '半截', { streaming: true })]));
     expect(shown).toHaveLength(0);
     push(snapshot([message('m1', '完整回复', { streaming: false })]));
-    expect(shown).toEqual([{ title: 'Buddy', body: '完整回复', conversationId: 'conv-1' }]);
+    expect(shown).toEqual([
+      { title: 'Buddy', body: '完整回复', conversationId: 'conv-1', silent: false, attention: true },
+    ]);
     push(snapshot([message('m1', '完整回复', { streaming: false })]));
     expect(shown).toHaveLength(1);
   });
@@ -129,5 +138,59 @@ describe('desktopReplyNotifier', () => {
     background.push(snapshot([message('m1', '第一条回复')]));
     background.push(snapshot([message('m1', '第一条回复'), message('m2', '第二条回复')]));
     expect(background.shown.map((item) => item.body)).toEqual(['第一条回复']);
+  });
+
+  it('honors local desktop notification settings', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    });
+
+    saveDesktopNotificationSettings({ showPreview: false, sound: false });
+    const hidden = setup(false);
+    hidden.push(snapshot([]));
+    hidden.push(snapshot([message('m1', '不应该展示正文')]));
+    expect(hidden.shown).toHaveLength(1);
+    expect(hidden.shown[0]?.body).not.toContain('不应该展示正文');
+    expect(hidden.shown[0]?.silent).toBe(true);
+    hidden.stop();
+
+    saveDesktopNotificationSettings({ events: { replies: false } });
+    const muted = setup(false);
+    muted.push(snapshot([]));
+    muted.push(snapshot([message('m2', '静音回复')]));
+    expect(muted.shown).toHaveLength(0);
+    muted.stop();
+
+    saveDesktopNotificationSettings({ events: { replies: true }, when: 'always', showPreview: true });
+    const always = setup(true);
+    always.push(snapshot([]));
+    always.push(snapshot([message('m3', '前台也提醒')]));
+    expect(always.shown.map((item) => item.body)).toEqual(['前台也提醒']);
+  });
+
+  it('notifies when the assistant starts waiting for confirmation or errors out', () => {
+    const { shown, push } = setup(false);
+    push(snapshot([]));
+    const waiting: ChatSnapshot = {
+      ...snapshot([]),
+      activityByConversation: {
+        'conv-1': { phase: 'waiting_user', updatedAt: 1 },
+      },
+    };
+    push(waiting);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.title).toContain('需要你的确认');
+
+    const errored: ChatSnapshot = {
+      ...snapshot([]),
+      activityByConversation: {
+        'conv-1': { phase: 'error', updatedAt: 2 },
+      },
+    };
+    push(errored);
+    expect(shown).toHaveLength(2);
+    expect(shown[1]?.title).toContain('任务异常');
   });
 });

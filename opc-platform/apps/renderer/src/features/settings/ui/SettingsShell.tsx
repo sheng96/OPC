@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { ChannelView } from '@opc/shared/domain';
 import { AppearancePage } from './pages/AppearancePage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { CompanyPage } from './pages/CompanyPage';
 import { BillingPage } from './pages/BillingPage';
 import { CompactionPage } from './pages/CompactionPage';
@@ -147,6 +148,7 @@ export function SettingsShell() {
       color: '#8E8E93',
       pages: [
         { id: 'appearance', label: t('settings.page.appearance') },
+        { id: 'notifications', label: t('settings.page.notifications') },
         { id: 'remote', label: t('settings.page.remote') },
         { id: 'company', label: t('settings.page.company') },
         { id: 'billing', label: t('settings.page.billing') },
@@ -253,6 +255,8 @@ export function SettingsShell() {
     switch (page) {
       case 'appearance':
         return <AppearancePage />;
+      case 'notifications':
+        return <NotificationsPage />;
       case 'company':
         return <CompanyPage />;
       case 'billing':

@@ -609,9 +609,16 @@
       "previewHint": "Hide message snippets behind generic text when sharing your screen or presenting.",
       "attentionLabel": "Taskbar / Dock attention cue",
       "attentionHintWin": "Flash the Windows taskbar button when background notifications arrive and clear automatically on focus.",
-      "attentionHintMac": "Show unread badge counts on the Dock icon and bounce gently for blocking approvals or errors.",
-      "attentionHintGeneric": "Update the app badge counter on background alerts and reset on window focus.",
-      "replyFallback": "Sent you a new message. Click to view."
+      "attentionHintMac": "Bounce the Dock icon when background notifications arrive and stop on focus.",
+      "attentionHintGeneric": "Flash the taskbar when background notifications arrive and stop on focus.",
+      "replyFallback": "Sent you a new message. Click to view.",
+      "replyHiddenBody": "You have a new reply. Click to view.",
+      "needsActionTitle": "{{name}} · Needs your input",
+      "needsActionBody": "Something needs your confirmation. Click to view.",
+      "errorTitle": "{{name}} · Task attention needed",
+      "errorBody": "A background task encountered an issue. Click to inspect.",
+      "testTitle": "{{name}} · Test notification",
+      "testBody": "Desktop notifications are working. Click to bring the workspace into focus."
     },
     "assistantTools": {
       "description": "Configure time, weather, web research and calculation tools for Router and Workers.",

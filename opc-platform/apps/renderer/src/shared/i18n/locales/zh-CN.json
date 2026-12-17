@@ -608,10 +608,17 @@
       "previewLabel": "显示消息预览",
       "previewHint": "关闭后隐藏通知正文摘要（替换为通用安全提示），适合投屏或办公环境。",
       "attentionLabel": "任务栏 / Dock 提醒",
-      "attentionHintWin": "窗口在后台收到通知时闪烁任务栏高亮图标，切回窗口后自动清除。",
-      "attentionHintMac": "在 Dock 图标展示未读角标，并在遇到阻塞审批或异常告警时轻弹提醒。",
-      "attentionHintGeneric": "窗口失焦收到通知时更新应用未读徽标，切回窗口后自动清零。",
-      "replyFallback": "发来一条新消息，点击查看。"
+      "attentionHintWin": "窗口在后台收到通知时闪烁任务栏，切回窗口后自动停止。",
+      "attentionHintMac": "窗口在后台收到通知时在 Dock 轻弹提醒，切回窗口后自动停止。",
+      "attentionHintGeneric": "窗口失焦收到通知时闪烁任务栏提醒，切回窗口后自动停止。",
+      "replyFallback": "发来一条新消息，点击查看。",
+      "replyHiddenBody": "收到一条新回复，点击查看。",
+      "needsActionTitle": "{{name}} · 需要你的确认",
+      "needsActionBody": "有一项操作正在等待你的确认，点击查看。",
+      "errorTitle": "{{name}} · 任务异常",
+      "errorBody": "有后台任务出现异常，点击查看详情。",
+      "testTitle": "{{name}} · 通知测试",
+      "testBody": "桌面通知工作正常，点击可唤起工作台窗口。"
     },
     "assistantTools": {
       "description": "为 Router 和 Worker 配置时间、天气、联网检索与计算能力。",

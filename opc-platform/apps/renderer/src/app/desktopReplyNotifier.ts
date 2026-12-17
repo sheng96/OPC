@@ -2,10 +2,15 @@ import type { ChatSnapshot, OpcBridge } from '@opc/shared/ipc';
 import type { Message } from '@/entities/message/model/types';
 import { assistantName } from '@/entities/company/model/options';
 import { useCompany } from '@/entities/company/model/useCompany';
+import { loadDesktopNotificationSettings } from '@/shared/notifications/desktopNotificationSettings';
 import i18n from '@/shared/i18n';
 
 const PREVIEW_MAX_CHARS = 120;
 const REPLY_COOLDOWN_MS = 8_000;
+const ERROR_COOLDOWN_MS = 10_000;
+const ERROR_SUPPRESSES_REPLY_MS = 10_000;
+
+type DesktopNotificationCategory = 'reply' | 'needsAction' | 'error';
 
 export function sanitizeNotificationPreview(raw: string): string {
   const text = raw
@@ -46,43 +51,116 @@ function windowActivelyFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-/** AI 回复完成后在应用处于后台时发系统通知，点击可唤起窗口并打开对应会话。 */
+function onChatRoute(): boolean {
+  return window.location.hash.startsWith('#/chat');
+}
+
+/** AI 回复/请示/异常发生时按本地设置发系统通知，点击可唤起窗口并打开对应会话。 */
 export function installDesktopReplyNotifier(bridge: OpcBridge): () => void {
   const local = window.opcRemoteLocal?.notifications;
   if (!local) return () => {};
 
-  const seenByConversation = new Map<string, { messageId: string; streaming: boolean }>();
+  const seenReplyByConversation = new Map<string, { messageId: string; streaming: boolean }>();
+  const seenPhaseByConversation = new Map<string, string>();
   const notifiedMessageIds = new Set<string>();
+  const lastSentByCategory = new Map<DesktopNotificationCategory, number>();
   let hydrated = false;
-  let lastNotifiedAt = 0;
+
+  const deliver = (
+    category: DesktopNotificationCategory,
+    conversationId: string,
+    title: string,
+    body: string,
+  ) => {
+    const settings = loadDesktopNotificationSettings();
+    if (!settings.enabled) return;
+    if (category === 'reply' && !settings.events.replies) return;
+    if (category === 'needsAction' && !settings.events.needsAction) return;
+    if (category === 'error' && !settings.events.errors) return;
+    const focused = windowActivelyFocused();
+    if (settings.when === 'background') {
+      if (category === 'reply') {
+        if (focused) return;
+      } else if (focused && onChatRoute()) {
+        return;
+      }
+    }
+    const now = Date.now();
+    const lastSent = lastSentByCategory.get(category);
+    if (category === 'reply') {
+      if (lastSent !== undefined && now - lastSent < REPLY_COOLDOWN_MS) return;
+      const lastError = lastSentByCategory.get('error');
+      if (lastError !== undefined && now - lastError < ERROR_SUPPRESSES_REPLY_MS) return;
+    }
+    if (category === 'error' && lastSent !== undefined && now - lastSent < ERROR_COOLDOWN_MS) {
+      return;
+    }
+    lastSentByCategory.set(category, now);
+    void local.show({
+      title,
+      body,
+      conversationId,
+      silent: !settings.sound,
+      attention: settings.attentionCue,
+    });
+  };
 
   const onSnapshot = (snapshot: ChatSnapshot) => {
     const firstSnapshot = !hydrated;
+    const title = assistantName(useCompany.getState().profile, 'Buddy');
+    const settings = loadDesktopNotificationSettings();
+
     for (const conversation of snapshot.conversations) {
       const reply = lastAssistantReply(snapshot, conversation.id);
-      if (!reply) continue;
-      const previous = seenByConversation.get(conversation.id);
-      seenByConversation.set(conversation.id, {
-        messageId: reply.id,
-        streaming: Boolean(reply.streaming),
-      });
+      const previousReply = seenReplyByConversation.get(conversation.id);
+      if (reply) {
+        seenReplyByConversation.set(conversation.id, {
+          messageId: reply.id,
+          streaming: Boolean(reply.streaming),
+        });
+      }
+      const activity = snapshot.activityByConversation[conversation.id];
+      const previousPhase = seenPhaseByConversation.get(conversation.id) ?? 'idle';
+      if (activity) seenPhaseByConversation.set(conversation.id, activity.phase);
       if (firstSnapshot) continue;
-      if (reply.streaming) continue;
-      const finalizedNow =
-        !previous || previous.messageId !== reply.id || previous.streaming;
-      if (!finalizedNow || notifiedMessageIds.has(reply.id)) continue;
-      notifiedMessageIds.add(reply.id);
-      if (windowActivelyFocused()) continue;
-      const now = Date.now();
-      if (now - lastNotifiedAt < REPLY_COOLDOWN_MS) continue;
-      lastNotifiedAt = now;
-      const profile = useCompany.getState().profile;
-      const preview = sanitizeNotificationPreview(replyText(reply));
-      void local.show({
-        title: assistantName(profile, 'Buddy'),
-        body: preview || i18n.t('settings.notifications.replyFallback'),
-        conversationId: conversation.id,
-      });
+
+      const preview = reply ? sanitizeNotificationPreview(replyText(reply)) : '';
+      const bodyOrFallback = (fallbackKey: string) =>
+        settings.showPreview && preview ? preview : i18n.t(fallbackKey);
+
+      if (reply && !reply.streaming) {
+        const finalizedNow =
+          !previousReply || previousReply.messageId !== reply.id || previousReply.streaming;
+        if (finalizedNow && !notifiedMessageIds.has(reply.id)) {
+          notifiedMessageIds.add(reply.id);
+          deliver(
+            'reply',
+            conversation.id,
+            title,
+            settings.showPreview
+              ? preview || i18n.t('settings.notifications.replyFallback')
+              : i18n.t('settings.notifications.replyHiddenBody'),
+          );
+        }
+      }
+
+      if (activity?.phase === 'waiting_user' && previousPhase !== 'waiting_user') {
+        deliver(
+          'needsAction',
+          conversation.id,
+          i18n.t('settings.notifications.needsActionTitle', { name: title }),
+          bodyOrFallback('settings.notifications.needsActionBody'),
+        );
+      }
+
+      if (activity?.phase === 'error' && previousPhase !== 'error') {
+        deliver(
+          'error',
+          conversation.id,
+          i18n.t('settings.notifications.errorTitle', { name: title }),
+          bodyOrFallback('settings.notifications.errorBody'),
+        );
+      }
     }
     hydrated = true;
   };
