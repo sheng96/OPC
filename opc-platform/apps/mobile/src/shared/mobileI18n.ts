@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react';
 import { useRemote } from '../app/RemoteContext';
 import {
   resolveMobileLanguage,
@@ -25,9 +26,7 @@ export function useMobileI18n(): {
   const remote = useRemote();
   const lang = resolveMobileLanguage(remote?.prefs?.language ?? 'system');
   const isEn = lang === 'en-US';
-  return {
-    lang,
-    isEn,
-    t: (zh: string, en: string) => (isEn ? en : zh),
-  };
+  // t 必须稳定，否则把它放进依赖数组的 useCallback/useEffect 会每次渲染重跑。
+  const t = useCallback((zh: string, en: string) => (isEn ? en : zh), [isEn]);
+  return useMemo(() => ({ lang, isEn, t }), [lang, isEn, t]);
 }
