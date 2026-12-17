@@ -63,6 +63,14 @@ Docker 引擎拉取基础镜像 `node:22-bookworm` 和 `node:22-bookworm-slim` �
 
 同时移除失效的 `registry-mirrors`（如 `docker.fnnas.com`），保存后执行 `sudo systemctl restart docker`。使用旧版 Docker 时，改为在 `/etc/systemd/system/docker.service.d/http-proxy.conf` 中为 `docker.service` 配置 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量。
 
+### Agent 在容器内安装依赖与访问宿主机
+
+服务容器本身就是隔离边界。`compose.yaml` 以 `root` 运行 Buddy，设置 `OPC_SANDBOX=off` 并保留 Docker 默认能力，因此 Agent 可在容器内自行执行 `apt-get update && apt-get install -y ...`、`pip install ...` 或 `npm install -g ...`，不再需要从宿主机执行 `docker exec -u0` 补装依赖。这也关闭了 Buddy 自身的 bash 与文件路径内层沙箱，只保留 Docker 容器隔离；请勿把 Docker socket 或宿主机敏感目录挂载进该容器。
+
+容器内安装的包会保留在容器可写层，普通 `docker compose restart` 不会丢失；执行 `docker compose up -d --build` 或重建容器后需要重新安装。需要长期固定在镜像中的依赖，请写入 `services/server/Dockerfile` 或维护自己的派生镜像。
+
+`compose.yaml` 已添加 `host.docker.internal:host-gateway` 映射，Agent 可在容器内访问宿主机服务，例如 `curl http://host.docker.internal:8000/...`。在 Linux 上该地址指向容器网桥网关，宿主机服务需监听 `0.0.0.0`、对应网桥地址或由防火墙放行；仅监听 `127.0.0.1:8000` 的服务无法从容器直连（Docker Desktop 通常可以）。
+
 ### 启动与验证
 
 ```sh

@@ -27,13 +27,14 @@ services:
       http_proxy: "${HTTP_PROXY:-}"
       https_proxy: "${HTTPS_PROXY:-}"
       no_proxy: "${NO_PROXY:-localhost,127.0.0.1,::1}"
+      # 容器本身就是隔离边界；关闭内层 bwrap，Agent 才能在容器内按需安装依赖。
+      OPC_SANDBOX: "off"
     ports:
       - "${BUDDY_BIND_IP:-127.0.0.1}:18790:18790"
     volumes:
       - buddy-data:/data
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
+    # 让容器可通过宿主机网关访问宿主机上的服务（Linux 需 Docker Compose v2）。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 volumes:
   buddy-data:
