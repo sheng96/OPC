@@ -443,7 +443,8 @@ export class RemoteOpcBridge {
         this.startHeartbeatLoop();
         this.probeConnection(2_500);
       }
-    } else if (this.host && !this.stopped && !this.networkOffline) {
+    } else if (!wasForeground && this.host && !this.stopped && !this.networkOffline) {
+      // 只有真实的「后台→前台」才重连；同状态重复调用不能打断进行中的握手。
       void this.reconnectNow();
     }
   }

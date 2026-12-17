@@ -459,6 +459,47 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
     bridge.disconnect();
   });
 
+  it('keeps an in-flight connection alive when setAppLifecycle repeats the foreground state', async () => {
+    const hostKeys = await generateSigningKeyPair();
+    const deviceKeys = await generateSigningKeyPair();
+    const hostId = 'host-lifecycle-1';
+    const server = createMockE2eeServerFactory(hostId, hostKeys, { respondToPing: true });
+    const bridge = new RemoteOpcBridge({
+      createWebSocket: server.factory,
+      foregroundHeartbeatMs: 60_000,
+      networkDebounceMs: 0,
+      resolveEndpoint: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        return {
+          endpoint: { kind: 'custom', url: 'http://100.88.12.34:18790' },
+          httpBaseUrl: 'http://100.88.12.34:18790',
+          wsUrl: 'ws://100.88.12.34:18790/ws',
+          latencyMs: 5,
+        };
+      },
+    });
+    // 模拟 RemoteContext：每次状态变化都重复调用 setAppLifecycle(true)。
+    bridge.subscribeState(() => bridge.setAppLifecycle(true, true));
+
+    const connecting = bridge.connect(
+      {
+        hostId,
+        hostName: 'Test Mac',
+        hostSignPub: hostKeys.publicKeyB64,
+        tier: 'standard',
+        endpoints: [{ kind: 'custom', url: 'http://100.88.12.34:18790' }],
+        pairedAt: Date.now(),
+      },
+      { deviceId: 'android-lifecycle-1', deviceName: 'Phone', signKeyPair: deviceKeys },
+    );
+    bridge.setAppLifecycle(true, true);
+    await connecting;
+
+    await vi.waitFor(() => expect(bridge.getState().phase).toBe('connected'), { timeout: 1_000 });
+    expect(server.createdUrls).toHaveLength(1);
+    bridge.disconnect();
+  });
+
   it('detects zombie sockets via probeConnection timeout and gates reconnect timers while offline', async () => {
     const hostKeys = await generateSigningKeyPair();
     const deviceKeys = await generateSigningKeyPair();
