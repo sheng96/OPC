@@ -257,7 +257,7 @@ If you want to run Buddy from source or contribute to the codebase:
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/Austin-Patrician/OPC.git
+git clone https://github.com/sheng96/OPC.git
 
 # 2. Enter the application workspace
 cd OPC/opc-platform

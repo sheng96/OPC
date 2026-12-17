@@ -1,6 +1,6 @@
 import type { AndroidApkReleaseInfo } from '@opc/shared/ipc';
 
-const GITHUB_RELEASES_API = 'https://api.github.com/repos/Austin-Patrician/OPC/releases?per_page=30';
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/sheng96/OPC/releases?per_page=30';
 const ANDROID_APK_PATTERN = /^Buddy-(.+)-android\.apk$/i;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 

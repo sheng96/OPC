@@ -257,7 +257,7 @@ OPC/
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/Austin-Patrician/OPC.git
+git clone https://github.com/sheng96/OPC.git
 
 # 2. 进入应用工程目录
 cd OPC/opc-platform

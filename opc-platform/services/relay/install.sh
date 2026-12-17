@@ -6,7 +6,7 @@
 # as optional automatic HTTPS/WSS via Caddy when `--domain` is provided.
 #
 # Usage:
-#   curl -fsSL https://github.com/Austin-Patrician/OPC/releases/download/relay-latest/buddy-relay-install.sh | sudo bash -s -- \
+#   curl -fsSL https://github.com/sheng96/OPC/releases/download/relay-latest/buddy-relay-install.sh | sudo bash -s -- \
 #     --port 8787 \
 #     --allow-host-pub "<YOUR_DESKTOP_HOST_SIGN_PUB>"
 #
@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-REPO="Austin-Patrician/OPC"
+REPO="sheng96/OPC"
 INSTALL_DIR="/opt/buddy-relay"
 NODE_DIR="/opt/buddy-relay/node"
 SERVICE_NAME="buddy-relay"
@@ -346,7 +346,7 @@ case "$CMD" in
   update)
     source "${INSTALL_DIR}/.env" 2>/dev/null || true
     MIRROR="${BUDDY_GH_MIRROR:-}"
-    RAW_URL="https://github.com/Austin-Patrician/OPC/releases/download/relay-latest/buddy-relay-install.sh"
+    RAW_URL="https://github.com/sheng96/OPC/releases/download/relay-latest/buddy-relay-install.sh"
     URL="${MIRROR:+${MIRROR%/}/}${RAW_URL}"
     curl -fsSL "$URL" | bash -s -- \
       --port "${RELAY_PORT:-8787}" \

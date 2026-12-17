@@ -42,7 +42,7 @@ describe('mobileUpdates', () => {
             draft: false,
             prerelease: false,
             tag_name: 'relay-v0.9.0',
-            html_url: 'https://github.com/Austin-Patrician/OPC/releases/tag/relay-v0.9.0',
+            html_url: 'https://github.com/sheng96/OPC/releases/tag/relay-v0.9.0',
             assets: [
               {
                 name: 'buddy-relay-0.9.0.mjs',
@@ -55,7 +55,7 @@ describe('mobileUpdates', () => {
             draft: false,
             prerelease: false,
             tag_name: 'android-v0.3.1',
-            html_url: 'https://github.com/Austin-Patrician/OPC/releases/tag/android-v0.3.1',
+            html_url: 'https://github.com/sheng96/OPC/releases/tag/android-v0.3.1',
             body: 'Android fix',
             assets: [
               {
@@ -69,7 +69,7 @@ describe('mobileUpdates', () => {
             draft: false,
             prerelease: false,
             tag_name: 'v0.2.8',
-            html_url: 'https://github.com/Austin-Patrician/OPC/releases/tag/v0.2.8',
+            html_url: 'https://github.com/sheng96/OPC/releases/tag/v0.2.8',
             assets: [
               {
                 name: 'Buddy-0.2.8-android.apk',

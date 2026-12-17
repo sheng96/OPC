@@ -50,6 +50,6 @@ linux:
   vendor: Buddy
 publish:
   provider: github
-  owner: Austin-Patrician
+  owner: sheng96
   repo: OPC
   releaseType: release
