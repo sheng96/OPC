@@ -58,7 +58,7 @@ export function AssistantToolsPage() {
       setAppTimeZone(value.timezone);
       setCity(value.weatherCity);
       setCustomCity(Boolean(value.weatherCity && !CITIES.some(([name]) => name === value.weatherCity)));
-      setKeys(value.keys);
+      setKeys(value.keys ?? {});
       setEnabled(value.enabled);
       setProvider(value.configured[value.defaultSearch] && value.enabled[value.defaultSearch]
         ? value.defaultSearch
@@ -86,7 +86,7 @@ export function AssistantToolsPage() {
       });
       setSettings(value);
       setAppTimeZone(value.timezone);
-      setKeys(value.keys);
+      setKeys(value.keys ?? {});
       setMessage(t('settings.assistantTools.saved'));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));

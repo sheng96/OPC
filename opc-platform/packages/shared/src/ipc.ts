@@ -1356,7 +1356,8 @@ export interface AssistantToolsSettings {
   defaultSearch: AssistantSearchProvider;
   enabled: Record<AssistantSearchProvider, boolean>;
   configured: Record<AssistantSearchProvider, boolean>;
-  keys: Partial<Record<AssistantSearchProvider, string>>;
+  // 远程服务端出于安全不回传明文 key，客户端需容忍缺失。
+  keys?: Partial<Record<AssistantSearchProvider, string>>;
 }
 export interface AssistantToolsBridge {
   getSettings(): Promise<AssistantToolsSettings>;
