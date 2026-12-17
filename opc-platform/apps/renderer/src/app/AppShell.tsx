@@ -15,6 +15,8 @@ import { NewChatConfirmModal } from '@/features/chat/ui/NewChatConfirmModal';
 import { OfficePreviewModal } from '@/features/doc-preview/ui/OfficePreviewModal';
 import { SelectionTranslateLayer } from '@/features/translation/ui/SelectionTranslateLayer';
 import { useOnboardingOpen } from '@/features/onboarding/model/onboardingStore';
+import { useAppUpdatesSync } from '@/features/updates/model/useAppUpdates';
+import { AppUpdateModal } from '@/features/updates/ui/AppUpdateModal';
 import { useAppShortcuts } from '@/shared/shortcuts/useAppShortcuts';
 
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
@@ -38,6 +40,7 @@ export function AppShell() {
   if (isChat && outlet) cachedChatOutlet.current = outlet;
   useCompanySync();
   useBillingSync();
+  useAppUpdatesSync();
   const background = useUiPrefs((state) => state.background);
   const themeMode = useUiPrefs((state) => state.themeMode);
   const festivalTheme = useResolvedFestivalTheme();
@@ -120,6 +123,7 @@ export function AppShell() {
       {newChatOpen ? <NewChatConfirmModal onClose={() => setNewChatOpen(false)} /> : null}
       <OfficePreviewModal />
       <SelectionTranslateLayer />
+      <AppUpdateModal />
     </div>
   );
 }

@@ -21,4 +21,20 @@ contextBridge.exposeInMainWorld('opcRemoteLocal', {
       return () => ipcRenderer.removeListener('remote-local:notification-click', handler);
     },
   },
+  updates: {
+    getSnapshot: () => ipcRenderer.invoke('remote-local:updates:getSnapshot'),
+    check: () => ipcRenderer.invoke('remote-local:updates:check'),
+    download: () => ipcRenderer.invoke('remote-local:updates:download'),
+    install: () => ipcRenderer.invoke('remote-local:updates:install'),
+    setAutoCheck: enabled => ipcRenderer.invoke('remote-local:updates:setAutoCheck', enabled),
+    skipVersion: version => ipcRenderer.invoke('remote-local:updates:skipVersion', version),
+    remindLater: hours => ipcRenderer.invoke('remote-local:updates:remindLater', hours),
+    dismissPrompt: () => ipcRenderer.invoke('remote-local:updates:dismissPrompt'),
+    openReleasePage: version => ipcRenderer.invoke('remote-local:updates:openReleasePage', version),
+    onChanged: listener => {
+      const handler = (_event, snapshot) => listener(snapshot);
+      ipcRenderer.on('remote-local:updates:changed', handler);
+      return () => ipcRenderer.removeListener('remote-local:updates:changed', handler);
+    },
+  },
 });

@@ -1,5 +1,5 @@
 import { IPC, type OpcBridge } from '@opc/shared/ipc';
-import type { SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
+import type { AppUpdateSnapshot, SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 
@@ -13,8 +13,21 @@ export interface LocalNotificationsBridge {
   }): Promise<{ ok: boolean; reason?: string }>;
   onClick(listener: (payload: { conversationId?: string }) => void): () => void;
 }
+export interface LocalUpdatesBridge {
+  getSnapshot(): Promise<AppUpdateSnapshot>;
+  check(): Promise<AppUpdateSnapshot>;
+  download(): Promise<AppUpdateSnapshot>;
+  install(): Promise<{ ok: boolean; error?: string }>;
+  setAutoCheck(enabled: boolean): Promise<AppUpdateSnapshot>;
+  skipVersion(version?: string): Promise<AppUpdateSnapshot>;
+  remindLater(hours?: number): Promise<AppUpdateSnapshot>;
+  dismissPrompt(): Promise<AppUpdateSnapshot>;
+  openReleasePage(version?: string): Promise<{ ok: boolean }>;
+  onChanged(listener: (snapshot: AppUpdateSnapshot) => void): () => void;
+}
 export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'> & {
   notifications: LocalNotificationsBridge;
+  updates?: LocalUpdatesBridge;
 };
 declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
 type EventHandler<T> = (event: undefined, payload: T) => void;

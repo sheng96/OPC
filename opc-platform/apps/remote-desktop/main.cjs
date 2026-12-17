@@ -1,5 +1,6 @@
-const { app, BrowserWindow, session, ipcMain, shell, Notification } = require('electron');
+const { app, BrowserWindow, session, ipcMain, shell, Notification, net } = require('electron');
 const path = require('node:path');
+const { createUpdateService } = require('./updater.cjs');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
 app.setName('Buddy Remote');
@@ -56,6 +57,17 @@ app.whenReady().then(() => {
   ipcMain.handle('remote-local:toggleMaximize', event => { const win = ownWindow(event); win.isMaximized() ? win.unmaximize() : win.maximize(); return win.isMaximized(); });
   ipcMain.handle('remote-local:close', event => ownWindow(event).close());
   const activeNotifications = new Set();
+  const updates = createUpdateService({ app, net, shell, getWindows: () => BrowserWindow.getAllWindows() });
+  ipcMain.handle('remote-local:updates:getSnapshot', (event) => { ownWindow(event); return updates.getSnapshot(); });
+  ipcMain.handle('remote-local:updates:check', (event) => { ownWindow(event); return updates.check({ manual: true }); });
+  ipcMain.handle('remote-local:updates:download', (event) => { ownWindow(event); return updates.download(); });
+  ipcMain.handle('remote-local:updates:install', (event) => { ownWindow(event); return updates.install(); });
+  ipcMain.handle('remote-local:updates:setAutoCheck', (event, enabled) => { ownWindow(event); return updates.setAutoCheck(enabled); });
+  ipcMain.handle('remote-local:updates:skipVersion', (event, version) => { ownWindow(event); return updates.skipVersion(version); });
+  ipcMain.handle('remote-local:updates:remindLater', (event, hours) => { ownWindow(event); return updates.remindLater(hours); });
+  ipcMain.handle('remote-local:updates:dismissPrompt', (event) => { ownWindow(event); return updates.dismissPrompt(); });
+  ipcMain.handle('remote-local:updates:openReleasePage', (event, version) => { ownWindow(event); return updates.openReleasePage(version); });
+  void updates.init();
   ipcMain.handle('remote-local:notify', (event, payload) => {
     const win = ownWindow(event);
     if (!Notification.isSupported()) return { ok: false, reason: 'unsupported' };

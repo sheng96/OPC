@@ -23,6 +23,8 @@ await build({
 });
 await copyFile(resolve(here, 'main.cjs'), resolve(stage, 'main.cjs'));
 await copyFile(resolve(here, 'preload.cjs'), resolve(stage, 'preload.cjs'));
+await copyFile(resolve(here, 'updater.cjs'), resolve(stage, 'updater.cjs'));
+await copyFile(resolve(here, 'updatePolicy.cjs'), resolve(stage, 'updatePolicy.cjs'));
 await cp(resolve(here, '../../node_modules/pdfjs-dist/cmaps'), resolve(stage, 'ui/pdfjs/cmaps'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/standard_fonts'), resolve(stage, 'ui/pdfjs/standard_fonts'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/wasm'), resolve(stage, 'ui/pdfjs/wasm'), { recursive: true });

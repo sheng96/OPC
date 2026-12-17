@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
+import policy from './updatePolicy.cjs';
 const here = import.meta.dirname;
 const out = resolve(here, '.checks');
 const root = resolve(here, '../..');
@@ -23,3 +24,33 @@ await build({ configFile: false, resolve: { preserveSymlinks: true }, build: { s
 const { runDesktopTransportChecks } = await import(pathToFileURL(resolve(out, 'checks.mjs')).href);
 console.log(await runDesktopTransportChecks());
 console.log('Remote-only entry/build/package checks passed.');
+
+assert.equal(policy.isDesktopReleaseTag('v0.1.2'), true);
+assert.equal(policy.isDesktopReleaseTag('android-v0.1.2'), false);
+assert.equal(policy.isDesktopReleaseTag('relay-latest'), false);
+assert.equal(policy.compareVersions('0.2.0', '0.1.9'), 1);
+assert.equal(policy.compareVersions('0.1.2', '0.1.2'), 0);
+assert.equal(policy.compareVersions('0.1.2-beta.1', '0.1.2'), -1);
+const releases = [
+  { tag_name: 'v0.1.2', draft: false, prerelease: false, name: 'Buddy 0.1.2', html_url: 'https://github.com/sheng96/OPC/releases/tag/v0.1.2', assets: [
+    { name: 'Buddy-0.1.2-win-x64.exe', size: 128, browser_download_url: 'https://example.test/win.exe', digest: 'sha256:abc' },
+    { name: 'Buddy-0.1.2-mac-arm64.dmg', size: 145, browser_download_url: 'https://example.test/mac.dmg' },
+    { name: 'Buddy-0.1.2-linux-x86_64.AppImage', size: 149, browser_download_url: 'https://example.test/app.AppImage' },
+  ] },
+  { tag_name: 'android-v0.9.0', draft: false, prerelease: false, assets: [] },
+  { tag_name: 'v0.2.0', draft: false, prerelease: true, assets: [] },
+  { tag_name: 'v0.1.3', draft: true, prerelease: false, assets: [] },
+];
+const newest = policy.selectNewestRelease(releases, '0.1.1');
+assert.equal(newest?.version, '0.1.2');
+assert.equal(policy.selectNewestRelease(releases, '0.1.2'), null);
+assert.equal(policy.selectPlatformAsset(newest, { platform: 'win32', arch: 'x64' })?.name, 'Buddy-0.1.2-win-x64.exe');
+assert.equal(policy.selectPlatformAsset(newest, { platform: 'darwin', arch: 'arm64' })?.name, 'Buddy-0.1.2-mac-arm64.dmg');
+assert.equal(policy.selectPlatformAsset(newest, { platform: 'linux', arch: 'x64' })?.name, 'Buddy-0.1.2-linux-x86_64.AppImage');
+assert.equal(policy.resolveInstallMode({ platform: 'win32', packaged: true }), 'auto');
+assert.equal(policy.resolveInstallMode({ platform: 'darwin', packaged: true }), 'manual-dmg');
+assert.equal(policy.resolveInstallMode({ platform: 'linux', packaged: true, appImagePath: '/tmp/a.AppImage' }), 'auto');
+assert.equal(policy.resolveInstallMode({ platform: 'linux', packaged: true }), 'release-page');
+assert.equal(policy.resolveInstallMode({ platform: 'win32', packaged: false }), 'release-page');
+assert.deepEqual(policy.sanitizeUpdatePrefs({ autoCheck: 'x', skippedVersion: ' 0.1.2 ', remindAfter: 'later' }), { autoCheck: true, skippedVersion: '0.1.2', remindAfter: null });
+console.log('Desktop update policy checks passed.');

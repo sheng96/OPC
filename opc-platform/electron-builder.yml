@@ -10,6 +10,8 @@ asar: true
 files:
   - 'main.cjs'
   - 'preload.cjs'
+  - 'updater.cjs'
+  - 'updatePolicy.cjs'
   - 'ui/**/*'
   - '!**/node_modules/**'
 mac:
