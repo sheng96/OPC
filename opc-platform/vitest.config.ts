@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    setupFiles: ['./vitest.setup.ts'],
     include: [
       'apps/renderer/src/**/*.test.ts',
       // Components are tested by rendering to static markup (react-dom/server), which
