@@ -60,6 +60,14 @@ describe('desktop service forwarding', () => {
     expect(setKey).toHaveBeenCalledWith('provider','secret','voice'); expect(invalidateAllHarnesses).toHaveBeenCalledOnce(); expect(onModelsChanged).toHaveBeenCalledOnce();
     await expect(api.invoke({channel:'models:setKey',args:['provider','secret','bad']},'desktop')).rejects.toMatchObject({code:'INVALID_PARAMS'});
   });
+  it('forwards model API overrides and refreshes live harnesses', async () => {
+    const setModelApi = vi.fn(() => [provider]); const invalidateAllHarnesses = vi.fn(); const onModelsChanged = vi.fn();
+    const api = createDesktopApi({models:{setModelApi},work:{invalidateAllHarnesses},onModelsChanged});
+    expect(await api.invoke({channel:'models:setModelApi',args:['provider','model','google-interactions']},'desktop')).toEqual([provider]);
+    expect(setModelApi).toHaveBeenCalledWith('provider','model','google-interactions');
+    expect(invalidateAllHarnesses).toHaveBeenCalledOnce(); expect(onModelsChanged).toHaveBeenCalledOnce();
+    await expect(api.invoke({channel:'models:setModelApi',args:['provider','model',42]},'desktop')).rejects.toMatchObject({code:'INVALID_PARAMS'});
+  });
   it('blocks filesystem attachment bypass', async () => {
     const sendMessage = vi.fn(); const api = createDesktopApi({chat:{sendMessage}});
     await expect(api.invoke({channel:'chat:sendMessage',args:[{conversationId:'c',text:'t',attachments:[{path:'/etc/passwd'}]}]},'desktop')).rejects.toMatchObject({code:'SERVICE_UNAVAILABLE'}); expect(sendMessage).not.toHaveBeenCalled();

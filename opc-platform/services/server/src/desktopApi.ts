@@ -125,6 +125,7 @@ const routes = {
   'models:setCompaction': ['models', 'setCompaction', 'o'],
   'models:setModelContext': ['models', 'setModelContext', 'ssn'],
   'models:setModels': ['models', 'setModels', 'sa'],
+  'models:setModelApi': ['models', 'setModelApi', 'sss'],
   'models:setModelPricing': ['models', 'setModelPricing', 'sso'],
   'models:applyBuiltinPricing': ['models', 'applyBuiltinPricing', 's'],
   'models:getThinking': ['models', 'getThinking', ''],
@@ -267,7 +268,7 @@ export function createDesktopApi(deps: DesktopApiDeps) {
       // Desktop may write trusted configuration, but remote reads never return plaintext credentials.
       result = Object.fromEntries(Object.entries(result).filter(([key]) => key !== "keys"));
     }
-    if (channel.startsWith("models:") && /:(saveProvider|removeProvider|setKey|addModel|setDefault|setModels|setModelPricing|applyBuiltinPricing|setModelContext)$/.test(channel)) {
+    if (channel.startsWith("models:") && /:(saveProvider|removeProvider|setKey|addModel|setDefault|setModels|setModelApi|setModelPricing|applyBuiltinPricing|setModelContext)$/.test(channel)) {
       if (deps.work?.invalidateAllHarnesses) await deps.work.invalidateAllHarnesses(); await deps.onModelsChanged?.();
     }
     if (channel === "extensions:setEnabled" || channel === "skills:setEnabled") await deps.work?.invalidateAllHarnesses?.();

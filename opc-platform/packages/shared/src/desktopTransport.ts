@@ -63,6 +63,7 @@ export const DESKTOP_BUSINESS_CHANNELS = [
   'models:setCompaction',
   'models:setModelContext',
   'models:setModels',
+  'models:setModelApi',
   'models:setModelPricing',
   'models:applyBuiltinPricing',
   'models:getThinking',
