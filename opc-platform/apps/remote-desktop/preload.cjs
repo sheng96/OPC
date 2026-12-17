@@ -13,4 +13,12 @@ contextBridge.exposeInMainWorld('opcRemoteLocal', {
     toggleMaximize: () => ipcRenderer.invoke('remote-local:toggleMaximize'),
     close: () => ipcRenderer.invoke('remote-local:close'),
   },
+  notifications: {
+    show: payload => ipcRenderer.invoke('remote-local:notify', payload),
+    onClick: listener => {
+      const handler = (_event, payload) => listener(payload);
+      ipcRenderer.on('remote-local:notification-click', handler);
+      return () => ipcRenderer.removeListener('remote-local:notification-click', handler);
+    },
+  },
 });

@@ -610,7 +610,8 @@
       "attentionLabel": "任务栏 / Dock 提醒",
       "attentionHintWin": "窗口在后台收到通知时闪烁任务栏高亮图标，切回窗口后自动清除。",
       "attentionHintMac": "在 Dock 图标展示未读角标，并在遇到阻塞审批或异常告警时轻弹提醒。",
-      "attentionHintGeneric": "窗口失焦收到通知时更新应用未读徽标，切回窗口后自动清零。"
+      "attentionHintGeneric": "窗口失焦收到通知时更新应用未读徽标，切回窗口后自动清零。",
+      "replyFallback": "发来一条新消息，点击查看。"
     },
     "assistantTools": {
       "description": "为 Router 和 Worker 配置时间、天气、联网检索与计算能力。",

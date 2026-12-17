@@ -610,7 +610,8 @@
       "attentionLabel": "Taskbar / Dock attention cue",
       "attentionHintWin": "Flash the Windows taskbar button when background notifications arrive and clear automatically on focus.",
       "attentionHintMac": "Show unread badge counts on the Dock icon and bounce gently for blocking approvals or errors.",
-      "attentionHintGeneric": "Update the app badge counter on background alerts and reset on window focus."
+      "attentionHintGeneric": "Update the app badge counter on background alerts and reset on window focus.",
+      "replyFallback": "Sent you a new message. Click to view."
     },
     "assistantTools": {
       "description": "Configure time, weather, web research and calculation tools for Router and Workers.",

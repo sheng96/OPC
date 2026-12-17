@@ -3,7 +3,13 @@ import type { SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 
-export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'>;
+export interface LocalNotificationsBridge {
+  show(input: { title: string; body: string; conversationId?: string }): Promise<{ ok: boolean; reason?: string }>;
+  onClick(listener: (payload: { conversationId?: string }) => void): () => void;
+}
+export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'> & {
+  notifications: LocalNotificationsBridge;
+};
 declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
 type EventHandler<T> = (event: undefined, payload: T) => void;
 

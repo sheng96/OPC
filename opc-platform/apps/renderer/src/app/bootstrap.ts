@@ -2,6 +2,9 @@ import { IpcChatTransport } from '@/shared/api/ipcTransport';
 import { setChatTransport } from '@/shared/api/chatTransport';
 import { IpcWorkTransport } from '@/shared/api/ipcWorkTransport';
 import { setWorkTransport } from '@/shared/api/workTransport';
+import { installDesktopReplyNotifier } from './desktopReplyNotifier';
+
+let stopReplyNotifier: (() => void) | null = null;
 
 /**
  * Composition root for data plumbing.
@@ -21,4 +24,6 @@ export function bootstrap(): void {
 
   setChatTransport(new IpcChatTransport(bridge));
   setWorkTransport(new IpcWorkTransport(bridge.work));
+  stopReplyNotifier?.();
+  stopReplyNotifier = installDesktopReplyNotifier(bridge);
 }

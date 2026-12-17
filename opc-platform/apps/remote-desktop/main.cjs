@@ -1,8 +1,9 @@
-const { app, BrowserWindow, session, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, session, ipcMain, shell, Notification } = require('electron');
 const path = require('node:path');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
 app.setName('Buddy Remote');
+app.setAppUserModelId('com.buddy.remote');
 const smoke = process.argv.includes('--remote-smoke');
 const userData = smoke ? mkdtempSync(path.join(app.getPath('temp'), 'buddy-check-')) : path.join(app.getPath('appData'), 'Buddy Remote');
 mkdirSync(userData, { recursive: true });
@@ -32,6 +33,7 @@ function openWindow() {
     });
   }
   void win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  return win;
 }
 
 app.whenReady().then(() => {
@@ -52,6 +54,33 @@ app.whenReady().then(() => {
   ipcMain.handle('remote-local:minimize', event => ownWindow(event).minimize());
   ipcMain.handle('remote-local:toggleMaximize', event => { const win = ownWindow(event); win.isMaximized() ? win.unmaximize() : win.maximize(); return win.isMaximized(); });
   ipcMain.handle('remote-local:close', event => ownWindow(event).close());
+  const activeNotifications = new Set();
+  ipcMain.handle('remote-local:notify', (event, payload) => {
+    const win = ownWindow(event);
+    if (!Notification.isSupported()) return { ok: false, reason: 'unsupported' };
+    const title = typeof payload?.title === 'string' ? payload.title.trim() : '';
+    const body = typeof payload?.body === 'string' ? payload.body.trim() : '';
+    const conversationId = typeof payload?.conversationId === 'string' && payload.conversationId ? payload.conversationId : undefined;
+    if (!title || !body) return { ok: false, reason: 'invalid' };
+    const notification = new Notification({ title: title.slice(0, 120), body: body.slice(0, 240) });
+    const release = () => activeNotifications.delete(notification);
+    notification.on('click', () => {
+      release();
+      const target = win.isDestroyed() ? openWindow() : win;
+      if (target.isMinimized()) target.restore();
+      target.show();
+      target.focus();
+      if (conversationId) {
+        if (target.webContents.isLoading()) target.webContents.once('did-finish-load', () => target.webContents.send('remote-local:notification-click', { conversationId }));
+        else target.webContents.send('remote-local:notification-click', { conversationId });
+      }
+    });
+    notification.on('close', release);
+    notification.on('failed', release);
+    activeNotifications.add(notification);
+    notification.show();
+    return { ok: true };
+  });
   session.defaultSession.setPermissionRequestHandler((_view, permission, callback) => {
     callback(['clipboard-sanitized-write', 'local-network-access', 'loopback-network'].includes(permission));
   });
