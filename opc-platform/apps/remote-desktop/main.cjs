@@ -49,6 +49,9 @@ function openWindow() {
   const win = new BrowserWindow({
     title: 'Buddy Remote', width: 1280, height: 860, minWidth: 960, minHeight: 650,
     autoHideMenuBar: true,
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 6 } }
+      : { titleBarStyle: 'hidden' }),
     show: !smoke,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
   });

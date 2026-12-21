@@ -79,6 +79,7 @@ function createBrowserCapability(options = {}) {
       minHeight: 480,
       autoHideMenuBar: true,
       webPreferences: {
+        partition: 'persist:buddy-browser',
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
