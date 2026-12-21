@@ -1,7 +1,7 @@
 {
   "name": "opc-platform",
   "productName": "Buddy",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Buddy Remote — client for a self-hosted AI assistant server",
   "homepage": "https://github.com/sheng96/OPC",
   "author": "Buddy Contributors <buddy@users.noreply.github.com>",
