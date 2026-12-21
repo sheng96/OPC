@@ -1,12 +1,22 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('opcRemoteLocal', {
   platform: process.platform,
+  ipc: {
+    invoke: (channel, ...args) => ipcRenderer.invoke('remote-local:invoke', channel, args),
+    on: (channel, listener) => {
+      const handler = (_event, message) => {
+        if (message && message.channel === channel) listener(message.payload);
+      };
+      ipcRenderer.on('remote-local:event', handler);
+      return () => ipcRenderer.removeListener('remote-local:event', handler);
+    },
+  },
   app: {
     getInfo: () => ipcRenderer.invoke('remote-local:appInfo'),
     openExternal: url => ipcRenderer.invoke('remote-local:openExternal', url),
     openLocalPath: () => Promise.reject(new Error('远程客户端不支持打开服务器本机路径。')),
     revealLocalPath: () => Promise.reject(new Error('远程客户端不支持定位服务器本机路径。')),
-    getFavicon: () => Promise.reject(new Error('本机桥不提供网站图标服务。')),
+    getFavicon: raw => ipcRenderer.invoke('remote-local:invoke', 'app:getFavicon', [raw]),
   },
   window: {
     minimize: () => ipcRenderer.invoke('remote-local:minimize'),

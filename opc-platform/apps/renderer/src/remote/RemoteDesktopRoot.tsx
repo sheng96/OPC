@@ -16,7 +16,7 @@ function requireLocalBridge(): LocalDesktopBridge {
 
 export function RemoteDesktopRoot() {
   const remote = useMemo(() => new RemoteOpcBridge(), []);
-  const rpc = useMemo(() => new DesktopRpcTransport(remote), [remote]);
+  const rpc = useMemo(() => new DesktopRpcTransport(remote, window.opcRemoteLocal), [remote]);
   const [connection, setConnection] = useState(() => remote.getState());
   const [readyEpoch, setReadyEpoch] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);

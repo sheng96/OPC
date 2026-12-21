@@ -85,6 +85,7 @@ import type {
   RemotePairingCodeView,
   RemoteServerDevicesView,
 } from "@opc/shared/domain";
+import type { ShortcutSnapshot } from "@opc/shared/shortcuts";
 import type { DesktopRpcTransport, LocalDesktopBridge } from "./desktopRpcTransport";
 type IpcRendererEvent = undefined;
 
@@ -112,6 +113,29 @@ const bridge: OpcBridge = {
     minimize: () => local.window.minimize(),
     toggleMaximize: () => local.window.toggleMaximize(),
     close: () => local.window.close(),
+  },
+  shortcuts: {
+    get: () => ipcRenderer.invoke(IPC.shortcuts.get) as Promise<ShortcutSnapshot>,
+    update: (patch) =>
+      ipcRenderer.invoke(IPC.shortcuts.update, patch) as Promise<ShortcutSnapshot>,
+    reset: () => ipcRenderer.invoke(IPC.shortcuts.reset) as Promise<ShortcutSnapshot>,
+    setGlobalSuspended: (suspended: boolean) =>
+      ipcRenderer.invoke(IPC.shortcuts.setGlobalSuspended, suspended) as Promise<void>,
+    onChanged: (listener) => {
+      const handler = (_event: IpcRendererEvent, snapshot: ShortcutSnapshot) =>
+        listener(snapshot);
+      ipcRenderer.on(IPC.shortcuts.changedEvent, handler);
+      return () => {
+        ipcRenderer.off(IPC.shortcuts.changedEvent, handler);
+      };
+    },
+    onSummoned: (listener: () => void) => {
+      const handler = () => listener();
+      ipcRenderer.on(IPC.shortcuts.summonedEvent, handler);
+      return () => {
+        ipcRenderer.off(IPC.shortcuts.summonedEvent, handler);
+      };
+    },
   },
   network: {
     get: () => ipcRenderer.invoke(IPC.network.get) as Promise<ProxyConfig>,
@@ -856,7 +880,10 @@ const bridge: OpcBridge = {
   wallpaper: {
     choose: () => ipcRenderer.invoke(IPC.wallpaper.choose),
     importFile: (sourcePath: string) => ipcRenderer.invoke(IPC.wallpaper.importFile, sourcePath),
-    importDroppedFile: (_file: File) => ipcRenderer.unsupported(IPC.wallpaper.importFile),
+    importDroppedFile: async (_file: File) => {
+      const bytes = new Uint8Array(await _file.arrayBuffer());
+      return ipcRenderer.localInvoke('wallpaper:importBytes', { name: _file.name, bytes });
+    },
     savePoster: (input: {
       filename: string;
       dataUrl: string;

@@ -12,6 +12,11 @@ files:
   - 'preload.cjs'
   - 'updater.cjs'
   - 'updatePolicy.cjs'
+  - 'shortcuts.cjs'
+  - 'wallpaper.cjs'
+  - 'tray.cjs'
+  - 'favicon.cjs'
+  - 'assets/**/*'
   - 'ui/**/*'
   - '!**/node_modules/**'
 mac:

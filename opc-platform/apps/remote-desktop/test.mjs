@@ -2,8 +2,13 @@ import { build } from 'vite';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import policy from './updatePolicy.cjs';
+import shortcuts from './shortcuts.cjs';
+import wallpaper from './wallpaper.cjs';
+import favicon from './favicon.cjs';
 const here = import.meta.dirname;
 const out = resolve(here, '.checks');
 const root = resolve(here, '../..');
@@ -54,3 +59,63 @@ assert.equal(policy.resolveInstallMode({ platform: 'linux', packaged: true }), '
 assert.equal(policy.resolveInstallMode({ platform: 'win32', packaged: false }), 'release-page');
 assert.deepEqual(policy.sanitizeUpdatePrefs({ autoCheck: 'x', skippedVersion: ' 0.1.2 ', remindAfter: 'later' }), { autoCheck: true, skippedVersion: '0.1.2', remindAfter: null });
 console.log('Desktop update policy checks passed.');
+
+assert.ok(builder.includes("'shortcuts.cjs'"));
+assert.ok(builder.includes("'wallpaper.cjs'"));
+assert.ok(builder.includes("'tray.cjs'"));
+assert.ok(builder.includes("'favicon.cjs'"));
+assert.ok(builder.includes("assets/**/*"));
+const preloadSource = await readFile(resolve(here, 'preload.cjs'), 'utf8');
+assert.ok(preloadSource.includes('remote-local:invoke'));
+assert.equal(shortcuts.normalizeShortcutCombo('ctrl+shift+n'), 'Mod+Shift+N');
+assert.equal(shortcuts.isValidAppShortcutCombo('Mod+Shift+N'), true);
+assert.equal(shortcuts.isValidAppShortcutCombo('Mod+C'), false);
+assert.equal(shortcuts.toElectronAccelerator('Alt+Shift+B'), 'Alt+Shift+B');
+const prefDir = await mkdtemp(join(tmpdir(), 'buddy-shortcuts-'));
+try {
+  const snapshots = [];
+  const service = shortcuts.createShortcutService({
+    prefsPath: join(prefDir, 'shortcuts.json'),
+    isHeadless: true,
+    onChanged: snapshot => snapshots.push(snapshot),
+  });
+  const initial = service.getSnapshot();
+  assert.equal(initial.globalSummon.accelerator, 'Alt+Shift+B');
+  const updated = service.update({ bindings: { goChat: 'Mod+Shift+1' }, globalSummon: { enabled: false } });
+  assert.equal(updated.bindings.goChat, 'Mod+Shift+1');
+  assert.equal(updated.globalSummon.enabled, false);
+  assert.throws(() => service.update({ bindings: { goChat: 'Mod+C' } }), /无效或系统保留/);
+  const reloaded = shortcuts.createShortcutService({ prefsPath: join(prefDir, 'shortcuts.json'), isHeadless: true });
+  assert.equal(reloaded.getSnapshot().bindings.goChat, 'Mod+Shift+1');
+  assert.equal(service.reset().bindings.goChat, undefined);
+  service.dispose(); reloaded.dispose();
+  assert.ok(snapshots.length >= 2);
+} finally {
+  await rm(prefDir, { recursive: true, force: true });
+}
+assert.equal(wallpaper.resolveWallpaperAssetPath('/tmp/wp', '../secret.png'), null);
+assert.equal(wallpaper.resolveWallpaperAssetPath('/tmp/wp', 'wp-abc.png'), '/tmp/wp/wp-abc.png');
+assert.deepEqual(wallpaper.parseByteRange('bytes=0-3', 10), { invalid: false, start: 0, end: 3 });
+assert.deepEqual(wallpaper.parseByteRange('bytes=8-', 10), { invalid: false, start: 8, end: 9 });
+const wpDir = await mkdtemp(join(tmpdir(), 'buddy-wp-'));
+try {
+  const source = join(wpDir, 'source.png');
+  await writeFile(source, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const store = wallpaper.createWallpaperService(join(wpDir, 'store'));
+  const imported = await store.importFromPath(source);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.asset.mediaKind, 'image');
+  assert.equal(store.getCurrent()?.filename, imported.asset.filename);
+  const withPoster = store.savePoster({ filename: imported.asset.filename, dataUrl: 'data:image/webp;base64,aGVsbG8=', width: 12, height: 8 });
+  assert.ok(withPoster?.posterFilename?.endsWith('.webp'));
+  assert.equal(store.clear().ok, true);
+  assert.equal(store.getCurrent(), null);
+  assert.equal((await store.importFromPath(join(wpDir, 'missing.png'))).ok, false);
+} finally {
+  await rm(wpDir, { recursive: true, force: true });
+}
+assert.equal(favicon.normalizeFaviconHost('https://github.com/foo'), 'github.com');
+assert.equal(favicon.normalizeFaviconHost('localhost'), null);
+assert.equal(favicon.normalizeFaviconHost('http://192.168.1.2'), null);
+assert.equal(favicon.normalizeFaviconHost('10.0.0.1'), null);
+console.log('Desktop local feature checks passed.');

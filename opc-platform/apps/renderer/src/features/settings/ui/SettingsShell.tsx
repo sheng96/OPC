@@ -16,6 +16,7 @@ import { WorkspaceRulesPage } from './pages/WorkspaceRulesPage';
 import { ConsolidationPage } from './pages/ConsolidationPage';
 import { TriagePage } from './pages/TriagePage';
 import { AssistantToolsPage } from './pages/AssistantToolsPage';
+import { ShortcutsPage } from './pages/ShortcutsPage';
 
 const AboutPage = lazy(() =>
   import('./pages/AboutPage').then((mod) => ({ default: mod.AboutPage })),
@@ -149,6 +150,7 @@ export function SettingsShell() {
       pages: [
         { id: 'appearance', label: t('settings.page.appearance') },
         { id: 'notifications', label: t('settings.page.notifications') },
+        { id: 'shortcuts', label: t('settings.page.shortcuts') },
         { id: 'remote', label: t('settings.page.remote') },
         { id: 'company', label: t('settings.page.company') },
         { id: 'billing', label: t('settings.page.billing') },
@@ -257,6 +259,8 @@ export function SettingsShell() {
         return <AppearancePage />;
       case 'notifications':
         return <NotificationsPage />;
+      case 'shortcuts':
+        return <ShortcutsPage />;
       case 'company':
         return <CompanyPage />;
       case 'billing':

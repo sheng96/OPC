@@ -1,4 +1,5 @@
 import type { FestivalThemeId } from "./themePresets";
+import type { ShortcutSettingsPatch, ShortcutSnapshot } from "./shortcuts";
 import type {
   Agent,
   BillingSettings,
@@ -367,6 +368,14 @@ export const IPC = {
     minimize: "window:minimize",
     toggleMaximize: "window:toggleMaximize",
     close: "window:close",
+  },
+  shortcuts: {
+    get: "shortcuts:get",
+    update: "shortcuts:update",
+    reset: "shortcuts:reset",
+    setGlobalSuspended: "shortcuts:setGlobalSuspended",
+    changedEvent: "shortcuts:changed",
+    summonedEvent: "shortcuts:summoned",
   },
   network: {
     get: "network:get",
@@ -1540,6 +1549,15 @@ export interface LocalPathActionResult {
   error?: string;
 }
 
+export interface ShortcutsBridge {
+  get(): Promise<ShortcutSnapshot>;
+  update(patch: ShortcutSettingsPatch): Promise<ShortcutSnapshot>;
+  reset(): Promise<ShortcutSnapshot>;
+  setGlobalSuspended(suspended: boolean): Promise<void>;
+  onChanged(listener: (snapshot: ShortcutSnapshot) => void): () => void;
+  onSummoned(listener: () => void): () => void;
+}
+
 export interface OpcBridge {
   readonly platform: string;
   readonly isElectron: true;
@@ -1555,6 +1573,7 @@ export interface OpcBridge {
     toggleMaximize(): Promise<boolean>;
     close(): Promise<void>;
   };
+  shortcuts: ShortcutsBridge;
   network: NetworkBridge;
   assistantTools: AssistantToolsBridge;
   runtime: RuntimeBridge;

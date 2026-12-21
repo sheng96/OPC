@@ -306,6 +306,7 @@ const ZH_CONTENT: GuideLocaleContent = {
       targets: [
         { label: '外观与语言', to: '/settings?page=appearance' },
         { label: '桌面通知', to: '/settings?page=notifications' },
+        { label: '快捷键', to: '/settings?page=shortcuts' },
       ],
     },
     {
@@ -976,6 +977,7 @@ const EN_CONTENT: GuideLocaleContent = {
       targets: [
         { label: 'Appearance', to: '/settings?page=appearance' },
         { label: 'Desktop notifications', to: '/settings?page=notifications' },
+        { label: 'Shortcuts', to: '/settings?page=shortcuts' },
       ],
     },
     {

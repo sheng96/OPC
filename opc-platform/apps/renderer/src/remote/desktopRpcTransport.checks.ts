@@ -64,6 +64,25 @@ export async function runDesktopTransportChecks() {
   const bridge = createRemoteDesktopBridge(rpc, local as unknown as Parameters<typeof createRemoteDesktopBridge>[1]);
   await bridge.window.minimize(); await bridge.app.getInfo(); assert.deepEqual(localCalls, ['minimize', 'info']);
   assert.throws(() => bridge.speech.pushAudio('session', bytes), /不支持实时音频流/);
+  const localInvokes: Array<{ channel: string; args: unknown[] }> = [];
+  let localListener: ((payload: unknown) => void) | undefined;
+  const localIpc = {
+    invoke: async (channel: string, ...args: unknown[]) => { localInvokes.push({ channel, args }); return channel === IPC.wallpaper.getCurrent ? { filename: 'wp.png' } : channel === IPC.app.getFavicon ? 'data:image/png;base64,AA==' : { ok: true }; },
+    on: (_channel: string, listener: (payload: unknown) => void) => { localListener = listener; return () => { localListener = undefined; }; },
+  };
+  const localRpc = new DesktopRpcTransport(fake, { ...(local as object), ipc: localIpc } as unknown as ConstructorParameters<typeof DesktopRpcTransport>[1]);
+  assert.deepEqual(await localRpc.invoke(IPC.wallpaper.getCurrent), { filename: 'wp.png' });
+  assert.equal(await localRpc.invoke(IPC.app.getFavicon, 'github.com'), 'data:image/png;base64,AA==');
+  assert.deepEqual(localInvokes.map(entry => entry.channel), [IPC.wallpaper.getCurrent, IPC.app.getFavicon]);
+  let shortcutEvent: unknown;
+  const shortcutHandler = (_event: undefined, payload: unknown) => { shortcutEvent = payload; };
+  localRpc.on(IPC.shortcuts.changedEvent, shortcutHandler);
+  localListener?.({ globalRegistered: true });
+  assert.deepEqual(shortcutEvent, { globalRegistered: true });
+  localRpc.off(IPC.shortcuts.changedEvent, shortcutHandler);
+  assert.equal(localListener, undefined);
+  await assert.rejects(localRpc.invoke(IPC.desktop.install), /不支持本机能力/);
+  localRpc.dispose();
   rpc.dispose();
   return 'Desktop transport checks passed: RPC envelope, binary/undefined codec, events/unsubscribe, native refusal, signed media, relay media, attachment send routing, local window bridge, unsupported audio.';
 }

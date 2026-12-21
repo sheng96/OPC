@@ -5,6 +5,7 @@
 export const SETTINGS_PAGE_IDS = [
   'appearance',
   'notifications',
+  'shortcuts',
   'company',
   'billing',
   'usage',

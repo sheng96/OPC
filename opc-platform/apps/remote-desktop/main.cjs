@@ -1,6 +1,10 @@
-const { app, BrowserWindow, session, ipcMain, shell, Notification, net } = require('electron');
+const { app, BrowserWindow, session, ipcMain, shell, Notification, net, powerMonitor } = require('electron');
 const path = require('node:path');
 const { createUpdateService } = require('./updater.cjs');
+const { createShortcutService } = require('./shortcuts.cjs');
+const { createWallpaperService, registerWallpaperScheme, handleWallpaperProtocol } = require('./wallpaper.cjs');
+const { createMainWindowTray } = require('./tray.cjs');
+const { createFaviconService } = require('./favicon.cjs');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
 app.setName('Buddy Remote');
@@ -9,6 +13,35 @@ const smoke = process.argv.includes('--remote-smoke');
 const userData = smoke ? mkdtempSync(path.join(app.getPath('temp'), 'buddy-check-')) : path.join(app.getPath('appData'), 'Buddy Remote');
 mkdirSync(userData, { recursive: true });
 app.setPath('userData', userData);
+registerWallpaperScheme();
+
+const assetPath = name => path.join(__dirname, 'assets', name);
+let mainWindow = null;
+let shortcutService = null;
+let wallpapers = null;
+let tray = null;
+let favicons = null;
+let wallpaperPowerState = {
+  windowVisible: true,
+  windowFocused: true,
+  windowMinimized: false,
+  systemSuspended: false,
+  onBattery: false,
+};
+
+function broadcastLocal(channel, payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('remote-local:event', { channel, payload });
+  }
+}
+
+function showMainWindow() {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : openWindow();
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+  return win;
+}
 
 function openWindow() {
   const win = new BrowserWindow({
@@ -17,6 +50,7 @@ function openWindow() {
     show: !smoke,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
   });
+  mainWindow = win;
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   if (smoke) {
@@ -26,7 +60,7 @@ function openWindow() {
     const timer = setTimeout(() => app.exit(1), 20000);
     win.webContents.once('did-finish-load', async () => {
       const ok = await win.webContents.executeJavaScript(
-        "new Promise(resolve => setTimeout(() => resolve(!!document.querySelector('input[type=url]') && !!crypto.subtle), 1200))",
+        "new Promise(resolve => setTimeout(() => resolve(!!document.querySelector('input[type=url]') && !!crypto.subtle && !!window.opcRemoteLocal?.ipc), 1200))",
       );
       console.log('Remote desktop connection screen / WebCrypto:', ok);
       clearTimeout(timer);
@@ -34,8 +68,30 @@ function openWindow() {
     });
   }
   win.on('focus', () => win.flashFrame(false));
+  attachWindowState(win);
+  tray?.attachWindow(win);
+  win.on('closed', () => { if (mainWindow === win) mainWindow = null; });
   void win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   return win;
+}
+
+function publishPowerState(patch) {
+  const next = { ...wallpaperPowerState, ...patch };
+  const changed = Object.keys(next).some(key => next[key] !== wallpaperPowerState[key]);
+  if (!changed) return;
+  wallpaperPowerState = next;
+  broadcastLocal('wallpaper:powerState', next);
+}
+
+function attachWindowState(win) {
+  const visible = () => win.isVisible();
+  const focused = () => win.isFocused();
+  const minimized = () => win.isMinimized();
+  const sync = () => publishPowerState({ windowVisible: visible(), windowFocused: focused(), windowMinimized: minimized() });
+  for (const event of ['focus', 'blur', 'minimize', 'restore', 'hide', 'show']) win.on(event, sync);
+  win.on('hide', () => publishPowerState({ windowVisible: false, windowFocused: false }));
+  win.on('show', () => publishPowerState({ windowVisible: true }));
+  sync();
 }
 
 app.whenReady().then(() => {
@@ -44,6 +100,75 @@ app.whenReady().then(() => {
     if (!win || event.senderFrame !== event.sender.mainFrame) throw new Error('Unauthorized local window request');
     return win;
   };
+  wallpapers = createWallpaperService(path.join(userData, 'wallpapers'));
+  favicons = createFaviconService({ net });
+  handleWallpaperProtocol(session.defaultSession, path.join(userData, 'wallpapers'));
+  shortcutService = createShortcutService({
+    prefsPath: path.join(userData, 'shortcut-prefs.json'),
+    isHeadless: smoke,
+    onSummon: () => {
+      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      if (win && win.isVisible() && !win.isMinimized() && win.isFocused()) {
+        win.minimize();
+        return;
+      }
+      if (process.platform === 'darwin') app.focus({ steal: true });
+      const target = showMainWindow();
+      target.webContents.send('remote-local:event', { channel: 'shortcuts:summoned', payload: undefined });
+    },
+    onChanged: snapshot => broadcastLocal('shortcuts:changed', snapshot),
+  });
+  if (!smoke) {
+    const trayIconPath = process.platform === 'win32' ? assetPath('icon.ico') : process.platform === 'darwin' ? assetPath('trayTemplate.png') : assetPath('icon.png');
+    tray = createMainWindowTray({
+      platform: process.platform,
+      iconPath: trayIconPath,
+      locale: app.getLocale(),
+      showWindow: showMainWindow,
+    });
+  }
+  const localHandlers = {
+    'shortcuts:get': () => shortcutService.getSnapshot(),
+    'shortcuts:update': (_event, args) => shortcutService.update(args[0]),
+    'shortcuts:reset': () => shortcutService.reset(),
+    'shortcuts:setGlobalSuspended': (_event, args) => {
+      if (typeof args[0] !== 'boolean') throw new Error('shortcuts:setGlobalSuspended 参数非法');
+      shortcutService.setGlobalSuspended(args[0]);
+    },
+    'wallpaper:choose': (event) => wallpapers.choose(ownWindow(event)),
+    'wallpaper:importFile': (_event, args) => {
+      if (typeof args[0] !== 'string' || !args[0].trim()) throw new Error('wallpaper:importFile 需要文件路径');
+      return wallpapers.importFromPath(args[0]);
+    },
+    'wallpaper:importBytes': (_event, args) => {
+      const input = args[0] || {};
+      return wallpapers.importBytes({ name: input.name, bytes: Buffer.from(input.bytes ?? []) });
+    },
+    'wallpaper:savePoster': (_event, args) => {
+      const input = args[0];
+      if (!input || typeof input.filename !== 'string' || typeof input.dataUrl !== 'string') {
+        throw new Error('wallpaper:savePoster 参数缺少 filename/dataUrl');
+      }
+      return wallpapers.savePoster({
+        filename: input.filename,
+        dataUrl: input.dataUrl,
+        ...(typeof input.width === 'number' ? { width: input.width } : {}),
+        ...(typeof input.height === 'number' ? { height: input.height } : {}),
+        ...(typeof input.durationSec === 'number' ? { durationSec: input.durationSec } : {}),
+      });
+    },
+    'wallpaper:getCurrent': () => wallpapers.getCurrent(),
+    'wallpaper:clear': () => wallpapers.clear(),
+    'wallpaper:getPowerState': () => wallpaperPowerState,
+    'app:getFavicon': (_event, args) => favicons.getFavicon(args[0]),
+  };
+  ipcMain.handle('remote-local:invoke', async (event, channel, args) => {
+    ownWindow(event);
+    if (typeof channel !== 'string' || !Array.isArray(args)) throw new Error('Invalid local invoke request');
+    const handler = Object.prototype.hasOwnProperty.call(localHandlers, channel) ? localHandlers[channel] : null;
+    if (!handler) throw new Error(`当前版本不支持本机能力：${channel}`);
+    return handler(event, args);
+  });
   ipcMain.handle('remote-local:appInfo', event => {
     ownWindow(event);
     return { name: app.getName(), version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged, userDataPath: app.getPath('userData'), versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node } };
@@ -101,9 +226,35 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_view, permission, callback) => {
     callback(['clipboard-sanitized-write', 'local-network-access', 'loopback-network'].includes(permission));
   });
+
+  const onSuspend = () => publishPowerState({ systemSuspended: true });
+  const onResume = () => publishPowerState({ systemSuspended: false });
+  const onLock = () => publishPowerState({ systemSuspended: true, windowFocused: false });
+  const onUnlock = () => publishPowerState({ systemSuspended: false });
+  const onBattery = () => publishPowerState({ onBattery: true });
+  const onAc = () => publishPowerState({ onBattery: false });
+  powerMonitor.on('suspend', onSuspend);
+  powerMonitor.on('resume', onResume);
+  powerMonitor.on('lock-screen', onLock);
+  powerMonitor.on('unlock-screen', onUnlock);
+  powerMonitor.on('on-battery', onBattery);
+  powerMonitor.on('on-ac', onAc);
+  app.on('before-quit', () => {
+    powerMonitor.off('suspend', onSuspend);
+    powerMonitor.off('resume', onResume);
+    powerMonitor.off('lock-screen', onLock);
+    powerMonitor.off('unlock-screen', onUnlock);
+    powerMonitor.off('on-battery', onBattery);
+    powerMonitor.off('on-ac', onAc);
+    tray?.dispose();
+    shortcutService?.dispose();
+    updates.dispose?.();
+  });
+
   openWindow();
   app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) openWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
+    else openWindow();
   });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

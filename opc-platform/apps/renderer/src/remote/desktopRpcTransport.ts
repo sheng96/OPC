@@ -25,15 +25,22 @@ export interface LocalUpdatesBridge {
   openReleasePage(version?: string): Promise<{ ok: boolean }>;
   onChanged(listener: (snapshot: AppUpdateSnapshot) => void): () => void;
 }
+export interface LocalIpcBridge {
+  invoke(channel: string, ...args: unknown[]): Promise<unknown>;
+  on(channel: string, listener: (payload: unknown) => void): () => void;
+}
 export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'> & {
   notifications: LocalNotificationsBridge;
   updates?: LocalUpdatesBridge;
+  ipc?: LocalIpcBridge;
 };
 declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
 type EventHandler<T> = (event: undefined, payload: T) => void;
 
 // Native host operations cannot accidentally act on the server filesystem or desktop.
 const nativeGroups = new Set(['buddy', 'wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
+const localGroups = new Set(['wallpaper', 'shortcuts']);
+const localChannels = new Set<string>([IPC.app.getFavicon]);
 const nativeChannels = new Set<string>([
   IPC.app.openLocalPath, IPC.app.revealLocalPath, IPC.models.getKey,
   IPC.memory.openFolder, IPC.artifacts.saveAs, IPC.docPreview.saveAs, IPC.docPreview.openExternal,
@@ -42,14 +49,24 @@ const nativeChannels = new Set<string>([
  ]);
 
 export class DesktopRpcTransport {
-  private readonly subscriptions = new Map<Function, Map<string, () => void>>();
+  private readonly subscriptions = new Map<object, Map<string, () => void>>();
   private readonly docBlobs = new Map<string, string>();
-  constructor(readonly remote: RemoteOpcBridge) {}
+  constructor(readonly remote: RemoteOpcBridge, readonly local?: LocalDesktopBridge) {}
   unsupported<T>(channel: string): Promise<T> {
     return Promise.reject(new Error(`当前版本不支持本机能力：${channel}。客户端仅提供窗口控制、外链与文件上传。`));
   }
+  localInvoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+    if (!this.local?.ipc) return this.unsupported(channel);
+    return this.local.ipc.invoke(channel, ...args) as Promise<T>;
+  }
   async invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
-    if (nativeGroups.has(channel.split(':')[0] ?? '') || nativeChannels.has(channel)) return this.unsupported(channel);
+    const group = channel.split(':')[0] ?? '';
+    if (nativeGroups.has(group)) {
+      if (localGroups.has(group) && this.local?.ipc) return this.localInvoke<T>(channel, ...args);
+      return this.unsupported(channel);
+    }
+    if (localChannels.has(channel)) return this.localInvoke<T>(channel, ...args);
+    if (nativeChannels.has(channel)) return this.unsupported(channel);
     if (channel === IPC.chat.chooseAttachments) return this.chooseFiles() as Promise<T>;
     const special = await this.invokeStandard(channel, args);
     if (special.handled) return special.value as T;
@@ -58,8 +75,17 @@ export class DesktopRpcTransport {
     return this.resolveUrls(decodeDesktopValue(result)) as T;
   }
   on<T>(channel: string, handler: EventHandler<T>): void {
-    if (nativeGroups.has(channel.split(':')[0] ?? '')) return;
-    const off = this.remote.on<unknown>('server:event', (frame) => {
+    const group = channel.split(':')[0] ?? '';
+    let off: () => void;
+    if (nativeGroups.has(group)) {
+      if (!localGroups.has(group) || !this.local?.ipc) return;
+      off = this.local.ipc.on(channel, (payload) => handler(undefined, payload as T));
+      let channels = this.subscriptions.get(handler);
+      if (!channels) { channels = new Map(); this.subscriptions.set(handler, channels); }
+      channels.get(channel)?.(); channels.set(channel, off);
+      return;
+    }
+    off = this.remote.on<unknown>('server:event', (frame) => {
       if (!frame || typeof frame !== 'object' || !('channel' in frame) || !('payload' in frame)) return;
       if (frame.channel === channel) handler(undefined, this.resolveUrls(decodeDesktopValue(frame.payload)) as T);
     });

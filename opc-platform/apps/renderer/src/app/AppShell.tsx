@@ -18,6 +18,7 @@ import { useOnboardingOpen } from '@/features/onboarding/model/onboardingStore';
 import { useAppUpdatesSync } from '@/features/updates/model/useAppUpdates';
 import { AppUpdateModal } from '@/features/updates/ui/AppUpdateModal';
 import { useAppShortcuts } from '@/shared/shortcuts/useAppShortcuts';
+import { useShortcutsSync } from '@/shared/shortcuts/useShortcuts';
 
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
@@ -41,6 +42,7 @@ export function AppShell() {
   useCompanySync();
   useBillingSync();
   useAppUpdatesSync();
+  useShortcutsSync();
   const background = useUiPrefs((state) => state.background);
   const themeMode = useUiPrefs((state) => state.themeMode);
   const festivalTheme = useResolvedFestivalTheme();
