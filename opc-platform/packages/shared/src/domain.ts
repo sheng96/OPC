@@ -2880,9 +2880,12 @@ export interface TranslateTextResult {
 /** 设备授权管理视图：只暴露管理页需要的字段，不下发设备公钥。 */
 export type RemoteDeviceTierView = 'standard' | 'desktop';
 
+export type RemoteDevicePlatformView = 'android' | 'web' | 'desktop';
+
 export interface RemoteDeviceView {
   id: string;
   name: string;
+  platform: RemoteDevicePlatformView;
   tier: RemoteDeviceTierView;
   online: boolean;
   lastIp: string | null;
@@ -2891,6 +2894,7 @@ export interface RemoteDeviceView {
 export interface RemotePendingPairingView {
   requestId: string;
   deviceName: string;
+  platform: RemoteDevicePlatformView;
   remoteIp: string;
   expiresAt: number;
 }

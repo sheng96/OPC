@@ -7,6 +7,7 @@ const bundle = await rolldown({
   input: {
     server: resolve(here, 'src/server.ts'),
     spreadsheetWorker: resolve(here, '../../packages/core/src/preview/spreadsheetWorker.ts'),
+    watchdog: resolve(here, '../../packages/core/src/watchdog/child.ts'),
   },
   // Keep workspace sources in the bundle and load native/third-party modules with Node.
   external: (id) => !isAbsolute(id) && !id.startsWith('.') && !id.startsWith('@opc/'),

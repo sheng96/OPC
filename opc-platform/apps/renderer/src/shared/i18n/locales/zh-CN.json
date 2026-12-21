@@ -559,6 +559,9 @@
       "pendingEmpty": "暂无待批准请求。",
       "approveDesktop": "同意（电脑权限）",
       "approveStandard": "同意（手机权限）",
+      "platformDesktop": "电脑客户端",
+      "platformAndroid": "安卓手机",
+      "platformWeb": "手机浏览器",
       "reject": "拒绝",
       "approved": "已同意该设备，配对完成后会自动上线。",
       "rejected": "已拒绝该配对请求。",
@@ -1510,7 +1513,7 @@
       "unavailable": "当前环境无法读取代理设置"
     },
     "runtime": {
-      "desc": "所有执行体共用一套基础环境与权限边界：工作区命令通过这里选择的解释器运行，图片识别与终端授权策略也在本机统一生效。",
+      "desc": "所有执行体共用一套基础环境与权限边界：工作区命令通过这里选择的解释器运行，图片识别与终端授权策略在服务端统一生效。",
       "tabs": {
         "node": "Node",
         "python": "Python",
@@ -1556,9 +1559,9 @@
       "inspectFail": "不可用：{{detail}}",
       "save": "保存并启用",
       "ocrTitle": "文字识别（OCR）",
-      "ocrDesc": "把图片里的文字读给模型；模型和识别都在本机运行，图片不会上传。",
+      "ocrDesc": "把图片里的文字读给模型；模型随服务端分发，识别在服务器内完成，图片无需上传到第三方。",
       "ocrEnable": "启用文字识别",
-      "ocrEnableHint": "随应用分发，不需要安装；关闭后所有执行体都不会获得 ocr_image 工具。",
+      "ocrEnableHint": "随服务端分发，不需要安装；关闭后所有执行体都不会获得 ocr_image 工具。",
       "ocrOn": "已开启",
       "ocrOff": "已关闭",
       "ocrUnavailable": "不可用",

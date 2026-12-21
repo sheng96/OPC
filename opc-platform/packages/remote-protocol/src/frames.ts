@@ -24,10 +24,18 @@ export interface PairingQrPayload {
   expiresAt: number;
 }
 
+/** 客户端形态：供审批界面决定默认权限，不参与信任判定。 */
+export type RemoteClientPlatform = 'android' | 'web' | 'desktop';
+
+/** 旧客户端不上报平台，按 Android 处理以保持既有默认权限。 */
+export function normalizeClientPlatform(value: unknown): RemoteClientPlatform {
+  return value === 'desktop' || value === 'web' ? value : 'android';
+}
+
 export interface RemotePairedDevice {
   id: string;
   name: string;
-  platform: 'android';
+  platform: RemoteClientPlatform;
   signPubB64: string;
   tier: RemoteCapabilityTier;
   createdAt: number;
@@ -62,7 +70,7 @@ export interface RemotePairingRequestView {
   sessionId: string;
   deviceId: string;
   deviceName: string;
-  platform: 'android';
+  platform: RemoteClientPlatform;
   remoteIp: string;
   requestedAt: number;
   expiresAt: number;

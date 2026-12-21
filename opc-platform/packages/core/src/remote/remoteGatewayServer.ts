@@ -10,6 +10,7 @@ import {
   buildHostAuthTranscript,
   buildSessionSalt,
   encodePairingQrUri,
+  normalizeClientPlatform,
   randomBytesBase64Url,
   signText,
   verifyTextSignature,
@@ -733,6 +734,7 @@ export class RemoteGatewayServer {
       manualCode?: string;
       deviceId?: string;
       deviceName?: string;
+      platform?: string;
       signPubB64?: string;
     };
     try {
@@ -768,12 +770,13 @@ export class RemoteGatewayServer {
     session.used = true;
     const remoteIp = normalizeIp(req.socket.remoteAddress);
     const requestId = crypto.randomUUID();
+    const platform = normalizeClientPlatform(body.platform);
     const requestView: RemotePairingRequestView = {
       requestId,
       sessionId: session.sessionId,
       deviceId,
       deviceName,
-      platform: 'android',
+      platform,
       remoteIp,
       requestedAt: Date.now(),
       expiresAt: Date.now() + PAIRING_TTL_MS,
@@ -817,6 +820,7 @@ export class RemoteGatewayServer {
       paired = this.deps.repository.upsertPairedDevice({
         id: deviceId,
         name: deviceName,
+        platform,
         signPubB64,
         tier: decision.tier ?? this.deps.repository.getSettings().defaultTier,
         lastIp: remoteIp,

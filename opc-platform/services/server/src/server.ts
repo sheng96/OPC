@@ -48,6 +48,17 @@ import { DocPreviewService } from '@opc/core/preview/docPreviewService';
 import { WorkService } from '@opc/core/work/workService';
 import { shouldPromoteManualCompletion, shouldWakeRouterForReport } from '@opc/core/work/reportPolicy';
 import { SystemEventRepository } from '@opc/core/data/systemEventRepository';
+import { WatchdogIncidentRepository } from '@opc/core/data/watchdogIncidentRepository';
+import { WatchdogActionRepository } from '@opc/core/data/watchdogActionRepository';
+import { WatchdogHost } from '@opc/core/watchdog/host';
+import { WatchdogPolicyStore } from '@opc/core/watchdog/policy';
+import { WatchdogModelStore } from '@opc/core/watchdog/model';
+import { createWatchdogJudge } from '@opc/core/watchdog/judge';
+import { createWatchdogAnswerer } from '@opc/core/watchdog/ask';
+import { closeAllMcpConnections } from '@opc/core/mcp/connection';
+import { OcrSettingsStore } from '@opc/core/ocr/settings';
+import { createNodeOcrEngine } from './ocrEngine';
+import { inspectOcrRuntime } from '@opc/core/ocr/assets';
 import { ThreadRepository } from '@opc/core/data/threadRepository';
 import { createRouterHost } from '@opc/core/router/routerHost';
 import { TriagePolicyStore } from '@opc/core/router/triagePolicy';
@@ -134,6 +145,9 @@ async function start() {
   const shellExecution = new ShellExecutionSettingsStore(db);
   const billingSettings = new BillingSettingsService(db);
   billingSettings.ensureDefaults();
+  const ocrSettings = new OcrSettingsStore(db);
+  const ocrAssetsDir = process.env.BUDDY_OCR_ASSETS_DIR || path.resolve('resources/ocr');
+  const ocr = createNodeOcrEngine({ assetsDir: ocrAssetsDir, settings: ocrSettings });
   const piExtensions = new PiExtensionHost({ userDataDir: config.dir, homeDir: config.dir, projectDir: appPaths.workspaceDir });
   const piSkills = new PiSkillHost({ userDataDir: config.dir, bundledDir: path.resolve("resources/skills"), managedDir: path.join(config.dir, "skills-managed") });
   const skillPacks = new SkillPackService({ db, userDataDir: config.dir, sourceDir: path.resolve("resources/skill-packs"), runtime, network, onSkillsChanged: () => piSkills.invalidateCache() });
@@ -157,9 +171,10 @@ async function start() {
   memoryStore.ensureInitialized();
   const memoryIndex = new MemorySearchIndex(memoryStore);
   const memoryReflector = createMemoryReflector(memoryStore, memoryIndex, modelConfig, chat);
+  const systemEvents = new SystemEventRepository(db);
   const shared = {
     db, threads, modelConfig, usageRepository, memoryIndex, memoryStore, memoryReflector,
-    facts: new FactService(db), faults: new SystemEventRepository(db),
+    facts: new FactService(db), faults: systemEvents,
     assistantTools: new AssistantToolsService(db, network),
     decisions: new DecisionService(modelConfig, usageRepository),
   };
@@ -179,7 +194,7 @@ async function start() {
   }
   const work = new WorkService({
     ...shared, paths: appPaths, runtime, network, speech, wakeRouter: pushTick,
-    shellExecution,
+    shellExecution, ocr,
     piSkills, piExtensions, skillPacks, channelStore,
     mcp: () => readMcpConfig({ userDataDir: config.dir }).servers,
     images: new ImageService(modelConfig, network, usageRepository),
@@ -266,6 +281,7 @@ async function start() {
       devices: status.devices.map((device) => ({
         id: device.id,
         name: device.name,
+        platform: device.platform,
         tier: device.tier,
         online: device.online === true,
         lastIp: device.lastIp,
@@ -273,6 +289,7 @@ async function start() {
       pendingRequests: status.pendingPairings.map((pending) => ({
         requestId: pending.requestId,
         deviceName: pending.deviceName,
+        platform: pending.platform,
         remoteIp: pending.remoteIp,
         expiresAt: pending.expiresAt,
       })),
@@ -282,10 +299,130 @@ async function start() {
     getRouterState: () => goalRouter.observatoryState(), openPath: async () => { throw new Error("只能在服务器上访问工作区"); },
     showItemInFolder: () => { throw new Error("只能在服务器上访问工作区"); },
   });
+  const watchdogIncidents = new WatchdogIncidentRepository(db);
+  const watchdogActions = new WatchdogActionRepository(db);
+  const watchdogPolicy = new WatchdogPolicyStore(db);
+  const watchdogModel = new WatchdogModelStore(db);
+  const watchdogAsk = createWatchdogAnswerer({ models: modelConfig, incidents: watchdogIncidents, actions: watchdogActions, events: systemEvents });
+  const watchdog = new WatchdogHost({
+    businessDb: appPaths.database,
+    sessionDb: path.join(config.dir, 'watchdog', 'watchdog.sqlite'),
+    faults: systemEvents,
+    incidents: watchdogIncidents,
+    judge: createWatchdogJudge(modelConfig, () => watchdogModel.get()),
+    modelWire: () => {
+      const target = watchdogModel.get() ?? modelConfig.getDefaults().llm;
+      if (!target) return null;
+      const provider = modelConfig.listProviders().find((entry) => entry.id === target.providerId);
+      const model = provider?.models.find((entry) => entry.id === target.modelId);
+      const apiKey = modelConfig.readKey(target.providerId);
+      if (!provider || !model || !apiKey) return null;
+      return {
+        providerId: provider.id,
+        providerName: provider.name,
+        baseUrl: provider.baseUrl,
+        api: model.api ?? provider.api,
+        modelId: model.id,
+        modelName: model.name ?? model.id,
+        apiKey,
+      };
+    },
+    performAction: async (payload) => {
+      const claim = watchdogActions.claim({
+        incidentId: payload.incidentId,
+        action: payload.action,
+        reason: payload.reason,
+        evidence: payload.evidence,
+      });
+      if (claim === 'done') return { ok: true, message: '这条动作已经执行过（幂等跳过）' };
+      if (claim === 'in_flight') return { ok: false, message: '这条动作正在别处执行，本次没有重复执行' };
+      if (claim === 'refused') return { ok: false, message: '这条动作之前被拒绝过，不再重试' };
+      if (claim === 'exhausted') return { ok: false, message: '这条动作已经试满次数，不再重试' };
+      try {
+        if (payload.action === 'mcp.reconnect') {
+          await closeAllMcpConnections();
+          await work.invalidateAllHarnesses();
+          watchdogActions.finish(payload.incidentId, payload.action, 'done', '已断开共享连接并让执行体缓存失效，下一个任务会重新挂载');
+          return { ok: true, message: '已重连' };
+        }
+        watchdogActions.finish(payload.incidentId, payload.action, 'refused', '不在白名单里');
+        return { ok: false, message: `不在白名单里：${payload.action}` };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        watchdogActions.finish(payload.incidentId, payload.action, 'failed', message);
+        return { ok: false, message };
+      }
+    },
+    onEscalated: (incident) => {
+      if (incident.subjectType !== 'task') return false;
+      const row = db.prepare(`SELECT thread_id, title FROM task WHERE id = ?`).get(incident.subjectId) as { thread_id: string | null; title: string } | undefined;
+      if (!row?.thread_id) return false;
+      threads.addReport({
+        threadId: row.thread_id,
+        level: 'decide',
+        title: row.title,
+        body: [
+          incident.summary,
+          incident.verdict
+            ? `Watchdog 判断：${incident.verdict}（置信度 ${Math.round((incident.verdictConfidence ?? 0) * 100)}%）${incident.verdictReason ? `；${incident.verdictReason}` : ''}`
+            : '',
+        ].filter(Boolean).join('\n'),
+        taskId: incident.subjectId,
+      });
+      return true;
+    },
+    entry: path.join(import.meta.dirname, 'watchdog.mjs'),
+  });
+  const WATCHDOG_IDLE_STOP_MS = 2 * 60_000;
+  let watchdogIdleTimer: NodeJS.Timeout | null = null;
+  const hasActiveWorkerTasks = (): boolean => {
+    try {
+      return Boolean(db.prepare("SELECT 1 FROM task WHERE status IN ('open', 'running', 'review') LIMIT 1").get());
+    } catch {
+      return false;
+    }
+  };
+  const syncWatchdogDemand = (): void => {
+    if (closing) return;
+    if (hasActiveWorkerTasks()) {
+      if (watchdogIdleTimer) { clearTimeout(watchdogIdleTimer); watchdogIdleTimer = null; }
+      watchdog.start();
+      return;
+    }
+    if (watchdog.pidForProbe() !== null && !watchdogIdleTimer) {
+      watchdogIdleTimer = setTimeout(() => {
+        watchdogIdleTimer = null;
+        if (!hasActiveWorkerTasks()) void watchdog.stop();
+      }, WATCHDOG_IDLE_STOP_MS);
+      watchdogIdleTimer.unref?.();
+    }
+  };
+  const watchdogAdapter = {
+    incidents: () => watchdogIncidents.listRecent(50),
+    actions: () => watchdogActions.listRecent(20),
+    ask: (question: unknown) => watchdogAsk(String(question)),
+    getPolicy: () => watchdogPolicy.view(),
+    savePolicy: (patch: unknown) => watchdogPolicy.save(patch),
+    getModel: () => watchdogModel.get(),
+    setModel: (ref: unknown) => {
+      if (ref === null) {
+        const next = watchdogModel.set(null);
+        watchdog.refreshModel();
+        return next;
+      }
+      if (typeof ref !== 'object' || Array.isArray(ref)) throw new Error('watchdog:setModel 参数非法');
+      const input = ref as { providerId?: unknown; modelId?: unknown };
+      if (typeof input.providerId !== 'string' || typeof input.modelId !== 'string') throw new Error('watchdog:setModel 需要 providerId 与 modelId');
+      const next = watchdogModel.set({ providerId: input.providerId, modelId: input.modelId });
+      watchdog.refreshModel();
+      return next;
+    },
+  };
   const desktopApi = createDesktopApi({
     chat, company, work, threads, schedules, triage, models: modelConfig, billingSettings, usage: usageRepository,
     memoryStore, memoryIndex, memoryReflector, assistantTools: shared.assistantTools, runtime, realtimeFlows,
-    piSkills, piExtensions, channels, observatory, getModelCatalog: getCatalog,
+    piSkills, piExtensions, channels, observatory, watchdog: watchdogAdapter, getModelCatalog: getCatalog,
+    onModelsChanged: () => watchdog.refreshModel(),
     publish: (_topic, event) => publishDesktop(event.channel, event.payload),
     devices: {
       status: () => devicesView(),
@@ -338,6 +475,15 @@ async function start() {
     runtimePreferences: {
       shellExecution: () => shellExecution.status(),
       setShellExecution: (next) => { const settings = shellExecution.set(next as Parameters<typeof shellExecution.set>[0]); return { ...shellExecution.status(), settings }; },
+      bundled: async () => [await inspectOcrRuntime(ocrAssetsDir)],
+      ocr: () => ocrSettings.get(),
+      setOcr: (next) => {
+        const raw = (next ?? {}) as { enabled?: unknown; detail?: unknown };
+        return ocrSettings.set({
+          enabled: raw.enabled !== false,
+          detail: raw.detail === 'lines' ? 'lines' : 'text',
+        });
+      },
     },
     subscribeEvents: (emit) => {
       const stops = [
@@ -356,11 +502,12 @@ async function start() {
     }
   }
   chat.subscribe((snapshot) => eventHub.publish('chat:snapshot', snapshot));
-  work.subscribe((task) => eventHub.publish('work:taskChanged', task));
+  work.subscribe((task) => { eventHub.publish('work:taskChanged', task); syncWatchdogDemand(); });
   work.subscribeProgress((progress) => eventHub.publish('work:progress', progress));
   schedules.subscribe(() => eventHub.publish('router:scheduleChanged', undefined));
   const engine = new ScheduleEngine({ schedules, onDue: pushTick });
   await work.recover();
+  syncWatchdogDemand();
   await gateway.initialize();
   const admin = await startAdmin(gateway);
   engine.start();
@@ -373,6 +520,8 @@ async function start() {
     closing = true;
     setTimeout(() => process.exit(1), 12_000).unref();
     clearTimeout(retry);
+    if (watchdogIdleTimer) { clearTimeout(watchdogIdleTimer); watchdogIdleTimer = null; }
+    await watchdog.stop();
     engine.stop();
     desktopApi.dispose();
     await realtimeFlows.stop();
@@ -381,6 +530,7 @@ async function start() {
     await gateway.dispose();
     await goalRouter.close();
     await work.dispose();
+    await ocr.dispose();
     memoryReflector.dispose();
     memoryStore.flushPendingState();
     docPreview.dispose();

@@ -10,6 +10,7 @@ const view: RemoteServerDevicesView = {
     {
       id: 'pc-1',
       name: '我的电脑',
+      platform: 'desktop',
       tier: 'desktop',
       online: true,
       lastIp: '100.88.12.34',
@@ -17,6 +18,7 @@ const view: RemoteServerDevicesView = {
     {
       id: 'phone-1',
       name: '我的手机',
+      platform: 'android',
       tier: 'standard',
       online: false,
       lastIp: null,
@@ -26,6 +28,7 @@ const view: RemoteServerDevicesView = {
     {
       requestId: 'req-1',
       deviceName: '新手机',
+      platform: 'android',
       remoteIp: '100.88.12.35',
       expiresAt: 1_700_000_060_000,
     },
@@ -86,5 +89,27 @@ describe('DevicesPanel', () => {
     const html = render({ error: '操作失败：请求已过期', notice: '已同意该设备，配对完成后会自动上线。' }, 'zh-CN');
     expect(html).toContain('操作失败：请求已过期');
     expect(html).toContain('已同意该设备');
+  });
+
+  it('highlights the permission that matches the requesting client platform', () => {
+    const primaryLabels = (html: string) =>
+      [...html.matchAll(/<button[^>]*bg-accent[^>]*>([^<]*)</g)].map((match) => match[1]);
+    const phonePending = render({}, 'zh-CN');
+    expect(phonePending).toContain('安卓手机');
+    expect(primaryLabels(phonePending)).toContain('同意（手机权限）');
+    expect(primaryLabels(phonePending)).not.toContain('同意（电脑权限）');
+
+    const desktopPending = render(
+      {
+        view: {
+          ...view,
+          pendingRequests: [{ ...view.pendingRequests[0]!, platform: 'desktop', deviceName: '新电脑' }],
+        },
+      },
+      'zh-CN',
+    );
+    expect(desktopPending).toContain('电脑客户端');
+    expect(primaryLabels(desktopPending)).toContain('同意（电脑权限）');
+    expect(primaryLabels(desktopPending)).not.toContain('同意（手机权限）');
   });
 });

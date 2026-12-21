@@ -155,3 +155,34 @@ describe('device authorization channels', () => {
     await expect(api.invoke({ channel: 'devices:status', args: [] }, 'desktop')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
   });
 });
+
+describe('watchdog and OCR desktop channels', () => {
+  it('routes watchdog read/rules/model operations only for desktop tier', async () => {
+    const incidents = vi.fn(() => []); const actions = vi.fn(() => []); const ask = vi.fn((q: unknown) => ({ ok: true, answer: String(q) }));
+    const getPolicy = vi.fn(() => ({ enabled: true })); const savePolicy = vi.fn((patch: unknown) => patch);
+    const getModel = vi.fn(() => null); const setModel = vi.fn((ref: unknown) => ref);
+    const api = createDesktopApi({ watchdog: { incidents, actions, ask, getPolicy, savePolicy, getModel, setModel } });
+    expect(await api.invoke({ channel: 'watchdog:incidents', args: [] }, 'desktop')).toEqual([]);
+    expect(await api.invoke({ channel: 'watchdog:actions', args: [] }, 'desktop')).toEqual([]);
+    expect(await api.invoke({ channel: 'watchdog:ask', args: ['为什么'] }, 'desktop')).toEqual({ ok: true, answer: '为什么' });
+    expect(await api.invoke({ channel: 'watchdog:getPolicy', args: [] }, 'desktop')).toEqual({ enabled: true });
+    expect(await api.invoke({ channel: 'watchdog:savePolicy', args: [{ enabled: false }] }, 'desktop')).toEqual({ enabled: false });
+    expect(await api.invoke({ channel: 'watchdog:getModel', args: [] }, 'desktop')).toBeNull();
+    expect(await api.invoke({ channel: 'watchdog:setModel', args: [{ providerId: 'p', modelId: 'm' }] }, 'desktop')).toEqual({ providerId: 'p', modelId: 'm' });
+    expect(await api.invoke({ channel: 'watchdog:setModel', args: [null] }, 'desktop')).toBeNull();
+    await expect(api.invoke({ channel: 'watchdog:incidents', args: [] }, 'standard')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(api.invoke({ channel: 'watchdog:setModel', args: [42] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+  });
+
+  it('exposes bundled OCR status and settings persistence through runtime channels', async () => {
+    const bundled = vi.fn(async () => [{ id: 'ppocrv5', name: 'PP-OCRv5', engine: 'onnxruntime-node · CPU', version: 'ppocrv5-mobile', state: 'ok', broken: 0 }]);
+    const ocr = vi.fn(() => ({ enabled: true, detail: 'text' }));
+    const setOcr = vi.fn((next: unknown) => { const raw = next as { enabled?: boolean; detail?: string }; return { enabled: raw.enabled !== false, detail: raw.detail === 'lines' ? 'lines' : 'text' }; });
+    const api = createDesktopApi({ runtimePreferences: { bundled, ocr, setOcr } });
+    expect(await api.invoke({ channel: 'runtime:bundled', args: [] }, 'desktop')).toEqual(await bundled());
+    expect(await api.invoke({ channel: 'runtime:ocr', args: [] }, 'desktop')).toEqual({ enabled: true, detail: 'text' });
+    expect(await api.invoke({ channel: 'runtime:setOcr', args: [{ enabled: false, detail: 'lines' }] }, 'desktop')).toEqual({ enabled: false, detail: 'lines' });
+    expect(setOcr).toHaveBeenCalledOnce();
+    await expect(api.invoke({ channel: 'runtime:setOcr', args: [[1]] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+  });
+});

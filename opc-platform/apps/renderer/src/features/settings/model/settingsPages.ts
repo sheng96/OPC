@@ -15,6 +15,7 @@ export const SETTINGS_PAGE_IDS = [
   'workspaceRules',
   'consolidation',
   'runtime',
+  'watchdog',
   'capabilitiesSkills',
   'capabilitiesExtensions',
   'channelFeishu',

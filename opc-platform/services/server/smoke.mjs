@@ -81,10 +81,11 @@ try {
   await stop();
   assert.equal((await start()).hostId, health.hostId);
   const { manualCode } = await admin('pair');
-  const pairing = client.pairWithHost({ manualEndpointUrl: base, deviceName: 'Remote PC', manualCode });
+  const pairing = client.pairWithHost({ manualEndpointUrl: base, deviceName: 'Remote PC', manualCode, platform: 'desktop' });
   const request = await waitFor(async () => (await admin('list')).pendingPairings[0], 'pending request');
   assert.equal(request.deviceName, 'Remote PC');
-  assert.ok((await admin(`approve/${request.requestId}`)).ok);
+  assert.equal(request.platform, 'desktop');
+  assert.ok((await admin(`approve/${request.requestId}/standard`)).ok);
   const paired = await pairing;
   await client.waitUntilConnected();
   assert.equal(paired.hostId, health.hostId);
@@ -106,7 +107,7 @@ try {
   async function pairDesktop(remote, name) {
     storage.clear();
     const { manualCode } = await admin("pair");
-    const pairing = remote.pairWithHost({ manualEndpointUrl: base, deviceName: name, manualCode });
+    const pairing = remote.pairWithHost({ manualEndpointUrl: base, deviceName: name, manualCode, platform: 'desktop' });
     const request = await waitFor(async () => (await admin("list")).pendingPairings.find(p => p.deviceName === name), name);
     assert.ok((await admin(`approve/${request.requestId}/desktop`)).ok);
     const paired = await pairing; await remote.waitUntilConnected();

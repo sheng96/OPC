@@ -26,7 +26,7 @@ function ConnectionForm({ remote, connection }: { remote: RemoteOpcBridge; conne
     setBusy(true);
     try {
       if (host) await remote.changeServerAddress(endpoint);
-      else await remote.pairWithHost({ manualEndpointUrl: endpoint, manualCode: code, deviceName: name });
+      else await remote.pairWithHost({ manualEndpointUrl: endpoint, manualCode: code, deviceName: name, platform: 'desktop' });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally { setBusy(false); }

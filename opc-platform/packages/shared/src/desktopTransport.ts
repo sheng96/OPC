@@ -98,6 +98,9 @@ export const DESKTOP_BUSINESS_CHANNELS = [
   'runtime:inspect',
   'runtime:saveProfile',
   'runtime:removeProfile',
+  'runtime:bundled',
+  'runtime:ocr',
+  'runtime:setOcr',
   'extensions:list',
   'extensions:setEnabled',
   'skills:list',
@@ -150,6 +153,13 @@ export const DESKTOP_BUSINESS_CHANNELS = [
   'devices:rejectPairing',
   'devices:revoke',
   'devices:setTier',
+  'watchdog:incidents',
+  'watchdog:actions',
+  'watchdog:ask',
+  'watchdog:getPolicy',
+  'watchdog:savePolicy',
+  'watchdog:getModel',
+  'watchdog:setModel',
 ] as const;
 export type DesktopBusinessChannel = (typeof DESKTOP_BUSINESS_CHANNELS)[number];
 export interface DesktopInvokeRequest { channel: DesktopBusinessChannel; args: readonly unknown[]; }

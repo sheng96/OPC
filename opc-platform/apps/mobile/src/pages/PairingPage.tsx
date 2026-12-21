@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronLeft, Globe, Loader2 } from 'lucide-react';
 import { useRemote } from '../app/RemoteContext';
 import { MobileBuddyMark } from '../components/MobileBuddyMark';
-import { hapticTap } from '../native/androidBridge';
+import { hapticTap, isAndroidNative } from '../native/androidBridge';
 import { useMobileI18n } from '../shared/mobileI18n';
 
 function defaultAndroidName(isEn: boolean): string {
@@ -38,7 +38,12 @@ export function PairingPage({
     }
     setPairing(true);
     try {
-      await bridge.pairWithHost({ manualEndpointUrl: manualEndpoint, manualCode, deviceName });
+      await bridge.pairWithHost({
+        manualEndpointUrl: manualEndpoint,
+        manualCode,
+        deviceName,
+        platform: isAndroidNative() ? 'android' : 'web',
+      });
       onPaired();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

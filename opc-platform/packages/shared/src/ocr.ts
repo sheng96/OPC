@@ -1,9 +1,8 @@
 /**
- * OCR runs in a dedicated hidden renderer (WebGPU / WASM), not in the main
- * process: ONNX Runtime's web build has no native binary, so every platform ships
- * the same code and the main process never blocks on inference.
+ * OCR runs on the server through onnxruntime-node (CPU), so images stay on the
+ * server and the tool call never blocks the model loop on the client.
  *
- * These types are the wire format between the main-process tool and that window.
+ * These types are shared by the tool, settings and OCR engine bridge.
  */
 
 /** `text` keeps reading order only; `lines` keeps per-line boxes and confidence. */
@@ -35,7 +34,7 @@ export interface OcrResult {
   /** Image size, so callers can scale boxes when they resize the picture. */
   width: number;
   height: number;
-  /** Which execution provider actually ran: `webgpu` or `wasm`. */
+  /** Which execution provider actually ran, e.g. `onnxruntime-node · CPU`. */
   engine: string;
   elapsedMs: number;
 }

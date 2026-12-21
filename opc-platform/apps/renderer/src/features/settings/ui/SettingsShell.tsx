@@ -12,6 +12,7 @@ import { DecisionPage } from './pages/DecisionPage';
 import { NetworkPage } from './pages/NetworkPage';
 import { VoicePage } from './pages/VoicePage';
 import { RuntimePage } from './pages/RuntimePage';
+import { WatchdogPage } from './pages/WatchdogPage';
 import { WorkspaceRulesPage } from './pages/WorkspaceRulesPage';
 import { ConsolidationPage } from './pages/ConsolidationPage';
 import { TriagePage } from './pages/TriagePage';
@@ -192,6 +193,7 @@ export function SettingsShell() {
       pages: [
         { id: 'runtime', label: t('settings.page.runtime') },
         { id: 'compaction', label: t('settings.page.compaction') },
+        { id: 'watchdog', label: t('settings.page.watchdog') },
       ],
     },
     {
@@ -279,6 +281,8 @@ export function SettingsShell() {
         return <ConsolidationPage />;
       case 'runtime':
         return <RuntimePage />;
+      case 'watchdog':
+        return <WatchdogPage />;
       case 'capabilitiesExtensions':
         return <CapabilitiesExtensionsPage />;
       case 'capabilitiesSkills':

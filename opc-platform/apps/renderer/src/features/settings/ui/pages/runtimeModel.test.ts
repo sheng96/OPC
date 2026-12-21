@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { RuntimeSnapshot, ShellExecutionStatus } from '@opc/shared/domain';
+import type { BundledRuntime, RuntimeSnapshot, ShellExecutionStatus } from '@opc/shared/domain';
 import {
   binaryPathPlaceholder,
   summarizeInterpreter,
+  summarizeOcrCard,
   summarizeShellCard,
 } from './runtimeModel';
 
@@ -69,6 +70,35 @@ describe('runtimeModel', () => {
     expect(manualBroken.profile?.id).toBe('node-system');
     expect(manualBroken.available).toBe(false);
     expect(manualBroken.version).toBeNull();
+  });
+
+  it('summarizes OCR states across loading, missing, broken, on, and off', () => {
+    const okEngine: BundledRuntime = {
+      id: 'paddleocr',
+      name: 'PaddleOCR',
+      engine: 'onnxruntime-web',
+      version: 'v4',
+      state: 'ok',
+      broken: 0,
+    };
+
+    expect(summarizeOcrCard(null, null).state).toBe('loading');
+    expect(summarizeOcrCard([], { enabled: true, detail: 'text' }).state).toBe('missing');
+    expect(
+      summarizeOcrCard([{ ...okEngine, state: 'incomplete', broken: 2 }], {
+        enabled: true,
+        detail: 'text',
+      }),
+    ).toMatchObject({ state: 'broken', tone: 'red' });
+    expect(summarizeOcrCard([okEngine], { enabled: true, detail: 'lines' })).toMatchObject({
+      state: 'on',
+      tone: 'green',
+      detail: 'lines',
+    });
+    expect(summarizeOcrCard([okEngine], { enabled: false, detail: 'text' })).toMatchObject({
+      state: 'off',
+      tone: 'gray',
+    });
   });
 
   it('summarizes Shell execution modes across Windows, OS sandbox, and unguarded host', () => {

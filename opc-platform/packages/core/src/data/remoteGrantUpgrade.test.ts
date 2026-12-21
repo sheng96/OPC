@@ -12,6 +12,8 @@ describe("desktop device grant upgrade", () => {
       expect(db.prepare("SELECT id,tier,revoked_at FROM remote_paired_device ORDER BY id").all()).toEqual([{ id: "old", tier: "browser_takeover", revoked_at: 3 }, { id: "phone", tier: "standard", revoked_at: null }]);
       db.prepare("INSERT INTO remote_paired_device (id,name,sign_pub_b64,tier,created_at) VALUES (?,?,?,?,?)").run("pc", "PC", "public3", "desktop", 4);
       expect(db.prepare("SELECT tier FROM remote_paired_device WHERE id='pc'").get()).toEqual({ tier: "desktop" });
+      db.prepare("INSERT INTO remote_paired_device (id,name,platform,sign_pub_b64,tier,created_at) VALUES (?,?,?,?,?,?)").run("pc2", "PC2", "desktop", "public4", "standard", 5);
+      expect(db.prepare("SELECT platform FROM remote_paired_device WHERE id='pc2'").get()).toEqual({ platform: "desktop" });
     } finally { db.close(); }
   });
 });

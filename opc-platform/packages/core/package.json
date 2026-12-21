@@ -11,6 +11,8 @@
     "./router/*": "./src/router/*.ts",
     "./realtime/*": "./src/realtime/*.ts",
     "./work/usage": "./src/work/usage.ts",
+    "./watchdog/*": "./src/watchdog/*.ts",
+    "./ocr/*": "./src/ocr/*.ts",
     "./chat/chatService": "./src/chat/chatService.ts",
     "./company/companyService": "./src/company/companyService.ts",
     "./memory/*": "./src/memory/*.ts",

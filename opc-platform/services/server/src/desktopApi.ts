@@ -45,6 +45,7 @@ export interface DesktopApiDeps {
   piExtensions?: Partial<PiExtensionHost>;
   observatory?: Partial<ObservatoryService>;
   channels?: Partial<ChannelManager>;
+  watchdog?: DesktopAdapter;
   /** Runtime preferences and skill-pack operations require real host adapters (progress callbacks etc.). */
   runtimePreferences?: DesktopAdapter;
   skillPacks?: DesktopAdapter;
@@ -170,6 +171,9 @@ const routes = {
   'runtime:inspect': ['runtime', 'inspect', 'ss'],
   'runtime:saveProfile': ['runtime', 'saveProfile', 'o'],
   'runtime:removeProfile': ['runtime', 'removeProfile', 's'],
+  'runtime:bundled': ['runtimePreferences', 'bundled', ''],
+  'runtime:ocr': ['runtimePreferences', 'ocr', ''],
+  'runtime:setOcr': ['runtimePreferences', 'setOcr', 'o'],
   'extensions:list': ['piExtensions', 'list', ''],
   'extensions:setEnabled': ['piExtensions', 'setEnabled', 'sbB'],
   'skills:list': ['piSkills', 'list', ''],
@@ -222,6 +226,13 @@ const routes = {
   'devices:rejectPairing': ['devices', 'rejectPairing', 's'],
   'devices:revoke': ['devices', 'revoke', 's'],
   'devices:setTier': ['devices', 'setTier', 'ss'],
+  'watchdog:incidents': ['watchdog', 'incidents', ''],
+  'watchdog:actions': ['watchdog', 'actions', ''],
+  'watchdog:ask': ['watchdog', 'ask', 's'],
+  'watchdog:getPolicy': ['watchdog', 'getPolicy', ''],
+  'watchdog:savePolicy': ['watchdog', 'savePolicy', 'o'],
+  'watchdog:getModel': ['watchdog', 'getModel', ''],
+  'watchdog:setModel': ['watchdog', 'setModel', 'v'],
 } as const;
 function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function validateArgs(channel: string, args: readonly unknown[], rules: string) {

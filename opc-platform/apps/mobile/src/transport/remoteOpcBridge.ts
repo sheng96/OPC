@@ -14,6 +14,7 @@ import {
   type DirectionalSessionKeys,
   type EncryptedEnvelope,
   type RemoteCapabilityTier,
+  type RemoteClientPlatform,
   type RemoteEndpoint,
   type RemoteEventTopic,
   type RemoteFrame,
@@ -235,6 +236,7 @@ export class RemoteOpcBridge {
     manualEndpointUrl: string;
     manualCode: string;
     deviceName: string;
+    platform: RemoteClientPlatform;
   }): Promise<StoredPairedHost> {
     const identity = await getOrCreateDeviceIdentity(input.deviceName);
     this.identity = identity;
@@ -258,6 +260,7 @@ export class RemoteOpcBridge {
         manualCode: input.manualCode.trim(),
         deviceId: identity.deviceId,
         deviceName: input.deviceName.trim() || identity.deviceName,
+        platform: input.platform,
         signPubB64: identity.signKeyPair.publicKeyB64,
       }),
     });

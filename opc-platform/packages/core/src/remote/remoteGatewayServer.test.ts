@@ -135,19 +135,21 @@ describe('RemoteGatewayServer end-to-end E2EE + HTTP', () => {
     const deviceKeyPair = await generateSigningKeyPair();
     const deviceId = 'android-test-1';
 
-    const requestPairing = (credentials: { pairingToken: string } | { manualCode: string }) => fetch(`${baseUrl}/api/pair/request`, {
+    const requestPairing = (credentials: { pairingToken: string } | { manualCode: string }, platform?: string) => fetch(`${baseUrl}/api/pair/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...credentials,
         deviceId,
         deviceName: 'Xiaomi 15 Test',
+        ...(platform ? { platform } : {}),
         signPubB64: deviceKeyPair.publicKeyB64,
       }),
     });
     const rejectedPairing = await gateway.createPairingSession();
-    const pendingRejection = requestPairing({ manualCode: rejectedPairing.manualCode });
+    const pendingRejection = requestPairing({ manualCode: rejectedPairing.manualCode }, 'desktop');
     await vi.waitFor(() => expect(onPairingRequest).toHaveBeenCalledTimes(1));
+    expect(onPairingRequest.mock.calls[0]![0].platform).toBe('desktop');
     expect(gateway.rejectPairing(onPairingRequest.mock.calls[0]![0].requestId)).toBe(true);
     expect((await pendingRejection).status).toBe(403);
     expect(onPairingCompleted).not.toHaveBeenCalled();
@@ -163,6 +165,8 @@ describe('RemoteGatewayServer end-to-end E2EE + HTTP', () => {
     expect(pairJson.ok).toBe(true);
     expect(onPairingCompleted).toHaveBeenCalledExactlyOnceWith(pairing.sessionId);
     expect(repo.getDevice(deviceId)?.id).toBe(deviceId);
+    expect(onPairingRequest.mock.calls[1]![0].platform).toBe('android');
+    expect(repo.getDevice(deviceId)?.platform).toBe('android');
 
     // Reusing single-use pairing token must fail with 401
     const replayPair = await fetch(`${baseUrl}/api/pair/request`, {
@@ -377,6 +381,7 @@ describe('RemoteGatewayServer end-to-end E2EE + HTTP', () => {
     repo.upsertPairedDevice({
       id: deviceId,
       name: 'Pixel 9',
+      platform: 'android',
       signPubB64: deviceKeyPair.publicKeyB64,
       tier: 'standard',
       lastIp: '127.0.0.1',

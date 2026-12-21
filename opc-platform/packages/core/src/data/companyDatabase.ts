@@ -190,7 +190,7 @@ export function ensureRemoteTables(db: CompanyDatabase): void {
     CREATE TABLE IF NOT EXISTS remote_paired_device (
       id           TEXT PRIMARY KEY,
       name         TEXT NOT NULL,
-      platform     TEXT NOT NULL DEFAULT 'android' CHECK (platform IN ('android')),
+      platform     TEXT NOT NULL DEFAULT 'android' CHECK (platform IN ('android', 'web', 'desktop')),
       sign_pub_b64 TEXT NOT NULL,
        tier         TEXT NOT NULL DEFAULT 'standard' CHECK (tier IN ('standard', 'desktop', 'browser_takeover')),
       created_at   INTEGER NOT NULL,
@@ -202,12 +202,12 @@ export function ensureRemoteTables(db: CompanyDatabase): void {
       ON remote_paired_device(revoked_at, last_seen_at DESC);
   `);
   const definition = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'remote_paired_device'").get() as { sql: string };
-  if (definition.sql.includes("'desktop'")) return;
-  // Widen the old CHECK in a transaction; retain identities, revocations and timestamps.
+  if (definition.sql.includes("'browser_takeover'") && definition.sql.includes("'web'")) return;
+  // 放宽 platform/tier 的 CHECK；保留原有设备身份、授权与撤销记录。
   db.transaction(() => {
     db.exec(`
       CREATE TABLE remote_paired_device_upgrade (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'android' CHECK (platform IN ('android')),
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'android' CHECK (platform IN ('android', 'web', 'desktop')),
         sign_pub_b64 TEXT NOT NULL, tier TEXT NOT NULL DEFAULT 'standard' CHECK (tier IN ('standard', 'desktop', 'browser_takeover')),
         created_at INTEGER NOT NULL, last_seen_at INTEGER, last_ip TEXT, revoked_at INTEGER
       );

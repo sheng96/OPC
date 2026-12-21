@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
+  BundledRuntime,
   RuntimeInspection,
   RuntimeKind,
   RuntimeProfileDraft,
@@ -7,6 +8,7 @@ import type {
   ShellExecutionSettings,
   ShellExecutionStatus,
 } from '@opc/shared/domain';
+import type { OcrSettings } from '@opc/shared/ocr';
 
 interface RuntimeViewState {
   snapshot: RuntimeSnapshot | null;
@@ -16,6 +18,9 @@ interface RuntimeViewState {
   /** Host sandbox and Windows shell execution policy. */
   shellExecution: ShellExecutionStatus | null;
   savingShellExecution: boolean;
+  bundled: BundledRuntime[] | null;
+  ocr: OcrSettings | null;
+  savingOcr: boolean;
   error: string | null;
 }
 
@@ -39,6 +44,9 @@ export function useRuntime() {
     probing: false,
     shellExecution: null,
     savingShellExecution: false,
+    bundled: null,
+    ocr: null,
+    savingOcr: false,
     error: null,
   });
 
@@ -93,10 +101,21 @@ export function useRuntime() {
     }
   }, [bridge]);
 
+  const readOcr = useCallback(async () => {
+    if (!bridge?.bundled || !bridge?.ocr) return;
+    try {
+      const [bundled, ocr] = await Promise.all([bridge.bundled(), bridge.ocr()]);
+      setState((previous) => ({ ...previous, bundled, ocr }));
+    } catch (error) {
+      setState((previous) => ({ ...previous, error: reasonOf(error) }));
+    }
+  }, [bridge]);
+
   useEffect(() => {
     void load(false);
     void readShell();
-  }, [load, readShell]);
+    void readOcr();
+  }, [load, readShell, readOcr]);
 
   const run = useCallback(
     async <T,>(action: () => Promise<T> | undefined): Promise<T | undefined> => {
@@ -114,6 +133,18 @@ export function useRuntime() {
 
   const actions = {
     reload: (probe = false) => load(probe),
+    setOcr: (next: OcrSettings) =>
+      run(async () => {
+        if (!bridge?.setOcr) return undefined;
+        setState((previous) => ({ ...previous, savingOcr: true }));
+        try {
+          const saved = await bridge.setOcr(next);
+          setState((previous) => ({ ...previous, ocr: saved }));
+          return saved;
+        } finally {
+          setState((previous) => ({ ...previous, savingOcr: false }));
+        }
+      }),
     setShellExecution: (next: ShellExecutionSettings) =>
       run(async () => {
         if (!bridge?.setShellExecution) return undefined;

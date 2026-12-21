@@ -44,6 +44,7 @@ import type {
   RuntimeInspection,
   RuntimeKind,
   RuntimeProfileDraft,
+  BundledRuntime,
   RuntimeSnapshot,
   RuntimeState,
   ShellExecutionSettings,
@@ -86,6 +87,7 @@ import type {
   RemoteServerDevicesView,
 } from "@opc/shared/domain";
 import type { ShortcutSnapshot } from "@opc/shared/shortcuts";
+import type { OcrSettings } from "@opc/shared/ocr";
 import type { DesktopRpcTransport, LocalDesktopBridge } from "./desktopRpcTransport";
 type IpcRendererEvent = undefined;
 
@@ -186,6 +188,10 @@ const bridge: OpcBridge = {
         IPC.runtime.removeProfile,
         profileId,
       ) as Promise<RuntimeState>,
+    bundled: () => ipcRenderer.invoke(IPC.runtime.bundled) as Promise<BundledRuntime[]>,
+    ocr: () => ipcRenderer.invoke(IPC.runtime.ocr) as Promise<OcrSettings>,
+    setOcr: (next: OcrSettings) =>
+      ipcRenderer.invoke(IPC.runtime.setOcr, next) as Promise<OcrSettings>,
     shellExecution: () =>
       ipcRenderer.invoke(IPC.runtime.shellExecution) as Promise<ShellExecutionStatus>,
     setShellExecution: (next: ShellExecutionSettings) =>

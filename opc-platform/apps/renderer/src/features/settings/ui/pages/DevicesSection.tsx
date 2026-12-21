@@ -82,41 +82,51 @@ export function DevicesPanel({
         {pending.length === 0 ? (
           <Row label={<span className="text-ink-tertiary">{t('settings.devices.pendingEmpty')}</span>} />
         ) : (
-          pending.map((request) => (
-            <Row
-              key={request.requestId}
-              label={request.deviceName}
-              hint={`${t('settings.devices.fromIp', { ip: request.remoteIp })} · ${t(
-                'settings.devices.expiresIn',
-                { seconds: Math.max(0, Math.ceil((request.expiresAt - now) / 1000)) },
-              )}`}
-            >
-              <button
-                type="button"
-                className={buttonClass.secondary}
-                disabled={busy !== null}
-                onClick={() => onApprove(request.requestId, 'desktop')}
+          pending.map((request) => {
+            const desktopFirst = request.platform === 'desktop';
+            const platformLabel = t(
+              request.platform === 'desktop'
+                ? 'settings.devices.platformDesktop'
+                : request.platform === 'android'
+                  ? 'settings.devices.platformAndroid'
+                  : 'settings.devices.platformWeb',
+            );
+            return (
+              <Row
+                key={request.requestId}
+                label={request.deviceName}
+                hint={`${platformLabel} · ${t('settings.devices.fromIp', { ip: request.remoteIp })} · ${t(
+                  'settings.devices.expiresIn',
+                  { seconds: Math.max(0, Math.ceil((request.expiresAt - now) / 1000)) },
+                )}`}
               >
-                {t('settings.devices.approveDesktop')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass.secondary}
-                disabled={busy !== null}
-                onClick={() => onApprove(request.requestId, 'standard')}
-              >
-                {t('settings.devices.approveStandard')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass.danger}
-                disabled={busy !== null}
-                onClick={() => onReject(request.requestId)}
-              >
-                {t('settings.devices.reject')}
-              </button>
-            </Row>
-          ))
+                <button
+                  type="button"
+                  className={desktopFirst ? buttonClass.primary : buttonClass.secondary}
+                  disabled={busy !== null}
+                  onClick={() => onApprove(request.requestId, 'desktop')}
+                >
+                  {t('settings.devices.approveDesktop')}
+                </button>
+                <button
+                  type="button"
+                  className={desktopFirst ? buttonClass.secondary : buttonClass.primary}
+                  disabled={busy !== null}
+                  onClick={() => onApprove(request.requestId, 'standard')}
+                >
+                  {t('settings.devices.approveStandard')}
+                </button>
+                <button
+                  type="button"
+                  className={buttonClass.danger}
+                  disabled={busy !== null}
+                  onClick={() => onReject(request.requestId)}
+                >
+                  {t('settings.devices.reject')}
+                </button>
+              </Row>
+            );
+          })
         )}
       </Section>
 

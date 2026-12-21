@@ -48,12 +48,24 @@ describe('RemoteDeviceRepository & safe schema init', () => {
     const dev = repo.upsertPairedDevice({
       id: 'android-pixel-9',
       name: 'Pixel 9',
+      platform: 'android',
       signPubB64: 'pub-key-1',
       tier: 'standard',
       lastIp: '192.168.1.42',
     });
     expect(dev.tier).toBe('standard');
+    expect(dev.platform).toBe('android');
     expect(repo.listDevices()).toHaveLength(1);
+
+    const repaired = repo.upsertPairedDevice({
+      id: 'android-pixel-9',
+      name: 'Pixel 9',
+      platform: 'desktop',
+      signPubB64: 'pub-key-2',
+      tier: 'desktop',
+    });
+    expect(repaired.platform).toBe('desktop');
+    expect(repaired.tier).toBe('desktop');
 
     // Simulate a legacy DB row storing the removed `browser_takeover` tier -> reads cleanly as `'standard'`.
     db.prepare("UPDATE remote_paired_device SET tier = 'browser_takeover' WHERE id = ?").run('android-pixel-9');

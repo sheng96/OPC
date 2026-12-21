@@ -4,8 +4,10 @@ import {
   generateSigningKeyPair,
   isCapabilityTier,
   normalizeCapabilityTier,
+  normalizeClientPlatform,
   type PortableJwk,
   type RemoteCapabilityTier,
+  type RemoteClientPlatform,
   type RemotePairedDevice,
   type RemoteSettings,
   type RemoteSettingsPatch,
@@ -36,7 +38,7 @@ export interface HostIdentity {
 interface DeviceRow {
   id: string;
   name: string;
-  platform: 'android';
+  platform: RemoteClientPlatform;
   sign_pub_b64: string;
   tier: RemoteCapabilityTier;
   created_at: number;
@@ -49,7 +51,7 @@ function toDevice(row: DeviceRow): RemotePairedDevice {
   return {
     id: row.id,
     name: row.name,
-    platform: row.platform,
+    platform: normalizeClientPlatform(row.platform),
     signPubB64: row.sign_pub_b64,
     tier: normalizeCapabilityTier(row.tier),
     createdAt: row.created_at,
@@ -267,18 +269,20 @@ export class RemoteDeviceRepository {
   upsertPairedDevice(input: {
     id: string;
     name: string;
+    platform: RemoteClientPlatform;
     signPubB64: string;
     tier: RemoteCapabilityTier;
     lastIp?: string | null;
   }): RemotePairedDevice {
     const now = Date.now();
-    const cleanName = input.name.trim().slice(0, 80) || 'Android 设备';
+    const cleanName = input.name.trim().slice(0, 80) || '未命名设备';
     this.db
       .prepare(
         `INSERT INTO remote_paired_device (id, name, platform, sign_pub_b64, tier, created_at, last_seen_at, last_ip, revoked_at)
-         VALUES (@id, @name, 'android', @signPubB64, @tier, @now, @now, @lastIp, NULL)
+         VALUES (@id, @name, @platform, @signPubB64, @tier, @now, @now, @lastIp, NULL)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
+           platform = excluded.platform,
            sign_pub_b64 = excluded.sign_pub_b64,
            tier = excluded.tier,
            last_seen_at = excluded.last_seen_at,
@@ -288,6 +292,7 @@ export class RemoteDeviceRepository {
       .run({
         id: input.id,
         name: cleanName,
+        platform: normalizeClientPlatform(input.platform),
         signPubB64: input.signPubB64,
         tier: input.tier,
         now,

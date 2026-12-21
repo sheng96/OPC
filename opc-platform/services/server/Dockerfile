@@ -16,7 +16,9 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.base.json ./
 COPY packages packages
 COPY services/server services/server
-RUN node services/server/build.mjs
+COPY scripts/fetch-ocr-assets.mjs scripts/ocr-proxy.mjs ./scripts/
+ENV OCR_MODEL_MIRROR=0
+RUN node services/server/build.mjs && node scripts/fetch-ocr-assets.mjs
 
 FROM base AS mobile-build
 COPY apps/mobile/package.json apps/mobile/
@@ -42,6 +44,7 @@ COPY --from=runtime-deps /app/node_modules ./node_modules
 COPY --from=build /app/services/server/dist ./dist
 COPY resources/skills resources/skills
 COPY resources/skill-packs resources/skill-packs
+COPY --from=build /app/resources/ocr ./resources/ocr
 COPY services/server/admin.mjs ./
 USER root
 EXPOSE 18790

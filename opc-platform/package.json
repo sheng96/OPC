@@ -40,20 +40,24 @@
     "mobile:sync:android": "pnpm --filter @opc/mobile cap:sync",
     "mobile:open:android": "pnpm --filter @opc/mobile cap:open",
     "mobile:apk:android": "pnpm --filter @opc/mobile android:apk",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "ocr:assets": "node scripts/fetch-ocr-assets.mjs"
   },
   "dependencies": {
-    "@opc/core": "workspace:*",
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-mcp": "1.10.0",
     "@earendil-works/pi-schema": "1.10.0",
+    "@opc/core": "workspace:*",
     "better-sqlite3": "^13.0.3",
     "cross-spawn": "7.0.6",
     "exceljs": "^4.4.0",
     "iconv-lite": "^0.7.3",
     "jiti": "^2.7.0",
+    "onnxruntime-node": "1.23.2",
+    "ppu-ocv": "4.0.0",
+    "ppu-paddle-ocr": "6.6.1",
     "sqlite-vec": "^0.1.9",
     "typebox": "^1.4.5",
     "undici": "7.30.2"

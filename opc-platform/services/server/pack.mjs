@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
@@ -30,6 +31,7 @@ for (const file of ['Dockerfile', 'Dockerfile.dockerignore', 'compose.yaml', '.e
   'check-deps.mjs', 'build.mjs', 'README.md', 'tsconfig.json']) {
   await add('services/server/' + file);
 }
+for (const file of ['fetch-ocr-assets.mjs', 'ocr-proxy.mjs']) await add('scripts/' + file);
 for (const pkg of ['core', 'shared', 'remote-protocol']) {
   await add('packages/' + pkg + '/package.json');
   await add('packages/' + pkg + '/tsconfig.json');
@@ -38,6 +40,7 @@ for (const pkg of ['core', 'shared', 'remote-protocol']) {
 await tree('services/server/src');
 await tree('resources/skills');
 await tree('resources/skill-packs');
+if (existsSync(resolve(root, 'resources/ocr/models'))) await tree('resources/ocr');
 if (mobile) {
   await add('services/server/build-mobile.mjs');
   for (const file of ['index.html', 'package.json', 'tsconfig.json']) await add('apps/mobile/' + file);

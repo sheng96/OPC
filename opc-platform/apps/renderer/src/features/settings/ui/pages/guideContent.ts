@@ -621,6 +621,11 @@ const ZH_CONTENT: GuideLocaleContent = {
           detail: '填写服务器可执行文件路径，检查通过后启用。',
         },
         {
+          name: '文字识别（OCR）',
+          tag: 'PP-OCRv5',
+          detail: '随服务端分发的 PP-OCRv5 模型，把图片里的文字读给模型，可开关并设置输出粒度。',
+        },
+        {
           name: '终端沙箱权限',
           tag: 'Shell Policy',
           detail: '服务器按策略请求审批。',
@@ -646,6 +651,25 @@ const ZH_CONTENT: GuideLocaleContent = {
         { label: '环境与权限', to: '/settings?page=runtime' },
         { label: '上下文压缩', to: '/settings?page=compaction' },
       ],
+    },
+    {
+      id: 'watchdog',
+      category: 'operations',
+      badge: 'builtin',
+      title: '进展监督（Watchdog）',
+      shortDesc: '独立守护进程监控任务停滞与打转，支持证据问答与规则调整',
+      summary: 'Watchdog 在独立子进程中读取业务库，发现任务停住、重复失败或 MCP 断连时记录事件并按规则升级；只自动执行白名单内的 MCP 重连。',
+      supports: [
+        { name: '任务体检与升级', tag: 'Watchdog Daemon', detail: '监控运行中任务的空闲与重复失败，按冷却时间调用判断模型并在升级时写入会话汇报。' },
+        { name: '带证据问答', tag: 'Ask', detail: '基于 incident、动作账本和系统事件回答「为什么」，只引用真实证据编号。' },
+        { name: '规则与模型', tag: 'Policy', detail: '可调整总开关、阈值、冷却时间，并为判断单独指定模型。' },
+      ],
+      howToSteps: [
+        { title: '查看当前状态', detail: '进入设置 → 进展监督，先看概览与未恢复 incident。' },
+        { title: '排查原因', detail: '在问答区输入问题，结合证据编号和动作账本定位原因。' },
+      ],
+      keywords: ['watchdog', '监督', '卡住', '打转', '进展'],
+      targets: [{ label: '进展监督', to: '/settings?page=watchdog' }],
     },
     {
       id: 'server-about',
@@ -1292,6 +1316,11 @@ const EN_CONTENT: GuideLocaleContent = {
           detail: 'Check the executable path on the server before enabling it.',
         },
         {
+          name: 'OCR (text recognition)',
+          tag: 'PP-OCRv5',
+          detail: 'PP-OCRv5 models ship with the server so the model can read text in images; toggle it and choose output detail.',
+        },
+        {
           name: 'Workspace shell guard',
           tag: 'Shell Policy',
           detail: 'The server requests approval according to policy.',
@@ -1317,6 +1346,25 @@ const EN_CONTENT: GuideLocaleContent = {
         { label: 'Runtime & shell', to: '/settings?page=runtime' },
         { label: 'Context compaction', to: '/settings?page=compaction' },
       ],
+    },
+    {
+      id: 'watchdog',
+      category: 'operations',
+      badge: 'builtin',
+      title: 'Progress watchdog',
+      shortDesc: 'Independent daemon watches stalled or looping tasks and answers evidence-based questions',
+      summary: 'Watchdog reads the business database from a separate child process, records stalled tasks, repeated failures and dropped MCPs, then escalates per policy while only auto-reconnecting allowlisted MCPs.',
+      supports: [
+        { name: 'Task checks and escalation', tag: 'Watchdog Daemon', detail: 'Watches running task idle and repeated failures, calls the judge model with cooldowns and writes a thread report on escalation.' },
+        { name: 'Evidence Q&A', tag: 'Ask', detail: 'Answers why using incidents, action ledger and system events with verifiable citation IDs.' },
+        { name: 'Policy and model', tag: 'Policy', detail: 'Tune thresholds, cooldowns, the global switch and a dedicated judge model.' },
+      ],
+      howToSteps: [
+        { title: 'Inspect current status', detail: 'Open Settings -> Progress watchdog to review the overview and open incidents.' },
+        { title: 'Ask for evidence', detail: 'Use the Q&A box to get a cited explanation from stored evidence.' },
+      ],
+      keywords: ['watchdog', 'stall', 'loop', 'progress'],
+      targets: [{ label: 'Progress watchdog', to: '/settings?page=watchdog' }],
     },
     {
       id: 'server-about',

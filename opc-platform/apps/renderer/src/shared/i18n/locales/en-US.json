@@ -559,6 +559,9 @@
       "pendingEmpty": "No pending requests.",
       "approveDesktop": "Approve as computer",
       "approveStandard": "Approve as phone",
+      "platformDesktop": "Computer client",
+      "platformAndroid": "Android phone",
+      "platformWeb": "Mobile browser",
       "reject": "Reject",
       "approved": "Device approved. It will connect once pairing finishes.",
       "rejected": "Pairing request rejected.",
@@ -1510,7 +1513,7 @@
       "unavailable": "Proxy settings are unavailable in this environment"
     },
     "runtime": {
-      "desc": "Workspace-wide execution environments and permission boundaries: commands run via the selected Node and Python interpreters, while built-in OCR and shell rules apply locally.",
+      "desc": "Workspace-wide execution environments and permission boundaries: commands run via the selected Node and Python interpreters, while built-in OCR and shell rules apply on the server.",
       "tabs": {
         "node": "Node",
         "python": "Python",
@@ -1556,9 +1559,9 @@
       "inspectFail": "Unavailable: {{detail}}",
       "save": "Save and use",
       "ocrTitle": "Text recognition (OCR)",
-      "ocrDesc": "Lets the model read text inside pictures; the models and the recognition both run on this machine, so images never leave it.",
+      "ocrDesc": "Lets the model read text inside pictures; models ship with the server and recognition runs on the server, so images are not sent to third parties.",
       "ocrEnable": "Enable text recognition",
-      "ocrEnableHint": "Ships with the app, nothing to install. When off, no employee is given the ocr_image tool.",
+      "ocrEnableHint": "Ships with the server, nothing to install. When off, no employee is given the ocr_image tool.",
       "ocrOn": "On",
       "ocrOff": "Off",
       "ocrUnavailable": "Unavailable",

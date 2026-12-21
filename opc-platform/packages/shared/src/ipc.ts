@@ -1,8 +1,10 @@
 import type { FestivalThemeId } from "./themePresets";
 import type { ShortcutSettingsPatch, ShortcutSnapshot } from "./shortcuts";
+import type { OcrSettings } from "./ocr";
 import type {
   Agent,
   BillingSettings,
+  BundledRuntime,
   BillingSettingsPatch,
   Conversation,
   Message,
@@ -395,6 +397,9 @@ export const IPC = {
     inspect: "runtime:inspect",
     saveProfile: "runtime:saveProfile",
     removeProfile: "runtime:removeProfile",
+    bundled: "runtime:bundled",
+    ocr: "runtime:ocr",
+    setOcr: "runtime:setOcr",
     shellExecution: "runtime:shellExecution",
     setShellExecution: "runtime:setShellExecution",
   },
@@ -1400,6 +1405,11 @@ export interface RuntimeBridge {
   /** Adds a custom profile and makes it current for its language. */
   saveProfile(draft: RuntimeProfileDraft): Promise<RuntimeState>;
   removeProfile(profileId: string): Promise<RuntimeState>;
+  /** 随服务器分发的内建引擎（OCR）：磁盘校验 + 版本。 */
+  bundled(): Promise<BundledRuntime[]>;
+  /** On/off and output shape for `ocr_image`; applies to the next call. */
+  ocr(): Promise<OcrSettings>;
+  setOcr(next: OcrSettings): Promise<OcrSettings>;
   /** Command execution policy (Windows approval/auto/disabled + host sandbox status). */
   shellExecution(): Promise<ShellExecutionStatus>;
   setShellExecution(next: ShellExecutionSettings): Promise<ShellExecutionStatus>;
