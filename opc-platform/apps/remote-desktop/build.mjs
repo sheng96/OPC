@@ -31,6 +31,7 @@ await copyFile(resolve(here, 'tray.cjs'), resolve(stage, 'tray.cjs'));
 await copyFile(resolve(here, 'favicon.cjs'), resolve(stage, 'favicon.cjs'));
 await copyFile(resolve(here, 'files.cjs'), resolve(stage, 'files.cjs'));
 await copyFile(resolve(here, 'browserCapability.cjs'), resolve(stage, 'browserCapability.cjs'));
+await copyFile(resolve(here, 'cdpBrowserCapability.cjs'), resolve(stage, 'cdpBrowserCapability.cjs'));
 await copyFile(resolve(here, 'localCapabilities.cjs'), resolve(stage, 'localCapabilities.cjs'));
 await cp(resolve(here, '../../build'), resolve(stage, 'assets'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/cmaps'), resolve(stage, 'ui/pdfjs/cmaps'), { recursive: true });

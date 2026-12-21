@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('opcRemoteLocal', {
   },
   capabilities: {
     list: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:list', []),
+    getConfig: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:getConfig', []),
+    setConfig: config => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:setConfig', [config]),
     setEnabled: (capabilityId, enabled) =>
       ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:setEnabled', [capabilityId, enabled]),
     onChanged: listener => {

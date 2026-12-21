@@ -1,5 +1,16 @@
 export type LocalCapabilityRisk = 'low' | 'medium' | 'high';
 
+export type LocalCapabilityBrowserMode = 'builtin' | 'cdp';
+
+export interface LocalCapabilityBrowserConfig {
+  mode: LocalCapabilityBrowserMode;
+  cdpEndpoint: string;
+}
+
+export interface LocalCapabilitiesConfig {
+  browser: LocalCapabilityBrowserConfig;
+}
+
 export interface LocalCapabilityActionSpec {
   id: string;
   title: string;
@@ -52,15 +63,23 @@ export const LOCAL_CAPABILITY_CATALOG: readonly LocalCapabilityDescriptor[] = [
   {
     id: 'browser',
     title: '本机浏览器',
-    description: '在已连接的桌面客户端中打开并操作内置浏览器，可读取页面、点击和填写表单。',
+    description: '优先在已连接的桌面客户端中打开并操作浏览器（内置窗口或 CDP 直连日常浏览器）；手机端单独访问或客户端未开启时自动使用服务端无头浏览器。',
     actions: [
       { id: 'open', title: '打开网页', description: '在内置浏览器中打开 http/https 地址', risk: 'medium' },
       { id: 'snapshot', title: '页面快照', description: '读取当前页面标题、地址、文本与可交互元素编号', risk: 'low' },
       { id: 'read', title: '读取正文', description: '读取当前页面可见正文', risk: 'low' },
+      { id: 'screenshot', title: '页面截图', description: '截取当前页面图像，支持整页截图和元素编号标注', risk: 'low' },
       { id: 'click', title: '点击元素', description: '按快照返回的 @eN 编号点击页面元素', risk: 'medium' },
+      { id: 'hover', title: '悬停元素', description: '按快照编号将鼠标悬停在页面元素上', risk: 'low' },
       { id: 'fill', title: '填写输入框', description: '按快照编号填写非敏感输入框', risk: 'medium' },
       { id: 'type', title: '追加输入', description: '按快照编号在当前值后追加文本', risk: 'medium' },
+      { id: 'select', title: '选择下拉项', description: '按快照编号选择下拉框选项', risk: 'medium' },
+      { id: 'press', title: '键盘按键', description: '向当前焦点发送 Enter、Tab、Esc 等按键', risk: 'medium' },
+      { id: 'scroll', title: '滚动页面', description: '向上或向下滚动当前页面', risk: 'low' },
+      { id: 'back', title: '后退', description: '返回上一页历史记录', risk: 'low' },
+      { id: 'forward', title: '前进', description: '前进到下一页历史记录', risk: 'low' },
       { id: 'reload', title: '刷新页面', description: '刷新当前页面', risk: 'low' },
+      { id: 'wait', title: '等待', description: '等待指定毫秒数后继续操作', risk: 'low' },
       { id: 'close', title: '关闭浏览器', description: '关闭本机内置浏览器窗口', risk: 'low' },
     ],
   },

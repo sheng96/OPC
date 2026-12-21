@@ -2877,7 +2877,22 @@ export class WorkService {
         name: 'opc.local',
         essential: false,
         available: true,
-        extension: createLocalCapabilityToolExtension({ invoker: localCapabilities }),
+        extension: createLocalCapabilityToolExtension({
+          invoker: localCapabilities,
+          saveArtifact: async ({ fileName, dataBase64 }) => {
+            const taskId = currentTask();
+            const task = taskId ? this.repository.getTaskSummary(taskId) : undefined;
+            if (!taskId || !task) return undefined;
+            const workspace = path.resolve(this.deps.paths.workspaceDir, task.workspaceRelPath);
+            const safeName = path.basename(fileName).replace(/[^\w.-]+/g, '_') || `screenshot-${Date.now()}.jpg`;
+            const target = path.join(workspace, 'browser', safeName);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, Buffer.from(dataBase64, 'base64'));
+            const relPath = path.relative(workspace, target).replace(/\\/g, '/');
+            this.repository.addArtifact(taskId, relPath, target);
+            return { relPath };
+          },
+        }),
       });
     } else {
       slots.push({

@@ -19,23 +19,46 @@ interface PendingCall {
   timer: ReturnType<typeof setTimeout>;
 }
 
+
+function shouldFallbackToServer(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /未开启|客户端未实现/.test(message);
+}
+
+export interface LocalCapabilityFallback {
+  invoke(input: LocalCapabilityInvokeInput): Promise<unknown>;
+}
+
 /**
  * 服务端到桌面客户端的本机能力调用协调器。
- * 只选择已授予 desktop 权限的在线客户端，避免手机端或未授权设备执行本机动作。
+ * 优先选择已授予 desktop 权限的在线客户端；手机端单独访问或客户端未开启时由服务端兜底。
  */
 export class LocalCapabilityHub {
   private readonly pending = new Map<string, PendingCall>();
 
   constructor(
     private readonly gateway: LocalCapabilityGateway,
-    private readonly options: { timeoutMs?: number } = {},
+    private readonly options: { timeoutMs?: number; fallback?: LocalCapabilityFallback } = {},
   ) {}
 
   async invoke(input: LocalCapabilityInvokeInput): Promise<unknown> {
     const desktopDevices = this.gateway.listConnectedDevices().filter((device) => device.tier === 'desktop');
     const target = desktopDevices.at(-1);
-    if (!target) throw new Error('没有已连接的桌面客户端，无法调用本机能力');
+    if (target) {
+      try {
+        return await this.invokeDesktop(target.deviceId, input);
+      } catch (error) {
+        if (this.options.fallback && shouldFallbackToServer(error)) {
+          return this.options.fallback.invoke(input);
+        }
+        throw error;
+      }
+    }
+    if (this.options.fallback) return this.options.fallback.invoke(input);
+    throw new Error('没有已连接的桌面客户端，无法调用本机能力');
+  }
 
+  private async invokeDesktop(deviceId: string, input: LocalCapabilityInvokeInput): Promise<unknown> {
     const requestId = crypto.randomUUID();
     const timeoutMs = this.options.timeoutMs ?? 60_000;
     const promise = new Promise<unknown>((resolve, reject) => {
@@ -47,7 +70,7 @@ export class LocalCapabilityHub {
     });
 
     try {
-      this.gateway.sendDeviceEvent(target.deviceId, 'server:event', {
+      this.gateway.sendDeviceEvent(deviceId, 'server:event', {
         channel: 'localCapability:request',
         payload: encodeDesktopValue({
           requestId,

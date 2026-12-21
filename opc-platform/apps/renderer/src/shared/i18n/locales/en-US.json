@@ -2314,11 +2314,18 @@
     },
     "localCapabilities": {
       "title": "Local capabilities",
-      "hint": "Control which local capabilities the connected desktop client allows the AI to use. When Local browser is enabled, the agent can open web pages, read them, click, and fill forms in the client built-in browser.",
+      "hint": "Control which local capabilities the connected desktop client allows the AI to use. When Local browser is enabled, the agent operates pages in the client built-in browser; when only a phone is connected or the local capability is off, the server falls back to its headless browser.",
       "unsupported": "This window does not support local capability management. Use the desktop client.",
       "loading": "Loading local capability status…",
-      "securityNote": "Local capabilities require both client-side enabling and a desktop-tier server grant; sensitive flows such as login, CAPTCHA, and payments are not automated.",
-      "openDiagnostics": "Open diagnostics"
+      "securityNote": "Local capabilities execute on the client only when enabled there and granted desktop tier by the server; sensitive flows such as login, CAPTCHA, and payments are not automated.",
+      "openDiagnostics": "Open diagnostics",
+      "browserMode": "Browser runtime",
+      "browserModeHint": "The built-in window is fully isolated; CDP mode connects to your daily Chrome/Edge debugging endpoint and only operates a dedicated tab created by Buddy.",
+      "browserModeBuiltin": "Built-in window",
+      "browserModeCdp": "Attach daily browser (CDP)",
+      "cdpEndpoint": "CDP endpoint",
+      "cdpHint": "Start Chrome/Edge with --remote-debugging-port=9222 (preferably with a separate user-data-dir); the AI never operates your existing tabs.",
+      "cdpSave": "Save endpoint"
     }
   },
   "notFound": {

@@ -36,7 +36,7 @@ ENV NODE_ENV=production BUDDY_DATA_DIR=/data
 # bubblewrap 用于兼容 sandbox 自检；curl 便于 Agent 排查网络。
 # 最终镜像以 root 运行，让 Agent 能在容器内自行安装缺失依赖。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bubblewrap curl \
+    && apt-get install -y --no-install-recommends bubblewrap curl chromium \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data \
     && chown node:node /data

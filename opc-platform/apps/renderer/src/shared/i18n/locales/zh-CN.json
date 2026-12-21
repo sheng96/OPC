@@ -2314,11 +2314,18 @@
     },
     "localCapabilities": {
       "title": "统一本机能力",
-      "hint": "控制已连接桌面客户端允许 AI 使用哪些本机能力。本机浏览器开启后，Agent 可以在客户端内置浏览器中打开网页、读取页面并点击或填写表单。",
+      "hint": "控制已连接的桌面客户端允许 AI 使用哪些本机能力。本机浏览器开启后，Agent 可在客户端内置浏览器中操作网页；手机端单独访问或本机能力未开启时，会自动使用服务端的无头浏览器兜底。",
       "unsupported": "当前窗口不支持本机能力管理，请使用桌面客户端。",
       "loading": "正在读取本机能力状态…",
-      "securityNote": "本机能力仅在客户端开启且服务端授予 desktop 权限时可用；登录、验证码、支付等敏感操作不会自动执行。",
-      "openDiagnostics": "查看诊断与排障"
+      "securityNote": "本机能力仅在客户端开启且服务端授予 desktop 权限时在客户端执行；登录、验证码、支付等敏感操作不会自动执行。",
+      "openDiagnostics": "查看诊断与排障",
+      "browserMode": "浏览器运行方式",
+      "browserModeHint": "内置窗口完全隔离；CDP 模式会连接你日常 Chrome/Edge 的调试端口，并只操作 Buddy 新建的专属标签页。",
+      "browserModeBuiltin": "内置浏览器窗口",
+      "browserModeCdp": "连接日常浏览器（CDP）",
+      "cdpEndpoint": "CDP 调试地址",
+      "cdpHint": "需先用 --remote-debugging-port=9222 启动 Chrome/Edge（建议配合独立 user-data-dir）；AI 不会直接操作你已打开的其他标签页。",
+      "cdpSave": "保存地址"
     }
   },
   "notFound": {

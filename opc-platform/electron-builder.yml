@@ -18,6 +18,7 @@ files:
   - 'favicon.cjs'
   - 'files.cjs'
   - 'browserCapability.cjs'
+  - 'cdpBrowserCapability.cjs'
   - 'localCapabilities.cjs'
   - 'assets/**/*'
   - 'ui/**/*'

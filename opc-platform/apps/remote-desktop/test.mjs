@@ -11,6 +11,7 @@ import wallpaper from './wallpaper.cjs';
 import favicon from './favicon.cjs';
 import files from './files.cjs';
 import browserCapability from './browserCapability.cjs';
+import cdpBrowserCapability from './cdpBrowserCapability.cjs';
 import localCapabilities from './localCapabilities.cjs';
 const here = import.meta.dirname;
 const out = resolve(here, '.checks');
@@ -69,6 +70,7 @@ assert.ok(builder.includes("'tray.cjs'"));
 assert.ok(builder.includes("'favicon.cjs'"));
 assert.ok(builder.includes("'files.cjs'"));
 assert.ok(builder.includes("'browserCapability.cjs'"));
+assert.ok(builder.includes("'cdpBrowserCapability.cjs'"));
 assert.ok(builder.includes("'localCapabilities.cjs'"));
 assert.ok(builder.includes("assets/**/*"));
 const preloadSource = await readFile(resolve(here, 'preload.cjs'), 'utf8');
@@ -171,8 +173,13 @@ try {
   await rm(outsideDir, { recursive: true, force: true });
 }
 assert.equal(browserCapability.normalizeBrowserUrl('https://example.com/a'), 'https://example.com/a');
-for (const bad of ['', 'javascript:alert(1)', 'file:///etc/passwd', 'https://user:pass@example.com', 'not-a-url']) {
+for (const bad of ['', 'javascript:alert(1)', 'file:///etc/passwd', 'https://user@example.com', 'not-a-url']) {
   assert.throws(() => browserCapability.normalizeBrowserUrl(bad));
+}
+assert.equal(cdpBrowserCapability.normalizeCdpEndpoint('9222'), 'http://127.0.0.1:9222');
+assert.equal(cdpBrowserCapability.normalizeCdpEndpoint('127.0.0.1:9333/'), 'http://127.0.0.1:9333');
+for (const bad of ['ftp://127.0.0.1:9222', 'http://user@127.0.0.1:9222', 'http://user@127.0.0.1:9222']) {
+  assert.throws(() => cdpBrowserCapability.normalizeCdpEndpoint(bad));
 }
 const browserEvents = [];
 const fakeWin = {
@@ -188,8 +195,26 @@ const fakeWin = {
     async loadURL(url) { this.loaded = url; },
     getURL() { return this.loaded; },
     reload() {},
+    async capturePage() {
+      return {
+        getSize: () => ({ width: 800, height: 600 }),
+        resize() { return this; },
+        toJPEG: () => Buffer.from([0xff, 0xd8, 0xff]),
+      };
+    },
+    navigationHistory: {
+      canGoBack: () => true,
+      canGoForward: () => true,
+      goBack() { browserEvents.push('goBack'); },
+      goForward() { browserEvents.push('goForward'); },
+    },
     async executeJavaScript(script) {
       browserEvents.push(script);
+      if (script === 'document.readyState') return 'complete';
+      if (script.includes('el.tagName !== \'SELECT\'')) return { ok: true, value: 'b', label: '选项B' };
+      if (script.includes('mouseover')) return { ok: true };
+      if (script.includes('scrollBy')) return { ok: true, scrollX: 0, scrollY: 500 };
+      if (script.includes('keydown')) return { ok: true };
       if (script.includes('data-buddy-ref="e1"')) return { ok: true };
       if (script.includes('getBoundingClientRect')) return { title: 'Example', url: this.loaded, text: 'hello', elements: [{ ref: '@e1', tag: 'a', label: 'More' }] };
       if (script.includes('innerText')) return 'page body';
@@ -197,12 +222,23 @@ const fakeWin = {
     },
   },
 };
-const browserCap = browserCapability.createBrowserCapability({ createWindow: () => fakeWin });
+const browserCap = browserCapability.createBrowserCapability({ createWindow: () => fakeWin, sleep: async () => {} });
 assert.equal((await browserCap.open({ url: 'https://example.com' })).url, 'https://example.com/');
 assert.equal((await browserCap.snapshot()).elements[0].ref, '@e1');
 assert.equal((await browserCap.read()).text, 'page body');
 assert.equal((await browserCap.click({ ref: 'e1' })).ok, true);
 assert.equal((await browserCap.fill({ ref: 'e1', value: 'abc' })).filled, '@e1');
+assert.equal((await browserCap.hover({ ref: 'e1' })).hovered, '@e1');
+assert.equal((await browserCap.select({ ref: 'e1', value: '选项B' })).value, 'b');
+assert.equal((await browserCap.press({ key: 'Enter' })).pressed, 'Enter');
+assert.equal((await browserCap.scroll({ direction: 'down' })).scrollY, 500);
+assert.equal((await browserCap.wait({ ms: 25 })).waited, 25);
+assert.equal((await browserCap.back()).wentBack, true);
+assert.equal((await browserCap.forward()).wentForward, true);
+const shot = await browserCap.screenshot({ annotate: true });
+assert.equal(shot.mimeType, 'image/jpeg');
+assert.equal(shot.annotated, true);
+assert.equal(shot.imageBase64, Buffer.from([0xff, 0xd8, 0xff]).toString('base64'));
 await assert.rejects(() => browserCap.click({ ref: 'bad' }), /元素编号无效/);
 assert.equal((await browserCap.close()).closed, true);
 const capDir = await mkdtemp(join(tmpdir(), 'buddy-capabilities-'));
@@ -227,11 +263,48 @@ try {
   assert.deepEqual(await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } }), { ok: true, result: { opened: true } });
   assert.equal((await service.invoke({ capability: 'browser', action: 'missing' })).ok, false);
   assert.equal((await service.invoke({ capability: 'unknown', action: 'open' })).ok, false);
+  assert.deepEqual(service.getConfig(), { browser: { mode: 'builtin', cdpEndpoint: 'http://127.0.0.1:9222' } });
+  const savedConfig = service.setConfig({ browser: { mode: 'cdp', cdpEndpoint: '9223' } });
+  assert.deepEqual(savedConfig, { browser: { mode: 'cdp', cdpEndpoint: 'http://127.0.0.1:9223' } });
+  assert.throws(() => service.setConfig({ browser: { mode: 'bad', cdpEndpoint: '9222' } }));
+  assert.throws(() => service.setConfig({ browser: { mode: 'cdp', cdpEndpoint: 'ftp://127.0.0.1:9222' } }));
   const reloaded = localCapabilities.createLocalCapabilityService({ prefsPath, browser: fakeBrowser });
   assert.equal(reloaded.list()[0].enabled, true);
+  assert.deepEqual(reloaded.getConfig(), { browser: { mode: 'cdp', cdpEndpoint: 'http://127.0.0.1:9223' } });
   service.dispose();
   assert.equal(fakeBrowser.disposeCalled, true);
 } finally {
   await rm(capDir, { recursive: true, force: true });
+}
+const switchDir = await mkdtemp(join(tmpdir(), 'buddy-capabilities-switch-'));
+try {
+  const disposed = [];
+  let cdpEndpoint = null;
+  const service = localCapabilities.createLocalCapabilityService({
+    prefsPath: join(switchDir, 'local-capabilities.json'),
+    createBuiltinBrowser: () => ({
+      dispose() { disposed.push('builtin'); },
+      async invoke(input) { return { provider: 'builtin', action: input.action }; },
+    }),
+    createCdpBrowser: ({ endpoint }) => {
+      cdpEndpoint = endpoint;
+      return {
+        dispose() { disposed.push('cdp'); },
+        async invoke(input) { return { provider: 'cdp', endpoint, action: input.action }; },
+      };
+    },
+  });
+  service.setEnabled('browser', true);
+  assert.equal((await service.invoke({ capability: 'browser', action: 'read' })).result.provider, 'builtin');
+  service.setConfig({ browser: { mode: 'cdp', cdpEndpoint: '9333' } });
+  assert.equal(cdpEndpoint, 'http://127.0.0.1:9333');
+  assert.deepEqual(disposed, ['builtin']);
+  const viaCdp = await service.invoke({ capability: 'browser', action: 'read' });
+  assert.equal(viaCdp.result.provider, 'cdp');
+  assert.equal(viaCdp.result.endpoint, 'http://127.0.0.1:9333');
+  service.dispose();
+  assert.deepEqual(disposed, ['builtin', 'cdp']);
+} finally {
+  await rm(switchDir, { recursive: true, force: true });
 }
 console.log('Desktop local feature checks passed.');

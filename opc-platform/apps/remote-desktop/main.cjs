@@ -179,6 +179,8 @@ app.whenReady().then(() => {
     'file:saveAs': (event, args) => files.saveAs(ownWindow(event), args[0]),
     'file:openTemp': (_event, args) => files.openTemp(args[0]),
     'local-capabilities:list': () => localCapabilities.list(),
+    'local-capabilities:getConfig': () => localCapabilities.getConfig(),
+    'local-capabilities:setConfig': (_event, args) => localCapabilities.setConfig(args[0]),
     'local-capabilities:setEnabled': (_event, args) => localCapabilities.setEnabled(args[0], args[1]),
     'local-capability:invoke': (_event, args) => localCapabilities.invoke(args[0]),
   };

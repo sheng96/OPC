@@ -1,17 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import type { LocalCapabilityView } from '@opc/shared/localCapabilities';
-import { buttonClass, PageHeader, Section, Toggle } from '../kit';
+import type { LocalCapabilitiesConfig, LocalCapabilityBrowserMode, LocalCapabilityView } from '@opc/shared/localCapabilities';
+import { buttonClass, Field, PageHeader, Section, Segmented, TextField, Toggle } from '../kit';
 
 export function LocalCapabilitiesPage() {
   const { t, i18n } = useTranslation();
   const en = i18n.language.startsWith('en');
   const bridge = window.opcRemoteLocal?.capabilities;
   const [views, setViews] = useState<LocalCapabilityView[]>([]);
+  const [config, setConfig] = useState<LocalCapabilitiesConfig | null>(null);
+  const [draftEndpoint, setDraftEndpoint] = useState('http://127.0.0.1:9222');
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadConfig = useCallback(async () => {
+    if (!bridge?.getConfig) return;
+    try {
+      const next = await bridge.getConfig();
+      setConfig(next);
+      setDraftEndpoint(next.browser.cdpEndpoint);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }, [bridge]);
 
   const load = useCallback(async () => {
     if (!bridge) {
@@ -20,19 +34,48 @@ export function LocalCapabilitiesPage() {
     }
     try {
       setViews(await bridge.list());
+      await loadConfig();
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setLoading(false);
     }
-  }, [bridge]);
+  }, [bridge, loadConfig]);
 
   useEffect(() => {
     void load();
     if (!bridge?.onChanged) return;
-    return bridge.onChanged((next) => setViews(next));
-  }, [bridge, load]);
+    return bridge.onChanged((next) => {
+      setViews(next);
+      void loadConfig();
+    });
+  }, [bridge, load, loadConfig]);
+
+  const saveConfig = async (next: LocalCapabilitiesConfig) => {
+    if (!bridge?.setConfig) return;
+    setSavingConfig(true);
+    setError(null);
+    try {
+      const saved = await bridge.setConfig(next);
+      setConfig(saved);
+      setDraftEndpoint(saved.browser.cdpEndpoint);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const changeMode = (mode: LocalCapabilityBrowserMode) => {
+    if (!config || config.browser.mode === mode) return;
+    void saveConfig({ browser: { ...config.browser, mode } });
+  };
+
+  const saveEndpoint = () => {
+    if (!config) return;
+    void saveConfig({ browser: { ...config.browser, cdpEndpoint: draftEndpoint } });
+  };
 
   const toggle = async (capabilityId: string, enabled: boolean) => {
     if (!bridge) return;
@@ -82,6 +125,46 @@ export function LocalCapabilitiesPage() {
                     onChange={(enabled) => void toggle(capability.id, enabled)}
                   />
                 </div>
+                {capability.id === 'browser' && config ? (
+                  <div className="space-y-2.5 border-b border-line px-3 py-3">
+                    <Field label={t('settings.localCapabilities.browserMode')} hint={t('settings.localCapabilities.browserModeHint')}>
+                      <Segmented
+                        label={t('settings.localCapabilities.browserMode')}
+                        value={config.browser.mode}
+                        onChange={changeMode}
+                        options={[
+                          { value: 'builtin', label: t('settings.localCapabilities.browserModeBuiltin') },
+                          { value: 'cdp', label: t('settings.localCapabilities.browserModeCdp') },
+                        ]}
+                      />
+                    </Field>
+                    {config.browser.mode === 'cdp' ? (
+                      <Field label={t('settings.localCapabilities.cdpEndpoint')} hint={t('settings.localCapabilities.cdpHint')}>
+                        <div className="flex gap-2">
+                          <TextField
+                            value={draftEndpoint}
+                            onChange={setDraftEndpoint}
+                            ariaLabel={t('settings.localCapabilities.cdpEndpoint')}
+                            placeholder="http://127.0.0.1:9222"
+                            mono
+                            disabled={savingConfig}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') saveEndpoint();
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className={buttonClass.secondary}
+                            disabled={savingConfig || draftEndpoint.trim() === config.browser.cdpEndpoint}
+                            onClick={saveEndpoint}
+                          >
+                            {t('settings.localCapabilities.cdpSave')}
+                          </button>
+                        </div>
+                      </Field>
+                    ) : null}
+                  </div>
+                ) : null}
                 <ul className="divide-y divide-line/70">
                   {capability.actions.map((action) => (
                     <li key={action.id} className="flex items-start gap-2 px-3 py-2 text-xs">

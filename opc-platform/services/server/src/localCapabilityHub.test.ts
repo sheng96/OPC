@@ -58,6 +58,45 @@ describe('LocalCapabilityHub', () => {
     }
   });
 
+  it('没有桌面客户端时回退到服务端浏览器', async () => {
+    const { gateway } = createGateway([{ deviceId: 'phone', deviceName: 'Phone', tier: 'standard' }]);
+    const fallbackInvoke = vi.fn().mockResolvedValue({ opened: true, title: 'Server' });
+    const hub = new LocalCapabilityHub(gateway, { fallback: { invoke: fallbackInvoke } });
+    await expect(
+      hub.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } }),
+    ).resolves.toEqual({ opened: true, title: 'Server' });
+    expect(fallbackInvoke).toHaveBeenCalledWith({
+      capability: 'browser',
+      action: 'open',
+      args: { url: 'https://example.com' },
+    });
+  });
+
+  it('桌面客户端未开启本机能力时回退到服务端浏览器', async () => {
+    const { gateway, events } = createGateway([{ deviceId: 'desktop-1', deviceName: 'PC', tier: 'desktop' }]);
+    const fallbackInvoke = vi.fn().mockResolvedValue({ text: 'server page' });
+    const hub = new LocalCapabilityHub(gateway, { timeoutMs: 1000, fallback: { invoke: fallbackInvoke } });
+    const promise = hub.invoke({ capability: 'browser', action: 'read' });
+    const request = decodeDesktopValue((events[0]?.payload as { payload: unknown }).payload) as { requestId: string };
+    hub.handleResponse(request.requestId, {
+      ok: false,
+      error: '本机能力「本机浏览器」未开启，请先在客户端设置中开启',
+    });
+    await expect(promise).resolves.toEqual({ text: 'server page' });
+    expect(fallbackInvoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('桌面客户端执行出错时不会静默回退', async () => {
+    const { gateway, events } = createGateway([{ deviceId: 'desktop-1', deviceName: 'PC', tier: 'desktop' }]);
+    const fallbackInvoke = vi.fn();
+    const hub = new LocalCapabilityHub(gateway, { timeoutMs: 1000, fallback: { invoke: fallbackInvoke } });
+    const promise = hub.invoke({ capability: 'browser', action: 'click', args: { ref: 'e1' } });
+    const request = decodeDesktopValue((events[0]?.payload as { payload: unknown }).payload) as { requestId: string };
+    hub.handleResponse(request.requestId, { ok: false, error: '页面元素已失效，请重新获取快照' });
+    await expect(promise).rejects.toThrow('页面元素已失效');
+    expect(fallbackInvoke).not.toHaveBeenCalled();
+  });
+
   it('dispose 会拒绝所有挂起请求', async () => {
     const { gateway } = createGateway([{ deviceId: 'desktop-1', deviceName: 'PC', tier: 'desktop' }]);
     const hub = new LocalCapabilityHub(gateway, { timeoutMs: 5000 });

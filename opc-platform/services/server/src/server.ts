@@ -60,6 +60,7 @@ import { OcrSettingsStore } from '@opc/core/ocr/settings';
 import { createNodeOcrEngine } from './ocrEngine';
 import { createUsageCsvExport, readFileForRemoteSave } from './fileTransfer';
 import { LocalCapabilityHub } from './localCapabilityHub';
+import { createServerBrowserCapability } from './serverBrowser';
 import { LOCAL_CAPABILITY_CATALOG } from '@opc/shared/localCapabilities';
 import type { LocalCapabilityInvoker } from '@opc/core/ports/localCapabilities';
 import { inspectOcrRuntime } from '@opc/core/ocr/assets';
@@ -197,6 +198,7 @@ async function start() {
     }, retryTick);
   }
   let localCapabilityHub: LocalCapabilityHub | null = null;
+  const serverBrowser = createServerBrowserCapability({ userDataDir: path.join(config.dir, 'browser', 'profile') });
   const localCapabilityInvoker: LocalCapabilityInvoker = {
     listDescriptors: () => LOCAL_CAPABILITY_CATALOG,
     invoke: async (input) => {
@@ -288,10 +290,17 @@ async function start() {
     onDeviceDisconnected: (id) => speech.cancelStreamsForOwner(`remote:${id}`),
     onStatusChanged: () => publishDevicesChanged(),
   });
-  localCapabilityHub = new LocalCapabilityHub({
-    sendDeviceEvent: (deviceId, topic, payload) => gateway.sendDeviceEvent(deviceId, topic, payload),
-    listConnectedDevices: () => gateway.listConnectedDevices(),
-  });
+  localCapabilityHub = new LocalCapabilityHub(
+    {
+      sendDeviceEvent: (deviceId, topic, payload) => gateway.sendDeviceEvent(deviceId, topic, payload),
+      listConnectedDevices: () => gateway.listConnectedDevices(),
+    },
+    {
+      fallback: {
+        invoke: (input) => serverBrowser.invoke(input),
+      },
+    },
+  );
   const devicesView = (): RemoteServerDevicesView => {
     const status = gateway.getStatus();
     return {
@@ -576,7 +585,8 @@ async function start() {
     memoryReflector.dispose();
     memoryStore.flushPendingState();
     docPreview.dispose();
-  localCapabilityHub?.dispose();
+    localCapabilityHub?.dispose();
+    serverBrowser.dispose();
     chat.dispose();
     eventHub.dispose();
     await networkRuntime.dispose();

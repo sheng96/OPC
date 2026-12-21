@@ -1,6 +1,6 @@
 import { IPC, type OpcBridge } from '@opc/shared/ipc';
 import type { AppUpdateSnapshot, SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
-import type { LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
+import type { LocalCapabilitiesConfig, LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 
@@ -32,6 +32,8 @@ export interface LocalIpcBridge {
 }
 export interface LocalCapabilitiesBridge {
   list(): Promise<LocalCapabilityView[]>;
+  getConfig(): Promise<LocalCapabilitiesConfig>;
+  setConfig(config: LocalCapabilitiesConfig): Promise<LocalCapabilitiesConfig>;
   setEnabled(capabilityId: string, enabled: boolean): Promise<LocalCapabilityView[]>;
   onChanged(listener: (views: LocalCapabilityView[]) => void): () => void;
 }

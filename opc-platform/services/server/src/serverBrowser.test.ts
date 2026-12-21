@@ -1,0 +1,235 @@
+import { createServer, type Server } from 'node:http';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createServerBrowserCapability,
+  findBrowserExecutable,
+  normalizeBrowserUrl,
+  requireBrowserRef,
+} from './serverBrowser';
+
+describe('serverBrowser 参数校验', () => {
+  it('只允许合法的 http/https 地址', () => {
+    expect(normalizeBrowserUrl(' https://example.com/a ')).toBe('https://example.com/a');
+    expect(() => normalizeBrowserUrl('ftp://example.com')).toThrow('只允许打开 http:// 或 https:// 网页');
+    expect(() => normalizeBrowserUrl('https://user@example.com')).toThrow('网址不能包含账号密码');
+    expect(() => normalizeBrowserUrl('not-a-url')).toThrow('网址格式无效');
+  });
+
+  it('只接受快照返回的 @eN 编号', () => {
+    expect(requireBrowserRef(' e12 ')).toBe('e12');
+    expect(() => requireBrowserRef('@e1')).toThrow('元素编号无效');
+    expect(() => requireBrowserRef('e1;alert(1)')).toThrow('元素编号无效');
+  });
+
+  it('浏览器不存在时给出明确错误', async () => {
+    const browser = createServerBrowserCapability({ executablePath: '/definitely-missing-chrome' });
+    await expect(
+      browser.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } }),
+    ).rejects.toThrow('服务端未安装 Chromium/Chrome');
+    browser.dispose();
+  });
+});
+
+const executable = findBrowserExecutable();
+const describeWithBrowser = executable ? describe : describe.skip;
+
+describeWithBrowser('serverBrowser 真实无头浏览器', () => {
+  let server: Server;
+  let baseUrl = '';
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      if (req.url === '/next') {
+        res.end('<!doctype html><title>Next Page</title><body><h1>Next</h1></body>');
+        return;
+      }
+      res.end(`<!doctype html>
+        <title>Test Page</title>
+        <body>
+          <input name="q" placeholder="搜索词" onkeydown="if(event.key==='Enter'){document.querySelector('#out').textContent='enter-'+this.value}" />
+          <button onclick="document.querySelector('#out').textContent=document.querySelector('input').value">提交</button>
+          <button type="button" onmouseover="this.textContent='hovered'" id="hoverbtn">悬停</button>
+          <select name="pick" aria-label="选择"><option value="a">选项A</option><option value="b">选项B</option></select>
+          <p id="out"></p>
+          <a href="/next">下一页</a>
+          <div style="height:2000px"></div>
+        </body>`);
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('无法获取测试服务地址');
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    server.closeAllConnections?.();
+    server.close();
+    await once(server, 'close');
+  });
+
+  it('支持打开、快照、填写、追加、点击、跳转、刷新与关闭', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'buddy-server-browser-'));
+    const browser = createServerBrowserCapability({
+      executablePath: executable,
+      userDataDir: dir,
+      idleTimeoutMs: 0,
+    });
+    try {
+      await expect(browser.invoke({ capability: 'browser', action: 'snapshot' })).rejects.toThrow('浏览器尚未打开');
+
+      const opened = (await browser.invoke({
+        capability: 'browser',
+        action: 'open',
+        args: { url: `${baseUrl}/` },
+      })) as { opened: boolean; title: string };
+      expect(opened).toMatchObject({ opened: true, title: 'Test Page' });
+
+      const snapshot = (await browser.invoke({ capability: 'browser', action: 'snapshot' })) as {
+        title: string;
+        elements: Array<{ ref: string; tag: string; label?: string }>;
+      };
+      expect(snapshot.title).toBe('Test Page');
+      const input = snapshot.elements.find((item) => item.tag === 'input');
+      const button = snapshot.elements.find((item) => item.tag === 'button');
+      expect(input?.ref).toMatch(/^@e\d+$/);
+      expect(button?.ref).toMatch(/^@e\d+$/);
+      if (!input || !button) throw new Error('页面缺少预期元素');
+
+      await browser.invoke({
+        capability: 'browser',
+        action: 'fill',
+        args: { ref: input.ref.replace(/^@/, ''), value: 'hello' },
+      });
+      await browser.invoke({
+        capability: 'browser',
+        action: 'type',
+        args: { ref: input.ref.replace(/^@/, ''), text: ' world' },
+      });
+      await browser.invoke({
+        capability: 'browser',
+        action: 'click',
+        args: { ref: button.ref.replace(/^@/, '') },
+      });
+      const read = (await browser.invoke({ capability: 'browser', action: 'read' })) as { text: string };
+      expect(read.text).toContain('hello world');
+
+      const nextSnapshot = (await browser.invoke({ capability: 'browser', action: 'snapshot' })) as {
+        elements: Array<{ ref: string; tag: string; label?: string }>;
+      };
+      const hoverButton = nextSnapshot.elements.find((item) => item.tag === 'button' && item.label === '悬停');
+      const selectElement = nextSnapshot.elements.find((item) => item.tag === 'select');
+      const link = nextSnapshot.elements.find((item) => item.tag === 'a');
+      expect(hoverButton?.ref).toMatch(/^@e\d+$/);
+      expect(selectElement?.ref).toMatch(/^@e\d+$/);
+      expect(link?.ref).toMatch(/^@e\d+$/);
+      if (!hoverButton || !selectElement || !link) throw new Error('页面缺少预期元素');
+
+      const hovered = (await browser.invoke({
+        capability: 'browser',
+        action: 'hover',
+        args: { ref: hoverButton.ref.replace(/^@/, '') },
+      })) as { hovered: string };
+      expect(hovered.hovered).toBe(hoverButton.ref);
+      expect(
+        ((await browser.invoke({ capability: 'browser', action: 'read' })) as { text: string }).text,
+      ).toContain('hovered');
+
+      const selected = (await browser.invoke({
+        capability: 'browser',
+        action: 'select',
+        args: { ref: selectElement.ref.replace(/^@/, ''), value: '选项B' },
+      })) as { value: string; label: string };
+      expect(selected).toMatchObject({ value: 'b', label: '选项B' });
+
+      const pressed = (await browser.invoke({
+        capability: 'browser',
+        action: 'press',
+        args: { key: 'Enter' },
+      })) as { pressed: string };
+      expect(pressed.pressed).toBe('Enter');
+      expect(
+        ((await browser.invoke({ capability: 'browser', action: 'read' })) as { text: string }).text,
+      ).toContain('enter-hello world');
+
+      const scrolled = (await browser.invoke({
+        capability: 'browser',
+        action: 'scroll',
+        args: { direction: 'down', amount: 500 },
+      })) as { scrolled: string; scrollY: number };
+      expect(scrolled.scrolled).toBe('down');
+      expect(scrolled.scrollY).toBeGreaterThan(0);
+      const scrolledTop = (await browser.invoke({
+        capability: 'browser',
+        action: 'scroll',
+        args: { direction: 'top' },
+      })) as { scrollY: number };
+      expect(scrolledTop.scrollY).toBe(0);
+
+      const waited = (await browser.invoke({
+        capability: 'browser',
+        action: 'wait',
+        args: { ms: 50 },
+      })) as { waited: number };
+      expect(waited.waited).toBe(50);
+
+      const screenshot = (await browser.invoke({
+        capability: 'browser',
+        action: 'screenshot',
+        args: { annotate: true },
+      })) as { imageBase64: string; mimeType: string; annotated: boolean };
+      expect(screenshot.mimeType).toBe('image/jpeg');
+      expect(screenshot.annotated).toBe(true);
+      expect(Buffer.from(screenshot.imageBase64, 'base64').subarray(0, 2).toString('hex')).toBe('ffd8');
+
+      const fullShot = (await browser.invoke({
+        capability: 'browser',
+        action: 'screenshot',
+        args: { fullPage: true },
+      })) as { imageBase64: string; fullPage: boolean; height: number };
+      expect(fullShot.fullPage).toBe(true);
+      expect(fullShot.height).toBeGreaterThan(900);
+      expect(fullShot.imageBase64.length).toBeGreaterThan(100);
+
+      await browser.invoke({
+        capability: 'browser',
+        action: 'click',
+        args: { ref: link.ref.replace(/^@/, '') },
+      });
+      const navigated = (await browser.invoke({ capability: 'browser', action: 'read' })) as {
+        title: string;
+        text: string;
+      };
+      expect(navigated.title).toBe('Next Page');
+      expect(navigated.text).toContain('Next');
+
+      const wentBack = (await browser.invoke({ capability: 'browser', action: 'back' })) as {
+        wentBack: boolean;
+        title: string;
+      };
+      expect(wentBack).toMatchObject({ wentBack: true, title: 'Test Page' });
+      const wentForward = (await browser.invoke({ capability: 'browser', action: 'forward' })) as {
+        wentForward: boolean;
+        title: string;
+      };
+      expect(wentForward).toMatchObject({ wentForward: true, title: 'Next Page' });
+
+      const reloaded = (await browser.invoke({ capability: 'browser', action: 'reload' })) as {
+        reloaded: boolean;
+        title: string;
+      };
+      expect(reloaded).toMatchObject({ reloaded: true, title: 'Next Page' });
+
+      await expect(browser.invoke({ capability: 'browser', action: 'close' })).resolves.toEqual({ closed: true });
+      await expect(browser.invoke({ capability: 'browser', action: 'snapshot' })).rejects.toThrow('浏览器尚未打开');
+    } finally {
+      browser.dispose();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 30_000);
+});
