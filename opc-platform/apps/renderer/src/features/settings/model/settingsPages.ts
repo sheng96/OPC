@@ -18,6 +18,7 @@ export const SETTINGS_PAGE_IDS = [
   'watchdog',
   'capabilitiesSkills',
   'capabilitiesExtensions',
+  'localCapabilities',
   'channelFeishu',
   'channelDingtalk',
   'channelSlack',

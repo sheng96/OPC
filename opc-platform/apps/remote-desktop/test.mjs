@@ -10,6 +10,8 @@ import shortcuts from './shortcuts.cjs';
 import wallpaper from './wallpaper.cjs';
 import favicon from './favicon.cjs';
 import files from './files.cjs';
+import browserCapability from './browserCapability.cjs';
+import localCapabilities from './localCapabilities.cjs';
 const here = import.meta.dirname;
 const out = resolve(here, '.checks');
 const root = resolve(here, '../..');
@@ -66,6 +68,8 @@ assert.ok(builder.includes("'wallpaper.cjs'"));
 assert.ok(builder.includes("'tray.cjs'"));
 assert.ok(builder.includes("'favicon.cjs'"));
 assert.ok(builder.includes("'files.cjs'"));
+assert.ok(builder.includes("'browserCapability.cjs'"));
+assert.ok(builder.includes("'localCapabilities.cjs'"));
 assert.ok(builder.includes("assets/**/*"));
 const preloadSource = await readFile(resolve(here, 'preload.cjs'), 'utf8');
 assert.ok(preloadSource.includes('remote-local:invoke'));
@@ -121,6 +125,7 @@ assert.equal(favicon.normalizeFaviconHost('localhost'), null);
 assert.equal(favicon.normalizeFaviconHost('http://192.168.1.2'), null);
 assert.equal(favicon.normalizeFaviconHost('10.0.0.1'), null);
 assert.ok(preloadSource.includes('app:openLocalPath'));
+assert.ok(preloadSource.includes('local-capabilities:list'));
 assert.ok(preloadSource.includes('app:revealLocalPath'));
 assert.equal(files.sanitizeSuggestedName('../report.pdf'), 'report.pdf');
 assert.equal(files.sanitizeSuggestedName('a/b\\c?.txt'), 'c_.txt');
@@ -164,5 +169,69 @@ try {
 } finally {
   await rm(fileDir, { recursive: true, force: true });
   await rm(outsideDir, { recursive: true, force: true });
+}
+assert.equal(browserCapability.normalizeBrowserUrl('https://example.com/a'), 'https://example.com/a');
+for (const bad of ['', 'javascript:alert(1)', 'file:///etc/passwd', 'https://user:pass@example.com', 'not-a-url']) {
+  assert.throws(() => browserCapability.normalizeBrowserUrl(bad));
+}
+const browserEvents = [];
+const fakeWin = {
+  destroyed: false,
+  isDestroyed() { return this.destroyed; },
+  show() {}, focus() {},
+  getTitle() { return 'Example'; },
+  on() {},
+  close() { this.destroyed = true; },
+  webContents: {
+    loaded: '',
+    setWindowOpenHandler() {},
+    async loadURL(url) { this.loaded = url; },
+    getURL() { return this.loaded; },
+    reload() {},
+    async executeJavaScript(script) {
+      browserEvents.push(script);
+      if (script.includes('data-buddy-ref="e1"')) return { ok: true };
+      if (script.includes('getBoundingClientRect')) return { title: 'Example', url: this.loaded, text: 'hello', elements: [{ ref: '@e1', tag: 'a', label: 'More' }] };
+      if (script.includes('innerText')) return 'page body';
+      return { ok: true };
+    },
+  },
+};
+const browserCap = browserCapability.createBrowserCapability({ createWindow: () => fakeWin });
+assert.equal((await browserCap.open({ url: 'https://example.com' })).url, 'https://example.com/');
+assert.equal((await browserCap.snapshot()).elements[0].ref, '@e1');
+assert.equal((await browserCap.read()).text, 'page body');
+assert.equal((await browserCap.click({ ref: 'e1' })).ok, true);
+assert.equal((await browserCap.fill({ ref: 'e1', value: 'abc' })).filled, '@e1');
+await assert.rejects(() => browserCap.click({ ref: 'bad' }), /元素编号无效/);
+assert.equal((await browserCap.close()).closed, true);
+const capDir = await mkdtemp(join(tmpdir(), 'buddy-capabilities-'));
+try {
+  const prefsPath = join(capDir, 'local-capabilities.json');
+  const changed = [];
+  const fakeBrowser = {
+    disposeCalled: false,
+    async open() { return { opened: true }; },
+    dispose() { this.disposeCalled = true; },
+  };
+  const service = localCapabilities.createLocalCapabilityService({
+    prefsPath,
+    browser: fakeBrowser,
+    onChanged: views => changed.push(views),
+  });
+  assert.equal(service.list()[0].enabled, false);
+  assert.equal((await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } })).ok, false);
+  const enabled = service.setEnabled('browser', true);
+  assert.equal(enabled[0].enabled, true);
+  assert.equal(changed.length, 1);
+  assert.deepEqual(await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } }), { ok: true, result: { opened: true } });
+  assert.equal((await service.invoke({ capability: 'browser', action: 'missing' })).ok, false);
+  assert.equal((await service.invoke({ capability: 'unknown', action: 'open' })).ok, false);
+  const reloaded = localCapabilities.createLocalCapabilityService({ prefsPath, browser: fakeBrowser });
+  assert.equal(reloaded.list()[0].enabled, true);
+  service.dispose();
+  assert.equal(fakeBrowser.disposeCalled, true);
+} finally {
+  await rm(capDir, { recursive: true, force: true });
 }
 console.log('Desktop local feature checks passed.');

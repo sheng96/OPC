@@ -34,11 +34,14 @@ export function RemoteDesktopRoot() {
 
   useEffect(() => {
     if (connection.phase !== 'connected' || connection.tier !== 'desktop') { setReadyEpoch(null); return; }
+    let stopLocalCapabilities: (() => void) | null = null;
     try {
       // Only install the business data layer after mutual authentication and server-granted desktop authorization.
       window.opc = createRemoteDesktopBridge(rpc, requireLocalBridge());
+      stopLocalCapabilities = rpc.startLocalCapabilities();
       bootstrap(); setReadyEpoch(connection.connectionEpoch); setError(null);
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    return () => { stopLocalCapabilities?.(); };
   }, [connection.phase, connection.tier, connection.connectionEpoch, rpc]);
 
   const ready = canRunRemoteDesktop(connection, readyEpoch);

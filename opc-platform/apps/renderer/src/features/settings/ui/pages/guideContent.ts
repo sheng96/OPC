@@ -672,6 +672,24 @@ const ZH_CONTENT: GuideLocaleContent = {
       targets: [{ label: '进展监督', to: '/settings?page=watchdog' }],
     },
     {
+      id: 'local-capabilities',
+      category: 'operations',
+      badge: 'optional',
+      title: '本机能力与内置浏览器',
+      shortDesc: '让 AI 在已连接的桌面客户端中操作内置浏览器',
+      summary: '统一本机能力框架把客户端本机动作抽象为可开关、可审计的能力。当前试点是本机浏览器：开启后 Agent 可打开网页、读取页面快照，并按编号点击或填写表单。',
+      supports: [
+        { name: '本机浏览器', tag: 'Browser', detail: '在桌面客户端内置浏览器中打开 http/https 页面，读取正文和可交互元素编号，并执行点击、填写、刷新、关闭。' },
+        { name: '权限与开关', tag: 'Policy', detail: '默认关闭，需要用户在客户端设置中手动开启；仅 desktop 权限设备可执行，不会自动处理登录、验证码或支付。' },
+      ],
+      howToSteps: [
+        { title: '开启能力', detail: '在已连接的桌面客户端打开设置 → 本机能力，打开「本机浏览器」开关。' },
+        { title: '让助手操作', detail: '在对话中让助手打开网页并读取或操作页面；遇到登录等敏感步骤由你手动完成。' },
+      ],
+      keywords: ['本机能力', '浏览器控制', '本地浏览器', 'local capability', 'browser'],
+      targets: [{ label: '本机能力', to: '/settings?page=localCapabilities' }],
+    },
+    {
       id: 'server-about',
       category: 'operations',
       badge: 'builtin',
@@ -1365,6 +1383,24 @@ const EN_CONTENT: GuideLocaleContent = {
       ],
       keywords: ['watchdog', 'stall', 'loop', 'progress'],
       targets: [{ label: 'Progress watchdog', to: '/settings?page=watchdog' }],
+    },
+    {
+      id: 'local-capabilities',
+      category: 'operations',
+      badge: 'optional',
+      title: 'Local capabilities and built-in browser',
+      shortDesc: 'Let the AI operate the built-in browser on the connected desktop client',
+      summary: 'The unified local capability framework exposes client-side actions as toggleable, auditable capabilities. The browser pilot lets the agent open pages, read snapshots, and click or fill forms by element reference.',
+      supports: [
+        { name: 'Local browser', tag: 'Browser', detail: 'Opens http/https pages in the desktop client built-in browser, reads text and interactive element refs, and supports click, fill, reload, and close.' },
+        { name: 'Permission and switch', tag: 'Policy', detail: 'Disabled by default and must be enabled in the desktop client settings; only desktop-tier devices execute it and sensitive login, CAPTCHA, or payment flows are not automated.' },
+      ],
+      howToSteps: [
+        { title: 'Enable capability', detail: 'Open Settings -> Local capabilities in the connected desktop client and turn on Local browser.' },
+        { title: 'Ask the assistant', detail: 'Ask the assistant to open and inspect a web page; complete sensitive login steps yourself.' },
+      ],
+      keywords: ['local capability', 'browser control', 'built-in browser'],
+      targets: [{ label: 'Local capabilities', to: '/settings?page=localCapabilities' }],
     },
     {
       id: 'server-about',

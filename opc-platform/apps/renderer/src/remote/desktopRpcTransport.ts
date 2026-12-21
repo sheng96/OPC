@@ -1,5 +1,6 @@
 import { IPC, type OpcBridge } from '@opc/shared/ipc';
 import type { AppUpdateSnapshot, SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
+import type { LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 
@@ -29,9 +30,15 @@ export interface LocalIpcBridge {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
   on(channel: string, listener: (payload: unknown) => void): () => void;
 }
+export interface LocalCapabilitiesBridge {
+  list(): Promise<LocalCapabilityView[]>;
+  setEnabled(capabilityId: string, enabled: boolean): Promise<LocalCapabilityView[]>;
+  onChanged(listener: (views: LocalCapabilityView[]) => void): () => void;
+}
 export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'> & {
   notifications: LocalNotificationsBridge;
   updates?: LocalUpdatesBridge;
+  capabilities?: LocalCapabilitiesBridge;
   ipc?: LocalIpcBridge;
 };
 declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
@@ -107,6 +114,51 @@ export class DesktopRpcTransport {
     if (!channels?.size) this.subscriptions.delete(handler);
   }
   removeListener<T>(channel: string, handler: EventHandler<T>): void { this.off(channel, handler); }
+  /** 处理服务端下发到当前桌面客户端的本机能力调用，并回传执行结果。 */
+  startLocalCapabilities(): () => void {
+    if (!this.local?.ipc) return () => {};
+    return this.remote.on<unknown>('server:event', (frame) => {
+      if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return;
+      const record = frame as { channel?: unknown; payload?: unknown };
+      if (record.channel !== 'localCapability:request') return;
+      let request: LocalCapabilityInvokeRequest | null = null;
+      try {
+        const decoded = decodeDesktopValue(record.payload);
+        if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+          const raw = decoded as Record<string, unknown>;
+          if (typeof raw.requestId === 'string' && typeof raw.capability === 'string' && typeof raw.action === 'string') {
+            request = {
+              requestId: raw.requestId,
+              capability: raw.capability,
+              action: raw.action,
+              ...(raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)
+                ? { args: raw.args as Record<string, unknown> }
+                : {}),
+            };
+          }
+        }
+      } catch {
+        return;
+      }
+      if (!request) return;
+      const requestId = request.requestId;
+      if (!requestId) return;
+      const reply = (payload: { ok: boolean; result?: unknown; error?: string }) =>
+        this.remote.call('localCapability.respond', { requestId, ...payload }).catch(() => undefined);
+      void this.local!.ipc!.invoke('local-capability:invoke', {
+        capability: request.capability,
+        action: request.action,
+        args: request.args ?? {},
+      }).then((result) => {
+        const response = result as LocalCapabilityInvokeResult | undefined;
+        return reply({
+          ok: response?.ok === true,
+          ...(response?.result !== undefined ? { result: response.result } : {}),
+          ...(response?.error ? { error: response.error } : {}),
+        });
+      }).catch((error) => reply({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+    });
+  }
   dispose(): void {
     for (const channels of this.subscriptions.values()) for (const off of channels.values()) off();
     this.subscriptions.clear();

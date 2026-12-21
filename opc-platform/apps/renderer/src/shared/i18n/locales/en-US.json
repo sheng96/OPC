@@ -559,7 +559,8 @@
       "watchdog": "Progress watchdog",
       "memory": "What it remembers",
       "workspaceRules": "Workspace rules",
-      "consolidation": "Memory consolidation"
+      "consolidation": "Memory consolidation",
+      "localCapabilities": "Local capabilities"
     },
     "devices": {
       "title": "Device authorization",
@@ -2310,6 +2311,14 @@
       "importButton": "Parse & import",
       "importDone": "Imported {{count}} server(s): {{names}}.",
       "importNone": "No valid MCP server entries found in the JSON snippet."
+    },
+    "localCapabilities": {
+      "title": "Local capabilities",
+      "hint": "Control which local capabilities the connected desktop client allows the AI to use. When Local browser is enabled, the agent can open web pages, read them, click, and fill forms in the client built-in browser.",
+      "unsupported": "This window does not support local capability management. Use the desktop client.",
+      "loading": "Loading local capability status…",
+      "securityNote": "Local capabilities require both client-side enabling and a desktop-tier server grant; sensitive flows such as login, CAPTCHA, and payments are not automated.",
+      "openDiagnostics": "Open diagnostics"
     }
   },
   "notFound": {

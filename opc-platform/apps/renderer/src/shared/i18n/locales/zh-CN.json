@@ -559,7 +559,8 @@
       "watchdog": "进展监督",
       "memory": "它记得什么",
       "workspaceRules": "工作台的规矩",
-      "consolidation": "记忆巩固"
+      "consolidation": "记忆巩固",
+      "localCapabilities": "本机能力"
     },
     "devices": {
       "title": "设备授权",
@@ -2310,6 +2311,14 @@
       "importButton": "解析并导入",
       "importDone": "已导入 {{count}} 项服务：{{names}}。",
       "importNone": "未找到可导入的有效 MCP 服务器配置。"
+    },
+    "localCapabilities": {
+      "title": "统一本机能力",
+      "hint": "控制已连接桌面客户端允许 AI 使用哪些本机能力。本机浏览器开启后，Agent 可以在客户端内置浏览器中打开网页、读取页面并点击或填写表单。",
+      "unsupported": "当前窗口不支持本机能力管理，请使用桌面客户端。",
+      "loading": "正在读取本机能力状态…",
+      "securityNote": "本机能力仅在客户端开启且服务端授予 desktop 权限时可用；登录、验证码、支付等敏感操作不会自动执行。",
+      "openDiagnostics": "查看诊断与排障"
     }
   },
   "notFound": {

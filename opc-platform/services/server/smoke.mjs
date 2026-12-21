@@ -143,6 +143,8 @@ try {
   for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
     await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
   }
+  const capabilitiesView = await invoke(home, "capabilities:list");
+  assert.ok(JSON.stringify(capabilitiesView).includes("local_browser_open"));
   const usageExport = await invoke(home, "usage:exportCsv", { startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" });
   assert.equal(usageExport.ok, true);
   assert.equal(usageExport.fileName, "buddy-usage.csv");

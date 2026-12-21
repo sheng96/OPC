@@ -59,6 +59,9 @@ import { closeAllMcpConnections } from '@opc/core/mcp/connection';
 import { OcrSettingsStore } from '@opc/core/ocr/settings';
 import { createNodeOcrEngine } from './ocrEngine';
 import { createUsageCsvExport, readFileForRemoteSave } from './fileTransfer';
+import { LocalCapabilityHub } from './localCapabilityHub';
+import { LOCAL_CAPABILITY_CATALOG } from '@opc/shared/localCapabilities';
+import type { LocalCapabilityInvoker } from '@opc/core/ports/localCapabilities';
 import { inspectOcrRuntime } from '@opc/core/ocr/assets';
 import { ThreadRepository } from '@opc/core/data/threadRepository';
 import { createRouterHost } from '@opc/core/router/routerHost';
@@ -193,9 +196,17 @@ async function start() {
       if (report.failed) retryTick();
     }, retryTick);
   }
+  let localCapabilityHub: LocalCapabilityHub | null = null;
+  const localCapabilityInvoker: LocalCapabilityInvoker = {
+    listDescriptors: () => LOCAL_CAPABILITY_CATALOG,
+    invoke: async (input) => {
+      if (!localCapabilityHub) throw new Error('本机能力服务尚未就绪');
+      return localCapabilityHub.invoke(input);
+    },
+  };
   const work = new WorkService({
     ...shared, paths: appPaths, runtime, network, speech, wakeRouter: pushTick,
-    shellExecution, ocr,
+    shellExecution, ocr, localCapabilities: localCapabilityInvoker,
     piSkills, piExtensions, skillPacks, channelStore,
     mcp: () => readMcpConfig({ userDataDir: config.dir }).servers,
     images: new ImageService(modelConfig, network, usageRepository),
@@ -264,6 +275,7 @@ async function start() {
     issueHttpToken: (device) => gateway.issueHttpTokenForDevice(device),
     saveUploadedAttachment: (...args) => gateway.saveUploadedAttachment(...args),
     emitDeviceEvent: (...args) => gateway.sendDeviceEvent(...args),
+    onLocalCapabilityResponse: (requestId, payload) => localCapabilityHub?.handleResponse(requestId, payload),
   }, [uploadDir]);
   const gateway = new RemoteGatewayServer({
     repository, rpcRouter, eventHub, uploadDir, docPreview, appVersion: version,
@@ -275,6 +287,10 @@ async function start() {
     },
     onDeviceDisconnected: (id) => speech.cancelStreamsForOwner(`remote:${id}`),
     onStatusChanged: () => publishDevicesChanged(),
+  });
+  localCapabilityHub = new LocalCapabilityHub({
+    sendDeviceEvent: (deviceId, topic, payload) => gateway.sendDeviceEvent(deviceId, topic, payload),
+    listConnectedDevices: () => gateway.listConnectedDevices(),
   });
   const devicesView = (): RemoteServerDevicesView => {
     const status = gateway.getStatus();
@@ -560,6 +576,7 @@ async function start() {
     memoryReflector.dispose();
     memoryStore.flushPendingState();
     docPreview.dispose();
+  localCapabilityHub?.dispose();
     chat.dispose();
     eventHub.dispose();
     await networkRuntime.dispose();

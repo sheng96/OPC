@@ -6,6 +6,7 @@ const { createWallpaperService, registerWallpaperScheme, handleWallpaperProtocol
 const { createMainWindowTray } = require('./tray.cjs');
 const { createFaviconService } = require('./favicon.cjs');
 const { createFileService } = require('./files.cjs');
+const { createLocalCapabilityService } = require('./localCapabilities.cjs');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
 app.setName('Buddy Remote');
@@ -105,6 +106,10 @@ app.whenReady().then(() => {
   const files = createFileService({
     allowedRoots: [userData, safeAppPath('downloads'), safeAppPath('documents'), safeAppPath('desktop'), safeAppPath('temp')].filter(Boolean),
   });
+  const localCapabilities = createLocalCapabilityService({
+    prefsPath: path.join(userData, 'local-capabilities.json'),
+    onChanged: views => broadcastLocal('local-capabilities:changed', views),
+  });
   wallpapers = createWallpaperService(path.join(userData, 'wallpapers'));
   favicons = createFaviconService({ net });
   handleWallpaperProtocol(session.defaultSession, path.join(userData, 'wallpapers'));
@@ -170,6 +175,9 @@ app.whenReady().then(() => {
     'app:revealLocalPath': (_event, args) => files.revealLocalPath(args[0]),
     'file:saveAs': (event, args) => files.saveAs(ownWindow(event), args[0]),
     'file:openTemp': (_event, args) => files.openTemp(args[0]),
+    'local-capabilities:list': () => localCapabilities.list(),
+    'local-capabilities:setEnabled': (_event, args) => localCapabilities.setEnabled(args[0], args[1]),
+    'local-capability:invoke': (_event, args) => localCapabilities.invoke(args[0]),
   };
   ipcMain.handle('remote-local:invoke', async (event, channel, args) => {
     ownWindow(event);
@@ -257,6 +265,7 @@ app.whenReady().then(() => {
     powerMonitor.off('on-ac', onAc);
     tray?.dispose();
     shortcutService?.dispose();
+    localCapabilities?.dispose();
     updates.dispose?.();
   });
 

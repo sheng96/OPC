@@ -31,6 +31,18 @@ contextBridge.exposeInMainWorld('opcRemoteLocal', {
       return () => ipcRenderer.removeListener('remote-local:notification-click', handler);
     },
   },
+  capabilities: {
+    list: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:list', []),
+    setEnabled: (capabilityId, enabled) =>
+      ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:setEnabled', [capabilityId, enabled]),
+    onChanged: listener => {
+      const handler = (_event, message) => {
+        if (message && message.channel === 'local-capabilities:changed') listener(message.payload);
+      };
+      ipcRenderer.on('remote-local:event', handler);
+      return () => ipcRenderer.removeListener('remote-local:event', handler);
+    },
+  },
   updates: {
     getSnapshot: () => ipcRenderer.invoke('remote-local:updates:getSnapshot'),
     check: () => ipcRenderer.invoke('remote-local:updates:check'),

@@ -74,6 +74,8 @@ export interface CoreRpcRouterDeps {
   emitDeviceEvent?: (deviceId: string, topic: RemoteEventTopic, payload: unknown) => void;
   /** Optional OS Trash implementation for artifact deletions (falls back to unlink when omitted). */
   trashArtifactFile?: (absPath: string) => Promise<void>;
+  /** 本机能力调用响应：由桌面客户端回传结果给等待中的服务端调用。 */
+  onLocalCapabilityResponse?: (requestId: string, payload: unknown) => void;
 }
 
 export interface RemoteRpcContext {
@@ -161,6 +163,13 @@ export class CoreRpcRouter {
       case 'server.invoke':
         if (!this.deps.desktopInvoke) throw new Error('此主机未启用完整桌面 API');
         return this.deps.desktopInvoke(params, ctx);
+
+      case 'localCapability.respond': {
+        const requestId = typeof p.requestId === 'string' ? p.requestId.trim() : '';
+        if (!requestId) throw new Error('localCapability.respond 缺少 requestId');
+        this.deps.onLocalCapabilityResponse?.(requestId, p);
+        return { ok: true };
+      }
       case 'app.getInfo':
         return this.deps.getAppInfo();
 

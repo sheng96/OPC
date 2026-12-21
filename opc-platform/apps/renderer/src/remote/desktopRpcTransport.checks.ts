@@ -95,6 +95,42 @@ export async function runDesktopTransportChecks() {
   assert.equal(localListener, undefined);
   await assert.rejects(localRpc.invoke(IPC.desktop.install), /不支持本机能力/);
   localRpc.dispose();
+  const capCalls: Array<{ method: string; params: unknown }> = [];
+  let capListener: ((value: unknown) => void) | undefined;
+  const capRemote = {
+    call: async (method: string, params: unknown) => { capCalls.push({ method, params }); return { ok: true }; },
+    on: (_topic: string, callback: (value: unknown) => void) => { capListener = callback; return () => { capListener = undefined; }; },
+    getState: () => ({ activeEndpoint: { httpBaseUrl: 'https://server.test' } }),
+    resolveAssetUrl: (path: string) => `https://server.test${path}`,
+    uploadAttachment: async (_file: File, name: string) => ({ id: name, path: '/server/upload/authorized', name }),
+  } as unknown as RemoteOpcBridge;
+  const capLocalInvocations: Array<{ channel: string; args: unknown[] }> = [];
+  const capLocal = {
+    ...(local as object),
+    ipc: {
+      invoke: async (channel: string, ...args: unknown[]) => {
+        capLocalInvocations.push({ channel, args });
+        return { ok: true, result: { opened: true, url: 'https://example.com/' } };
+      },
+      on: () => () => undefined,
+    },
+  } as unknown as ConstructorParameters<typeof DesktopRpcTransport>[1];
+  const capRpc = new DesktopRpcTransport(capRemote, capLocal);
+  const stopCapabilities = capRpc.startLocalCapabilities();
+  capListener?.({
+    channel: 'localCapability:request',
+    payload: encodeDesktopValue({ requestId: 'req-1', capability: 'browser', action: 'open', args: { url: 'https://example.com' } }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(capLocalInvocations.at(-1)?.channel, 'local-capability:invoke');
+  assert.deepEqual(capLocalInvocations.at(-1)?.args[0], { capability: 'browser', action: 'open', args: { url: 'https://example.com' } });
+  assert.deepEqual(capCalls.at(-1), {
+    method: 'localCapability.respond',
+    params: { requestId: 'req-1', ok: true, result: { opened: true, url: 'https://example.com/' } },
+  });
+  stopCapabilities();
+  assert.equal(capListener, undefined);
+  capRpc.dispose();
   rpc.dispose();
   return 'Desktop transport checks passed: RPC envelope, binary/undefined codec, events/unsubscribe, native refusal, signed media, relay media, attachment send routing, local window bridge, unsupported audio.';
 }

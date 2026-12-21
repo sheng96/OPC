@@ -57,7 +57,7 @@ export const REMOTE_STANDARD_METHODS = [
 ] as const;
 
 export type RemoteStandardMethod = (typeof REMOTE_STANDARD_METHODS)[number];
-export const REMOTE_DESKTOP_METHODS = [...REMOTE_STANDARD_METHODS, 'server.invoke'] as const;
+export const REMOTE_DESKTOP_METHODS = [...REMOTE_STANDARD_METHODS, 'server.invoke', 'localCapability.respond'] as const;
 export type RemoteMethod = (typeof REMOTE_DESKTOP_METHODS)[number];
 
 const STANDARD_SET: ReadonlySet<string> = new Set(REMOTE_STANDARD_METHODS);

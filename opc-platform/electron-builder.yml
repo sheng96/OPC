@@ -17,6 +17,8 @@ files:
   - 'tray.cjs'
   - 'favicon.cjs'
   - 'files.cjs'
+  - 'browserCapability.cjs'
+  - 'localCapabilities.cjs'
   - 'assets/**/*'
   - 'ui/**/*'
   - '!**/node_modules/**'

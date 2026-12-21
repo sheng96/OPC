@@ -608,6 +608,15 @@ export class RemoteGatewayServer {
     return revoked;
   }
 
+  /** 当前在线的已配对设备（按连接顺序去重），供本机能力调用选择目标。 */
+  listConnectedDevices(): Array<{ deviceId: string; deviceName: string; tier: RemoteCapabilityTier }> {
+    const devices = new Map<string, { deviceId: string; deviceName: string; tier: RemoteCapabilityTier }>();
+    for (const conn of this.connections.values()) {
+      devices.set(conn.deviceId, { deviceId: conn.deviceId, deviceName: conn.deviceName, tier: conn.tier });
+    }
+    return [...devices.values()];
+  }
+
   /** Direct event push (e.g. speech stream) to a single paired device. */
   sendDeviceEvent(deviceId: string, topic: RemoteEventTopic, payload: unknown): void {
     for (const conn of this.connections.values()) {

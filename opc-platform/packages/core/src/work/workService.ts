@@ -85,6 +85,8 @@ import { createDecisionToolExtension } from './decisionTool';
 import { createImageToolExtension } from './imageTool';
 import { createVideoToolExtension } from './videoTool';
 import { createOcrToolExtension } from './ocrTool';
+import type { LocalCapabilityInvoker } from '../ports/localCapabilities';
+import { createLocalCapabilityToolExtension } from './localCapabilityTool';
 import { createSpeechToolExtension } from './speechTool';
 import { createRememberToolExtension } from '../memory/rememberTool';
 import { buildRecords, type RecordSource } from './records';
@@ -295,6 +297,8 @@ export interface WorkServiceDeps {
   skillPacks?: SkillPackService;
   /** Wakes the Router after a worker report is committed. */
   wakeRouter?: () => void;
+  /** 统一本机能力调用入口：由已连接的桌面客户端执行，不依赖服务端本机浏览器。 */
+  localCapabilities?: LocalCapabilityInvoker;
   /** Optional native browser capability. It is deliberately not an MCP server. */
   browser?: BrowserBroker;
   /** Optional native desktop computer-use capability. */
@@ -2864,6 +2868,24 @@ export class WorkService {
       const reason =
         ocr && (ocr.settings?.().enabled ?? true) ? 'ocr-models-missing' : 'ocr-disabled';
       slots.push({ name: 'opc.ocr', essential: false, available: false, reason });
+    }
+
+    const localCapabilities = this.deps.localCapabilities;
+    const localDescriptors = localCapabilities?.listDescriptors() ?? [];
+    if (localCapabilities && localDescriptors.length > 0) {
+      slots.push({
+        name: 'opc.local',
+        essential: false,
+        available: true,
+        extension: createLocalCapabilityToolExtension({ invoker: localCapabilities }),
+      });
+    } else {
+      slots.push({
+        name: 'opc.local',
+        essential: false,
+        available: false,
+        reason: 'no-local-capability-descriptors',
+      });
     }
 
     // Every employee can save concrete reusable lessons into PLAYBOOK.md or topics/.

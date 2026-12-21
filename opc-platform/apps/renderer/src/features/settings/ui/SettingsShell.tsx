@@ -18,6 +18,7 @@ import { ConsolidationPage } from './pages/ConsolidationPage';
 import { TriagePage } from './pages/TriagePage';
 import { AssistantToolsPage } from './pages/AssistantToolsPage';
 import { ShortcutsPage } from './pages/ShortcutsPage';
+import { LocalCapabilitiesPage } from './pages/LocalCapabilitiesPage';
 
 const AboutPage = lazy(() =>
   import('./pages/AboutPage').then((mod) => ({ default: mod.AboutPage })),
@@ -206,6 +207,7 @@ export function SettingsShell() {
         { id: 'capabilitiesSkills', label: t('settings.page.capabilitiesSkills') },
         { id: 'mcp', label: 'MCP' },
         { id: 'capabilitiesExtensions', label: t('settings.page.capabilitiesExtensions') },
+        { id: 'localCapabilities', label: t('settings.page.localCapabilities') },
       ],
     },
     {
@@ -285,6 +287,8 @@ export function SettingsShell() {
         return <WatchdogPage />;
       case 'capabilitiesExtensions':
         return <CapabilitiesExtensionsPage />;
+      case 'localCapabilities':
+        return <LocalCapabilitiesPage />;
       case 'capabilitiesSkills':
         return <CapabilitiesSkillsPage />;
       case 'channelFeishu':
