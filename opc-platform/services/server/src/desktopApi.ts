@@ -46,6 +46,9 @@ export interface DesktopApiDeps {
   observatory?: Partial<ObservatoryService>;
   channels?: Partial<ChannelManager>;
   watchdog?: DesktopAdapter;
+  artifactSave?: DesktopAdapter;
+  docPreviewSave?: DesktopAdapter;
+  usageExport?: DesktopAdapter;
   /** Runtime preferences and skill-pack operations require real host adapters (progress callbacks etc.). */
   runtimePreferences?: DesktopAdapter;
   skillPacks?: DesktopAdapter;
@@ -146,6 +149,9 @@ const routes = {
   'billing:get': ['billingSettings', 'get', ''],
   'billing:update': ['billingSettings', 'update', 'o'],
   'usage:report': ['usage', 'report', 'o'],
+  'usage:exportCsv': ['usageExport', 'exportCsv', 'o'],
+  'artifacts:saveAs': ['artifactSave', 'saveAs', 'ss'],
+  'docPreview:saveAs': ['docPreviewSave', 'saveAs', 'o'],
   'memory:listDocs': ['memoryStore', 'listDocs', ''],
   'memory:readDoc': ['memoryStore', 'readDoc', 's'],
   'memory:writeDoc': ['memoryStore', 'writeDoc', 'ss'],

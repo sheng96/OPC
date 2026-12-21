@@ -11,7 +11,7 @@ import { createDesktopApi } from './desktopApi';
 import { createServerMcpApi } from './mcpApi';
 import type { RemoteRpcContext } from '@opc/core/remote/coreRpcRouter';
 import type { RemoteServerDevicesView } from '@opc/shared/domain';
-import { IPC } from '@opc/shared/ipc';
+import { IPC, type DocPreviewSource, type UsageFilter } from '@opc/shared/ipc';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import { BillingSettingsService } from '@opc/core/work/billingSettings';
 import { PiExtensionHost } from '@opc/core/extensions/host';
@@ -58,6 +58,7 @@ import { createWatchdogAnswerer } from '@opc/core/watchdog/ask';
 import { closeAllMcpConnections } from '@opc/core/mcp/connection';
 import { OcrSettingsStore } from '@opc/core/ocr/settings';
 import { createNodeOcrEngine } from './ocrEngine';
+import { createUsageCsvExport, readFileForRemoteSave } from './fileTransfer';
 import { inspectOcrRuntime } from '@opc/core/ocr/assets';
 import { ThreadRepository } from '@opc/core/data/threadRepository';
 import { createRouterHost } from '@opc/core/router/routerHost';
@@ -418,8 +419,33 @@ async function start() {
       return next;
     },
   };
+  const artifactSave = {
+    saveAs: (taskId: unknown, relPath: unknown) => {
+      if (typeof taskId !== 'string' || typeof relPath !== 'string') return { ok: false, error: 'artifacts:saveAs 参数非法' };
+      const task = work.getTask(taskId);
+      if (!task) return { ok: false, error: '未知任务' };
+      const normalized = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+      if (!task.artifacts.some((artifact) => artifact.relPath.replace(/\\/g, '/').replace(/^\.\//, '') === normalized)) {
+        return { ok: false, error: '任务产物未登记' };
+      }
+      const resolved = docPreview.resolveSourceFile({ kind: 'artifact', taskId, relPath });
+      if (!resolved.ok) return resolved;
+      return readFileForRemoteSave(resolved.filePath, resolved.fileName);
+    },
+  };
+  const docPreviewSave = {
+    saveAs: (source: unknown) => {
+      if (!source || typeof source !== 'object' || Array.isArray(source)) return { ok: false, error: 'docPreview:saveAs 参数非法' };
+      const resolved = docPreview.resolveSourceFile(source as DocPreviewSource);
+      if (!resolved.ok) return resolved;
+      if (!resolved.canSaveAs) return { ok: false, error: '当前文件不支持另存为' };
+      return readFileForRemoteSave(resolved.filePath, resolved.fileName);
+    },
+  };
+  const usageExport = createUsageCsvExport((filter) => usageRepository.rowsForExport(filter as UsageFilter));
   const desktopApi = createDesktopApi({
     chat, company, work, threads, schedules, triage, models: modelConfig, billingSettings, usage: usageRepository,
+    artifactSave, docPreviewSave, usageExport,
     memoryStore, memoryIndex, memoryReflector, assistantTools: shared.assistantTools, runtime, realtimeFlows,
     piSkills, piExtensions, channels, observatory, watchdog: watchdogAdapter, getModelCatalog: getCatalog,
     onModelsChanged: () => watchdog.refreshModel(),

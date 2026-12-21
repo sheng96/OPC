@@ -29,6 +29,7 @@ await copyFile(resolve(here, 'shortcuts.cjs'), resolve(stage, 'shortcuts.cjs'));
 await copyFile(resolve(here, 'wallpaper.cjs'), resolve(stage, 'wallpaper.cjs'));
 await copyFile(resolve(here, 'tray.cjs'), resolve(stage, 'tray.cjs'));
 await copyFile(resolve(here, 'favicon.cjs'), resolve(stage, 'favicon.cjs'));
+await copyFile(resolve(here, 'files.cjs'), resolve(stage, 'files.cjs'));
 await cp(resolve(here, '../../build'), resolve(stage, 'assets'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/cmaps'), resolve(stage, 'ui/pdfjs/cmaps'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/standard_fonts'), resolve(stage, 'ui/pdfjs/standard_fonts'), { recursive: true });

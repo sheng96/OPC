@@ -550,6 +550,33 @@ export interface AppInfo {
   userDataPath: string;
 }
 
+export type ProbeStatus = "ok" | "failed" | "skipped";
+
+export interface ProbeResult {
+  id: string;
+  title: string;
+  status: ProbeStatus;
+  detail: string;
+  durationMs?: number;
+}
+
+export interface DiagnosticsServerInfo {
+  hostName?: string;
+  httpBaseUrl?: string;
+  tier?: string;
+  version?: string;
+  platform?: string;
+  node?: string;
+}
+
+export interface DiagnosticsReport {
+  generatedAt: string;
+  app: AppInfo;
+  server?: DiagnosticsServerInfo;
+  probes: ProbeResult[];
+  errors: string[];
+}
+
 export interface ChatBridge {
   getSnapshot(): Promise<ChatSnapshot>;
   loadOlderMessages(

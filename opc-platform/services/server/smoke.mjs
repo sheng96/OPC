@@ -143,6 +143,10 @@ try {
   for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
     await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
   }
+  const usageExport = await invoke(home, "usage:exportCsv", { startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" });
+  assert.equal(usageExport.ok, true);
+  assert.equal(usageExport.fileName, "buddy-usage.csv");
+  assert.ok(usageExport.text.includes("时间"));
   await invoke(home, "models:setThinking", "low");
   assert.equal(await invoke(office, "models:getThinking"), "low");
   await assert.rejects(invoke(home, "models:getKey", "buddy-server"));

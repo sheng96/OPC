@@ -14,8 +14,8 @@ contextBridge.exposeInMainWorld('opcRemoteLocal', {
   app: {
     getInfo: () => ipcRenderer.invoke('remote-local:appInfo'),
     openExternal: url => ipcRenderer.invoke('remote-local:openExternal', url),
-    openLocalPath: () => Promise.reject(new Error('远程客户端不支持打开服务器本机路径。')),
-    revealLocalPath: () => Promise.reject(new Error('远程客户端不支持定位服务器本机路径。')),
+    openLocalPath: rawPath => ipcRenderer.invoke('remote-local:invoke', 'app:openLocalPath', [rawPath]),
+    revealLocalPath: rawPath => ipcRenderer.invoke('remote-local:invoke', 'app:revealLocalPath', [rawPath]),
     getFavicon: raw => ipcRenderer.invoke('remote-local:invoke', 'app:getFavicon', [raw]),
   },
   window: {

@@ -16,6 +16,7 @@ files:
   - 'wallpaper.cjs'
   - 'tray.cjs'
   - 'favicon.cjs'
+  - 'files.cjs'
   - 'assets/**/*'
   - 'ui/**/*'
   - '!**/node_modules/**'

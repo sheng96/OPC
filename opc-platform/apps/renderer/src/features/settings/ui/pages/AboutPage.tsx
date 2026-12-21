@@ -1,7 +1,15 @@
-import { useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import type { AppInfo, DiagnosticsReport } from '@opc/shared/ipc';
+import type { BundledRuntime, RuntimeSnapshot } from '@opc/shared/domain';
+import type { OcrSettings } from '@opc/shared/ocr';
 import { useAppUpdates } from '@/features/updates/model/useAppUpdates';
+import {
+  buildDiagnosticsReport,
+  diagnosticsFileName,
+  formatDiagnosticsText,
+} from '../../model/diagnosticsReport';
 import { ServerContext } from '@/remote/ServerConnection';
 import { buttonClass, PageHeader, Section, Toggle } from '../kit';
 
@@ -9,7 +17,15 @@ export function AboutPage() {
   const { t, i18n } = useTranslation();
   const en = i18n.language.startsWith('en');
   const session = useContext(ServerContext);
+  const serverHostName = session?.connection.host?.hostName ?? undefined;
+  const serverHttpBaseUrl = session?.connection.activeEndpoint?.httpBaseUrl ?? undefined;
+  const serverTier = session?.connection.tier ?? undefined;
+  const connectionEpoch = session?.connection.connectionEpoch;
   const [version, setVersion] = useState('…');
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
+  const [checkingDiagnostics, setCheckingDiagnostics] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const [diagnosticsNotice, setDiagnosticsNotice] = useState<string | null>(null);
   useEffect(() => {
     void window.opc?.app.getInfo().then(info => setVersion(info.version)).catch(() => setVersion('—'));
   }, []);
@@ -50,6 +66,108 @@ export function AboutPage() {
       : snapshot?.installMode === 'release-page'
         ? 'updates.readyHint.linux'
         : 'updates.readyHint.auto';
+
+  const runDiagnostics = useCallback(async (): Promise<DiagnosticsReport | null> => {
+    setCheckingDiagnostics(true);
+    setDiagnosticsError(null);
+    setDiagnosticsNotice(null);
+    let appInfo: AppInfo | null = null;
+    let runtimeSnapshot: RuntimeSnapshot | null = null;
+    let runtimeProbeError: string | null = null;
+    let bundled: BundledRuntime[] | null = null;
+    let ocr: OcrSettings | null = null;
+    try {
+      appInfo = (await window.opc?.app.getInfo()) ?? null;
+    } catch (error) {
+      setDiagnosticsError(error instanceof Error ? error.message : String(error));
+    }
+    try {
+      runtimeSnapshot = (await window.opc?.runtime.probe()) ?? null;
+    } catch (error) {
+      runtimeProbeError = error instanceof Error ? error.message : String(error);
+    }
+    try {
+      const [nextBundled, nextOcr] = await Promise.all([
+        window.opc?.runtime.bundled?.() ?? Promise.resolve(null),
+        window.opc?.runtime.ocr?.() ?? Promise.resolve(null),
+      ]);
+      bundled = nextBundled ?? null;
+      ocr = nextOcr ?? null;
+    } catch {
+      // 诊断项缺失不应阻断其他环境信息收集。
+    }
+    const report = buildDiagnosticsReport({
+      app: appInfo,
+      server: {
+        hostName: serverHostName,
+        httpBaseUrl: serverHttpBaseUrl,
+        tier: serverTier,
+      },
+      runtimeSnapshot,
+      runtimeProbeError,
+      bundled,
+      ocr,
+      localBridgeAvailable: Boolean(window.opcRemoteLocal?.ipc),
+    });
+    setDiagnostics(report);
+    setCheckingDiagnostics(false);
+    return report;
+  }, [serverHostName, serverHttpBaseUrl, serverTier]);
+
+  useEffect(() => {
+    void runDiagnostics();
+  }, [runDiagnostics, connectionEpoch]);
+
+  const downloadDiagnosticsInBrowser = (text: string, fileName: string) => {
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportDiagnostics = async () => {
+    const report = diagnostics ?? (await runDiagnostics());
+    if (!report) return;
+    const text = formatDiagnosticsText(report);
+    const fileName = diagnosticsFileName(report);
+    try {
+      const localIpc = window.opcRemoteLocal?.ipc;
+      if (localIpc) {
+        const result = (await localIpc.invoke('file:saveAs', {
+          defaultName: fileName,
+          text,
+        })) as { ok?: boolean; error?: string } | undefined;
+        if (result?.ok) setDiagnosticsNotice(t('settings.about.diagnosticsExported'));
+        else if (result?.error && result.error !== '已取消') {
+          setDiagnosticsNotice(result.error);
+        }
+      } else {
+        downloadDiagnosticsInBrowser(text, fileName);
+        setDiagnosticsNotice(t('settings.about.diagnosticsExported'));
+      }
+    } catch (error) {
+      setDiagnosticsNotice(
+        `${t('settings.about.diagnosticsExportFailed')}：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+
+  const copyDiagnostics = async () => {
+    const report = diagnostics ?? (await runDiagnostics());
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(formatDiagnosticsText(report));
+      setDiagnosticsNotice(t('settings.about.diagnosticsCopied'));
+    } catch (error) {
+      setDiagnosticsNotice(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   return (
     <>
@@ -152,6 +270,77 @@ export function AboutPage() {
             ) : null}
           </div>
         )}
+      </Section>
+      <Section
+        title={t('settings.about.diagnosticsTitle')}
+        description={t('settings.about.diagnosticsHint')}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={checkingDiagnostics}
+              onClick={() => void runDiagnostics()}
+              className={buttonClass.secondary}
+            >
+              {checkingDiagnostics
+                ? t('settings.about.diagnosticsRunning')
+                : t('settings.about.diagnosticsRun')}
+            </button>
+            <button
+              type="button"
+              disabled={checkingDiagnostics}
+              onClick={() => void exportDiagnostics()}
+              className={buttonClass.secondary}
+            >
+              {t('settings.about.diagnosticsExport')}
+            </button>
+            <button
+              type="button"
+              disabled={checkingDiagnostics}
+              onClick={() => void copyDiagnostics()}
+              className={buttonClass.secondary}
+            >
+              {t('settings.about.diagnosticsCopy')}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3 p-4 text-sm text-ink-secondary">
+          {diagnostics ? (
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {diagnostics.probes.map((probe) => (
+                <li key={probe.id} className="flex items-start gap-2.5 px-3 py-2.5">
+                  <span
+                    aria-hidden
+                    className={`mt-1.5 size-2 shrink-0 rounded-full ${
+                      probe.status === 'ok'
+                        ? 'bg-success'
+                        : probe.status === 'failed'
+                          ? 'bg-danger'
+                          : 'bg-warning'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs-plus font-medium text-ink">{probe.title}</div>
+                    <p className="mt-0.5 font-mono text-xs break-all text-ink-tertiary">
+                      {probe.detail}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-ink-tertiary">
+              {checkingDiagnostics
+                ? t('settings.about.diagnosticsRunning')
+                : t('settings.about.diagnosticsHint')}
+            </p>
+          )}
+          {diagnosticsError ? <p className="text-xs text-danger">{diagnosticsError}</p> : null}
+          {diagnosticsNotice ? (
+            <p className="text-xs text-ink-tertiary">{diagnosticsNotice}</p>
+          ) : null}
+        </div>
       </Section>
     </>
   );

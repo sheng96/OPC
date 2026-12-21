@@ -40,13 +40,22 @@ type EventHandler<T> = (event: undefined, payload: T) => void;
 // Native host operations cannot accidentally act on the server filesystem or desktop.
 const nativeGroups = new Set(['buddy', 'wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
 const localGroups = new Set(['wallpaper', 'shortcuts']);
-const localChannels = new Set<string>([IPC.app.getFavicon]);
+const localChannels = new Set<string>([
+  IPC.app.getFavicon, IPC.app.openLocalPath, IPC.app.revealLocalPath,
+]);
 const nativeChannels = new Set<string>([
-  IPC.app.openLocalPath, IPC.app.revealLocalPath, IPC.models.getKey,
-  IPC.memory.openFolder, IPC.artifacts.saveAs, IPC.docPreview.saveAs, IPC.docPreview.openExternal,
-  IPC.observatory.openWorkspace, IPC.observatory.revealArtifact, IPC.usage.exportCsv,
+  IPC.models.getKey, IPC.memory.openFolder,
+  IPC.observatory.openWorkspace, IPC.observatory.revealArtifact,
   IPC.speech.startStream, IPC.speech.pushAudio, IPC.speech.stopStream, IPC.speech.cancelStream,
  ]);
+interface RemoteFileSavePayload {
+  ok: boolean;
+  fileName?: string;
+  mimeType?: string;
+  dataBase64?: string;
+  text?: string;
+  error?: string;
+}
 
 export class DesktopRpcTransport {
   private readonly subscriptions = new Map<object, Map<string, () => void>>();
@@ -122,8 +131,48 @@ export class DesktopRpcTransport {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.resolveUrls(item)]));
     return value;
   }
+  private async invokeDesktop<T>(channel: string, args: unknown[]): Promise<T> {
+    const result = await this.remote.call<unknown>('server.invoke', { channel, args: encodeDesktopValue(args) }, { timeoutMs: 60_000 });
+    return decodeDesktopValue(result) as T;
+  }
+  private async saveRemoteFile(
+    payload: RemoteFileSavePayload,
+    fallbackName: string,
+    options: { bom?: boolean } = {},
+  ): Promise<{ ok: boolean; path?: string; error?: string }> {
+    if (!payload.ok) return { ok: false, error: payload.error ?? '导出失败' };
+    return this.localInvoke<{ ok: boolean; path?: string; error?: string }>('file:saveAs', {
+      defaultName: payload.fileName || fallbackName,
+      ...(typeof payload.dataBase64 === 'string' ? { dataBase64: payload.dataBase64 } : {}),
+      ...(typeof payload.text === 'string' ? { text: payload.text, bom: options.bom === true } : {}),
+    });
+  }
   private async invokeStandard(channel: string, args: unknown[]): Promise<{ handled: boolean; value?: unknown }> {
     switch (channel) {
+      case IPC.artifacts.saveAs: {
+        const payload = await this.invokeDesktop<RemoteFileSavePayload>(channel, args);
+        return { handled: true, value: await this.saveRemoteFile(payload, 'artifact.bin') };
+      }
+      case IPC.docPreview.saveAs: {
+        const payload = await this.invokeDesktop<RemoteFileSavePayload>(channel, args);
+        return { handled: true, value: await this.saveRemoteFile(payload, 'document.bin') };
+      }
+      case IPC.docPreview.openExternal: {
+        const payload = await this.invokeDesktop<RemoteFileSavePayload>(IPC.docPreview.saveAs, args);
+        if (!payload.ok) return { handled: true, value: { ok: false, error: payload.error ?? '打开失败' } };
+        const opened = await this.localInvoke<{ ok: boolean; error?: string }>('file:openTemp', {
+          defaultName: payload.fileName || 'document.bin',
+          ...(typeof payload.dataBase64 === 'string' ? { dataBase64: payload.dataBase64 } : {}),
+        });
+        return { handled: true, value: opened };
+      }
+      case IPC.usage.exportCsv: {
+        const payload = await this.invokeDesktop<RemoteFileSavePayload>(channel, args);
+        const saved = await this.saveRemoteFile(payload, 'buddy-usage.csv', { bom: true });
+        if (saved.ok) return { handled: true, value: true };
+        if (saved.error === '已取消') return { handled: true, value: false };
+        throw new Error(saved.error ?? '导出失败');
+      }
       case IPC.speech.transcribe: {
         const input = args[0] as SpeechTranscribeInput;
         if (!(input?.audio instanceof Uint8Array)) throw new Error('语音转写需要音频字节。');
@@ -148,7 +197,7 @@ export class DesktopRpcTransport {
       case IPC.docPreview.openSession: {
         const result = await this.remote.call<Awaited<ReturnType<OpcBridge['docPreview']['openSession']>>>('docPreview.openSession', args[0]);
         if (!result.ok || !result.docUrl) return { handled: true, value: result };
-        if (this.remote.getState().activeEndpoint?.httpBaseUrl) return { handled: true, value: { ...result, docUrl: this.remote.resolveAssetUrl(result.docUrl), canSaveAs: false } };
+        if (this.remote.getState().activeEndpoint?.httpBaseUrl) return { handled: true, value: { ...result, docUrl: this.remote.resolveAssetUrl(result.docUrl) } };
         if (!result.sessionId) throw new Error('文档预览缺少会话标识。');
         const data = await this.remote.call<{ ok: boolean; base64?: string; mimeType?: string; error?: string }>('docPreview.readAsset', { sessionId: result.sessionId }, 60_000);
         if (!data.ok || !data.base64) throw new Error(data.error || '中继文档预览不可用。');
@@ -156,7 +205,7 @@ export class DesktopRpcTransport {
         const blobUrl = URL.createObjectURL(new Blob([bytes], { type: data.mimeType || 'application/octet-stream' }));
         const old = this.docBlobs.get(result.sessionId); if (old) URL.revokeObjectURL(old);
         this.docBlobs.set(result.sessionId, blobUrl);
-        return { handled: true, value: { ...result, docUrl: blobUrl, canSaveAs: false } };
+        return { handled: true, value: { ...result, docUrl: blobUrl } };
       }
       case IPC.docPreview.closeSession: {
         const sessionId = String(args[0]); const url = this.docBlobs.get(sessionId);

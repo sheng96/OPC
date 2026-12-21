@@ -9,6 +9,7 @@ import policy from './updatePolicy.cjs';
 import shortcuts from './shortcuts.cjs';
 import wallpaper from './wallpaper.cjs';
 import favicon from './favicon.cjs';
+import files from './files.cjs';
 const here = import.meta.dirname;
 const out = resolve(here, '.checks');
 const root = resolve(here, '../..');
@@ -64,6 +65,7 @@ assert.ok(builder.includes("'shortcuts.cjs'"));
 assert.ok(builder.includes("'wallpaper.cjs'"));
 assert.ok(builder.includes("'tray.cjs'"));
 assert.ok(builder.includes("'favicon.cjs'"));
+assert.ok(builder.includes("'files.cjs'"));
 assert.ok(builder.includes("assets/**/*"));
 const preloadSource = await readFile(resolve(here, 'preload.cjs'), 'utf8');
 assert.ok(preloadSource.includes('remote-local:invoke'));
@@ -118,4 +120,49 @@ assert.equal(favicon.normalizeFaviconHost('https://github.com/foo'), 'github.com
 assert.equal(favicon.normalizeFaviconHost('localhost'), null);
 assert.equal(favicon.normalizeFaviconHost('http://192.168.1.2'), null);
 assert.equal(favicon.normalizeFaviconHost('10.0.0.1'), null);
+assert.ok(preloadSource.includes('app:openLocalPath'));
+assert.ok(preloadSource.includes('app:revealLocalPath'));
+assert.equal(files.sanitizeSuggestedName('../report.pdf'), 'report.pdf');
+assert.equal(files.sanitizeSuggestedName('a/b\\c?.txt'), 'c_.txt');
+assert.equal(files.sanitizeSuggestedName('   '), 'download.bin');
+const fileDir = await mkdtemp(join(tmpdir(), 'buddy-files-'));
+const outsideDir = await mkdtemp(join(tmpdir(), 'buddy-files-outside-'));
+try {
+  const events = [];
+  let saveTarget = join(fileDir, 'saved.bin');
+  const fileService = files.createFileService({
+    allowedRoots: [fileDir],
+    tempDir: fileDir,
+    showSaveDialog: async () => ({ canceled: false, filePath: saveTarget }),
+    openPath: async target => { events.push(`open:${target}`); return ''; },
+    showItemInFolder: target => events.push(`reveal:${target}`),
+  });
+  const saved = await fileService.saveAs(null, { defaultName: 'report.pdf', dataBase64: Buffer.from('hello').toString('base64') });
+  assert.equal(saved.ok, true);
+  assert.equal(await readFile(saved.path, 'utf8'), 'hello');
+  assert.equal((await fileService.openLocalPath(saved.path)).ok, true);
+  assert.equal(fileService.revealLocalPath(saved.path).ok, true);
+  assert.equal(events.length, 2);
+  assert.equal((await fileService.openTemp({ defaultName: 'preview.txt', dataBase64: Buffer.from('temp').toString('base64') })).ok, true);
+  assert.equal((await fileService.openTemp({ defaultName: 'bad.exe', dataBase64: Buffer.from('bad').toString('base64') })).ok, false);
+  saveTarget = join(fileDir, 'usage.csv');
+  const savedText = await fileService.saveAs(null, { defaultName: '../usage.csv', text: 'a,b', bom: true });
+  assert.equal(savedText.ok, true);
+  assert.equal(await readFile(savedText.path, 'utf8'), '\uFEFFa,b');
+  const cancelled = files.createFileService({ allowedRoots: [fileDir], showSaveDialog: async () => ({ canceled: true }) });
+  assert.deepEqual(await cancelled.saveAs(null, { defaultName: 'x', text: 'x' }), { ok: false, error: '已取消' });
+  const outside = join(outsideDir, 'secret.txt');
+  await writeFile(outside, 'secret');
+  assert.equal((await fileService.openLocalPath(outside)).ok, false);
+  const executable = join(fileDir, 'tool.exe');
+  await writeFile(executable, 'binary');
+  const blocked = await fileService.openLocalPath(executable);
+  assert.equal(blocked.blockedExecutable, true);
+  assert.equal(fileService.revealLocalPath(executable).ok, true);
+  assert.equal((await fileService.saveAs(null, { defaultName: 'x', dataBase64: '!' })).ok, false);
+  assert.equal((await fileService.saveAs(null, { defaultName: 'x' })).ok, false);
+} finally {
+  await rm(fileDir, { recursive: true, force: true });
+  await rm(outsideDir, { recursive: true, force: true });
+}
 console.log('Desktop local feature checks passed.');

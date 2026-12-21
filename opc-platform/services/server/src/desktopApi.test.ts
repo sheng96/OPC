@@ -186,3 +186,20 @@ describe('watchdog and OCR desktop channels', () => {
     await expect(api.invoke({ channel: 'runtime:setOcr', args: [[1]] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
   });
 });
+
+describe('local file save channels', () => {
+  it('routes artifact, doc preview and usage export payloads for desktop tier only', async () => {
+    const artifactSave = vi.fn((_taskId: unknown, _relPath: unknown) => ({ ok: true, fileName: 'report.pdf', dataBase64: 'aGVsbG8=' }));
+    const docPreviewSave = vi.fn((_source: unknown) => ({ ok: true, fileName: 'sheet.xlsx', dataBase64: 'aGVsbG8=' }));
+    const usageExport = vi.fn((_filter: unknown) => ({ ok: true, fileName: 'buddy-usage.csv', mimeType: 'text/csv', text: '"a","b"\r\n"1","2"' }));
+    const api = createDesktopApi({ artifactSave: { saveAs: artifactSave }, docPreviewSave: { saveAs: docPreviewSave }, usageExport: { exportCsv: usageExport } });
+    expect(await api.invoke({ channel: 'artifacts:saveAs', args: ['task-1', 'report.pdf'] }, 'desktop')).toEqual({ ok: true, fileName: 'report.pdf', dataBase64: 'aGVsbG8=' });
+    expect(artifactSave).toHaveBeenCalledWith('task-1', 'report.pdf');
+    expect(await api.invoke({ channel: 'docPreview:saveAs', args: [{ kind: 'artifact', taskId: 'task-1', relPath: 'sheet.xlsx' }] }, 'desktop')).toEqual({ ok: true, fileName: 'sheet.xlsx', dataBase64: 'aGVsbG8=' });
+    expect(docPreviewSave).toHaveBeenCalledWith({ kind: 'artifact', taskId: 'task-1', relPath: 'sheet.xlsx' });
+    expect(await api.invoke({ channel: 'usage:exportCsv', args: [{ startAt: 0, endAt: 1 }] }, 'desktop')).toEqual({ ok: true, fileName: 'buddy-usage.csv', mimeType: 'text/csv', text: '"a","b"\r\n"1","2"' });
+    expect(usageExport).toHaveBeenCalledWith({ startAt: 0, endAt: 1 });
+    await expect(api.invoke({ channel: 'artifacts:saveAs', args: ['task-1', 'report.pdf'] }, 'standard')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(api.invoke({ channel: 'usage:exportCsv', args: [[]] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+  });
+});

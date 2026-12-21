@@ -5,6 +5,7 @@ const { createShortcutService } = require('./shortcuts.cjs');
 const { createWallpaperService, registerWallpaperScheme, handleWallpaperProtocol } = require('./wallpaper.cjs');
 const { createMainWindowTray } = require('./tray.cjs');
 const { createFaviconService } = require('./favicon.cjs');
+const { createFileService } = require('./files.cjs');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
 app.setName('Buddy Remote');
@@ -100,6 +101,10 @@ app.whenReady().then(() => {
     if (!win || event.senderFrame !== event.sender.mainFrame) throw new Error('Unauthorized local window request');
     return win;
   };
+  const safeAppPath = name => { try { return app.getPath(name); } catch { return undefined; } };
+  const files = createFileService({
+    allowedRoots: [userData, safeAppPath('downloads'), safeAppPath('documents'), safeAppPath('desktop'), safeAppPath('temp')].filter(Boolean),
+  });
   wallpapers = createWallpaperService(path.join(userData, 'wallpapers'));
   favicons = createFaviconService({ net });
   handleWallpaperProtocol(session.defaultSession, path.join(userData, 'wallpapers'));
@@ -161,6 +166,10 @@ app.whenReady().then(() => {
     'wallpaper:clear': () => wallpapers.clear(),
     'wallpaper:getPowerState': () => wallpaperPowerState,
     'app:getFavicon': (_event, args) => favicons.getFavicon(args[0]),
+    'app:openLocalPath': (_event, args) => files.openLocalPath(args[0]),
+    'app:revealLocalPath': (_event, args) => files.revealLocalPath(args[0]),
+    'file:saveAs': (event, args) => files.saveAs(ownWindow(event), args[0]),
+    'file:openTemp': (_event, args) => files.openTemp(args[0]),
   };
   ipcMain.handle('remote-local:invoke', async (event, channel, args) => {
     ownWindow(event);

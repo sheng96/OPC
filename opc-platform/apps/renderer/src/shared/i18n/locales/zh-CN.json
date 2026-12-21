@@ -450,7 +450,16 @@
           "okDev": "开发调试模式"
         }
       },
-      "privacyFootnote": "业务数据与模型凭据均加密存储在本机目录，不会上传至第三方。"
+      "privacyFootnote": "业务数据与模型凭据均加密存储在本机目录，不会上传至第三方。",
+      "diagnosticsTitle": "诊断与排障",
+      "diagnosticsHint": "收集客户端与服务器运行环境，便于排查连接、运行时或打包问题。",
+      "diagnosticsRun": "重新检查",
+      "diagnosticsRunning": "检查中…",
+      "diagnosticsExport": "导出诊断",
+      "diagnosticsCopy": "复制诊断",
+      "diagnosticsCopied": "已复制",
+      "diagnosticsExported": "已导出诊断文件",
+      "diagnosticsExportFailed": "导出失败"
     },
     "aboutDesc": "面向日常事务的个人 AI 助手，只管交代任务，做完直接把结果交给你。",
     "tab": {

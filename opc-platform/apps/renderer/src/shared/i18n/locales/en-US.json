@@ -450,7 +450,16 @@
           "okDev": "Development build"
         }
       },
-      "privacyFootnote": "Workspace history and encrypted credentials stay strictly local to this machine."
+      "privacyFootnote": "Workspace history and encrypted credentials stay strictly local to this machine.",
+      "diagnosticsTitle": "Diagnostics & troubleshooting",
+      "diagnosticsHint": "Collect client and server environment details for connection, runtime, and packaging troubleshooting.",
+      "diagnosticsRun": "Re-run check",
+      "diagnosticsRunning": "Checking…",
+      "diagnosticsExport": "Export diagnostics",
+      "diagnosticsCopy": "Copy diagnostics",
+      "diagnosticsCopied": "Copied",
+      "diagnosticsExported": "Diagnostics exported",
+      "diagnosticsExportFailed": "Export failed"
     },
     "aboutDesc": "A personal AI assistant for everyday tasks — hand over what needs doing and get the finished result.",
     "tab": {
