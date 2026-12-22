@@ -69,8 +69,7 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
 
   afterAll(async () => {
     server.closeAllConnections?.();
-    server.close();
-    await once(server, 'close');
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it('支持打开、快照、填写、追加、点击、跳转、刷新与关闭', async () => {
@@ -229,7 +228,12 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
       await expect(browser.invoke({ capability: 'browser', action: 'snapshot' })).rejects.toThrow('浏览器尚未打开');
     } finally {
       browser.dispose();
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+      } catch {
+        // Chrome 子进程可能仍在退出，临时目录清理失败不应影响测试结论。
+      }
     }
   }, 30_000);
 });

@@ -329,7 +329,6 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
   const doLaunch = async (): Promise<BrowserSession> => {
     const executable = resolveExecutable();
     fs.mkdirSync(userDataDir, { recursive: true });
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
     const args = [
       '--headless=new',
       '--disable-gpu',
@@ -343,7 +342,7 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
       '--remote-debugging-port=0',
       `--user-data-dir=${userDataDir}`,
       '--window-size=1366,900',
-      ...(isRoot ? ['--no-sandbox'] : []),
+      '--no-sandbox',
       'about:blank',
     ];
     const proc = spawn(executable, args, {
