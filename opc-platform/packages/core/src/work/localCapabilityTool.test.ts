@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_CAPABILITY_CATALOG } from '@opc/shared/localCapabilities';
 import { createLocalCapabilityToolExtension } from './localCapabilityTool';
+import { LocalCapabilityApprovalRequiredError } from '../ports/localCapabilities';
 
 interface ToolResult {
   isError?: boolean;
@@ -25,6 +26,8 @@ describe('localCapabilityTool', () => {
       'local_browser_snapshot',
       'local_browser_read',
       'local_browser_screenshot',
+      'local_browser_download',
+      'local_browser_upload',
       'local_browser_click',
       'local_browser_hover',
       'local_browser_fill',
@@ -32,10 +35,12 @@ describe('localCapabilityTool', () => {
       'local_browser_select',
       'local_browser_press',
       'local_browser_scroll',
+      'local_browser_tabs',
       'local_browser_back',
       'local_browser_forward',
       'local_browser_reload',
       'local_browser_wait',
+      'local_browser_request_takeover',
       'local_browser_batch',
       'local_browser_close',
     ]);
@@ -103,6 +108,81 @@ describe('localCapabilityTool', () => {
     const bad = await toolOf(extension, 'local_browser_batch').execute({ actions: [{ action: 'close' }] }, {}, {});
     expect(bad.isError).toBe(true);
     expect(bad.output?.[0]?.text).toContain('不支持动作');
+  });
+
+  it('需要审批时调用 approve 并带 approved 重试', async () => {
+    const invoke = vi.fn(async (input: { approved?: boolean }) => {
+      if (!input.approved) {
+        throw new LocalCapabilityApprovalRequiredError({
+          category: 'navigation',
+          title: '打开网页 https://example.com',
+          url: 'https://example.com',
+        });
+      }
+      return { opened: true };
+    });
+    const approve = vi.fn(async () => true);
+    const extension = createLocalCapabilityToolExtension({
+      invoker: { listDescriptors: () => LOCAL_CAPABILITY_CATALOG, invoke },
+      approve,
+    });
+    const output = await toolOf(extension, 'local_browser_open').execute(
+      { url: 'https://example.com' },
+      {},
+      {},
+    );
+    expect(approve).toHaveBeenCalledWith(expect.objectContaining({ category: 'navigation' }));
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith(expect.objectContaining({ approved: true }));
+    expect(output.isError).toBeUndefined();
+    expect(output.output?.[0]?.text).toContain('opened');
+  });
+
+  it('审批被拒绝时返回错误且不重试', async () => {
+    const invoke = vi.fn(async () => {
+      throw new LocalCapabilityApprovalRequiredError({
+        category: 'destructive',
+        title: '点击删除',
+      });
+    });
+    const extension = createLocalCapabilityToolExtension({
+      invoker: { listDescriptors: () => LOCAL_CAPABILITY_CATALOG, invoke },
+      approve: async () => false,
+    });
+    const output = await toolOf(extension, 'local_browser_click').execute({ ref: '@e1' }, {}, {});
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(output.isError).toBe(true);
+    expect(output.output?.[0]?.text).toContain('需要用户审批');
+  });
+
+  it('接管工具截取页面并等待用户完成后返回最新快照', async () => {
+    const invoke = vi.fn(async (input: { action: string }) => {
+      if (input.action === 'screenshot') {
+        return { imageBase64: 'abc', mimeType: 'image/jpeg', url: 'https://example.com/login' };
+      }
+      return { title: 'After', url: 'https://example.com', text: 'done', elements: [] };
+    });
+    const saveArtifact = vi.fn(async () => ({ relPath: 'browser/takeover.jpg' }));
+    const requestTakeover = vi.fn(async () => ({ completed: true, note: '已登录' }));
+    const extension = createLocalCapabilityToolExtension({
+      invoker: { listDescriptors: () => LOCAL_CAPABILITY_CATALOG, invoke },
+      saveArtifact,
+      requestTakeover,
+    });
+    const output = await toolOf(extension, 'local_browser_request_takeover').execute(
+      { reason: '需要登录', instructions: '请在窗口中完成登录', kind: 'login' },
+      {},
+      {},
+    );
+    expect(requestTakeover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '需要登录',
+        url: 'https://example.com/login',
+        screenshotRelPath: 'browser/takeover.jpg',
+      }),
+    );
+    expect(output.isError).toBeUndefined();
+    expect(output.output?.[0]?.text).toContain('After');
   });
 
   it('点击时去掉 @ 前缀并把失败作为错误返回', async () => {

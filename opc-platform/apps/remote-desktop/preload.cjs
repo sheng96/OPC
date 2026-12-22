@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('opcRemoteLocal', {
     list: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:list', []),
     getConfig: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:getConfig', []),
     setConfig: config => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:setConfig', [config]),
+    getStatus: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:getStatus', []),
+    detectBrowsers: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:detectBrowsers', []),
+    openWindow: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:openWindow', []),
+    testConnection: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:testConnection', []),
+    resetProfile: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:resetProfile', []),
+    stop: () => ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:stop', []),
     setEnabled: (capabilityId, enabled) =>
       ipcRenderer.invoke('remote-local:invoke', 'local-capabilities:setEnabled', [capabilityId, enabled]),
     onChanged: listener => {

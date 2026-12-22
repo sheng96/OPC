@@ -1,9 +1,13 @@
-import type { LocalCapabilityDescriptor } from '@opc/shared/localCapabilities';
+import type {
+  LocalCapabilityApprovalRequest,
+  LocalCapabilityDescriptor,
+} from '@opc/shared/localCapabilities';
 
 export interface LocalCapabilityInvokeInput {
   capability: string;
   action: string;
   args?: Record<string, unknown>;
+  approved?: boolean;
 }
 
 /**
@@ -15,4 +19,11 @@ export interface LocalCapabilityInvokeInput {
 export interface LocalCapabilityInvoker {
   listDescriptors(): readonly LocalCapabilityDescriptor[];
   invoke(input: LocalCapabilityInvokeInput): Promise<unknown>;
+}
+
+export class LocalCapabilityApprovalRequiredError extends Error {
+  constructor(readonly approval: LocalCapabilityApprovalRequest) {
+    super(`本机能力操作需要用户审批：${approval.title}`);
+    this.name = 'LocalCapabilityApprovalRequiredError';
+  }
 }

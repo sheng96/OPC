@@ -19,6 +19,8 @@ files:
   - 'files.cjs'
   - 'browserCapability.cjs'
   - 'cdpBrowserCapability.cjs'
+  - 'browserDetect.cjs'
+  - 'managedBrowserCapability.cjs'
   - 'localCapabilities.cjs'
   - 'assets/**/*'
   - 'ui/**/*'

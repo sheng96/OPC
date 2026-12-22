@@ -1,10 +1,55 @@
 export type LocalCapabilityRisk = 'low' | 'medium' | 'high';
 
-export type LocalCapabilityBrowserMode = 'builtin' | 'cdp';
+export type LocalCapabilityBrowserMode = 'managed' | 'attach' | 'headless' | 'builtin';
+
+export type LocalCapabilityBrowserInputMode = 'human' | 'smooth' | 'instant';
+
+export type LocalCapabilityBrowserAttachMethod = 'auto-connect' | 'cdp';
+
+export type LocalCapabilityBrowserApprovalCategory =
+  | 'external-submit'
+  | 'download'
+  | 'upload'
+  | 'authentication'
+  | 'destructive'
+  | 'navigation';
 
 export interface LocalCapabilityBrowserConfig {
   mode: LocalCapabilityBrowserMode;
+  attachMethod: LocalCapabilityBrowserAttachMethod;
   cdpEndpoint: string;
+  executablePath: string;
+  pinTab: boolean;
+  headed: boolean;
+  inputMode: LocalCapabilityBrowserInputMode;
+  allowedDomains: string[];
+  blockedDomains: string[];
+  allowAllDomains: boolean;
+  requireApprovalFor: LocalCapabilityBrowserApprovalCategory[];
+}
+
+export interface LocalCapabilityDetectedBrowser {
+  id: 'chrome' | 'edge' | 'brave' | 'chromium' | 'custom';
+  name: string;
+  executablePath: string;
+}
+
+export interface LocalCapabilityBrowserStatus {
+  mode: LocalCapabilityBrowserMode;
+  enabled: boolean;
+  provider: 'managed' | 'attach' | 'headless' | 'builtin' | 'electron-fallback';
+  healthy: boolean;
+  activeBrowserName?: string;
+  detectedBrowsers: LocalCapabilityDetectedBrowser[];
+  profilePath?: string;
+  message?: string;
+}
+
+export interface LocalCapabilityApprovalRequest {
+  category: LocalCapabilityBrowserApprovalCategory;
+  title: string;
+  preview?: string;
+  url?: string;
 }
 
 export interface LocalCapabilitiesConfig {
@@ -36,12 +81,15 @@ export interface LocalCapabilityInvokeRequest {
   capability: string;
   action: string;
   args?: Record<string, unknown>;
+  approved?: boolean;
 }
 
 export interface LocalCapabilityInvokeResult {
   ok: boolean;
   result?: unknown;
   error?: string;
+  code?: string;
+  approval?: LocalCapabilityApprovalRequest;
 }
 
 export interface LocalCapabilityResponsePayload extends LocalCapabilityInvokeResult {
@@ -69,6 +117,8 @@ export const LOCAL_CAPABILITY_CATALOG: readonly LocalCapabilityDescriptor[] = [
       { id: 'snapshot', title: '页面快照', description: '读取当前页面标题、地址、文本与可交互元素编号', risk: 'low' },
       { id: 'read', title: '读取正文', description: '读取当前页面可见正文', risk: 'low' },
       { id: 'screenshot', title: '页面截图', description: '截取当前页面图像，支持整页截图和元素编号标注', risk: 'low' },
+      { id: 'download', title: '下载文件', description: '点击链接或按钮下载网页文件到任务产物（上限 12MB）', risk: 'medium' },
+      { id: 'upload', title: '上传文件', description: '把任务工作区文件上传到网页文件输入框（上限 12MB）', risk: 'medium' },
       { id: 'click', title: '点击元素', description: '按快照返回的 @eN 编号点击页面元素', risk: 'medium' },
       { id: 'hover', title: '悬停元素', description: '按快照编号将鼠标悬停在页面元素上', risk: 'low' },
       { id: 'fill', title: '填写输入框', description: '按快照编号填写非敏感输入框', risk: 'medium' },
@@ -76,6 +126,7 @@ export const LOCAL_CAPABILITY_CATALOG: readonly LocalCapabilityDescriptor[] = [
       { id: 'select', title: '选择下拉项', description: '按快照编号选择下拉框选项', risk: 'medium' },
       { id: 'press', title: '键盘按键', description: '向当前焦点发送 Enter、Tab、Esc 等按键', risk: 'medium' },
       { id: 'scroll', title: '滚动页面', description: '向上或向下滚动当前页面', risk: 'low' },
+      { id: 'tabs', title: '标签页管理', description: '列出、新建、切换或关闭浏览器标签页', risk: 'medium' },
       { id: 'back', title: '后退', description: '返回上一页历史记录', risk: 'low' },
       { id: 'forward', title: '前进', description: '前进到下一页历史记录', risk: 'low' },
       { id: 'reload', title: '刷新页面', description: '刷新当前页面', risk: 'low' },

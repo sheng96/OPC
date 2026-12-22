@@ -71,6 +71,8 @@ assert.ok(builder.includes("'favicon.cjs'"));
 assert.ok(builder.includes("'files.cjs'"));
 assert.ok(builder.includes("'browserCapability.cjs'"));
 assert.ok(builder.includes("'cdpBrowserCapability.cjs'"));
+assert.ok(builder.includes("'browserDetect.cjs'"));
+assert.ok(builder.includes("'managedBrowserCapability.cjs'"));
 assert.ok(builder.includes("'localCapabilities.cjs'"));
 assert.ok(builder.includes("assets/**/*"));
 const preloadSource = await readFile(resolve(here, 'preload.cjs'), 'utf8');
@@ -241,6 +243,107 @@ assert.equal(shot.annotated, true);
 assert.equal(shot.imageBase64, Buffer.from([0xff, 0xd8, 0xff]).toString('base64'));
 await assert.rejects(() => browserCap.click({ ref: 'bad' }), /元素编号无效/);
 assert.equal((await browserCap.close()).closed, true);
+
+// 多标签页 + 下载/上传 mock 验证（不启动真实 Electron）
+const makeTabWindow = (title) => {
+  const win = {
+    destroyed: false,
+    title,
+    loaded: 'about:blank',
+    closedCb: null,
+    isDestroyed() { return this.destroyed; },
+    show() {}, focus() {},
+    getTitle() { return this.title; },
+    on(event, cb) { if (event === 'closed') this.closedCb = cb; },
+    close() { this.destroyed = true; this.closedCb?.(); },
+    webContents: {
+      setWindowOpenHandler() {},
+      async loadURL(url) { this.loaded = url; },
+      getURL() { return this.loaded; },
+      reload() {},
+      async executeJavaScript(script) {
+        if (script === 'document.readyState') return 'complete';
+        if (script.includes('getBoundingClientRect')) return { title: 'Tab', url: this.loaded, text: 'tab', elements: [{ ref: '@e1', tag: 'a', label: 'More' }] };
+        return { ok: true };
+      },
+    },
+  };
+  return win;
+};
+const tabCap = browserCapability.createBrowserCapability({
+  createWindow: () => makeTabWindow('Tab'),
+  sleep: async () => {},
+});
+await tabCap.open({ url: 'https://example.com' });
+assert.equal((await tabCap.tabs({ action: 'list' })).tabs.length, 1);
+const newTab = await tabCap.tabs({ action: 'new', url: 'https://example.com/next' });
+assert.equal(newTab.active, 2);
+assert.equal((await tabCap.tabs({ action: 'list' })).tabs.length, 2);
+assert.equal((await tabCap.tabs({ action: 'switch', target: '1' })).switched, 1);
+assert.equal((await tabCap.tabs({ action: 'close', target: '2' })).closed, 2);
+assert.equal((await tabCap.tabs({ action: 'list' })).tabs.length, 1);
+tabCap.dispose();
+
+let willDownloadListener = null;
+let uploadWritten = null;
+const transferWin = makeTabWindow('Transfer');
+transferWin.webContents.session = {
+  once(event, listener) { if (event === 'will-download') willDownloadListener = listener; },
+  removeListener(event, listener) { if (event === 'will-download' && willDownloadListener === listener) willDownloadListener = null; },
+  setDownloadPath() {},
+};
+transferWin.webContents.debugger = {
+  attached: false,
+  isAttached() { return this.attached; },
+  attach() { this.attached = true; },
+  detach() { this.attached = false; },
+  async sendCommand(method, params) {
+    if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+    if (method === 'DOM.querySelector') return { nodeId: 7 };
+    if (method === 'DOM.setFileInputFiles') {
+      uploadWritten = await readFile(params.files[0], 'utf8');
+      return {};
+    }
+    return {};
+  },
+};
+transferWin.webContents.executeJavaScript = async (script) => {
+  if (script === 'document.readyState') return 'complete';
+  if (script.includes('getBoundingClientRect')) return { title: 'Transfer', url: 'https://example.com/file', text: 'file', elements: [{ ref: '@e1', tag: 'a', label: '下载' }] };
+  if (script.includes('el.click()')) {
+    const item = {
+      getFilename: () => 'sample.txt',
+      setSavePath(savePath) { item.savePath = savePath; },
+      once(event, cb) {
+        if (event === 'done') {
+          void writeFile(item.savePath, 'hello-download').then(() => cb({}, 'completed'));
+        }
+      },
+    };
+    willDownloadListener?.({}, item);
+    return { ok: true };
+  }
+  return { ok: true };
+};
+const transferCap = browserCapability.createBrowserCapability({
+  createWindow: () => transferWin,
+  sleep: async () => {},
+});
+await transferCap.open({ url: 'https://example.com/file' });
+const downloaded = await transferCap.download({ ref: 'e1' });
+assert.equal(downloaded.fileName, 'sample.txt');
+assert.equal(downloaded.mimeType, 'text/plain');
+assert.equal(Buffer.from(downloaded.dataBase64, 'base64').toString('utf8'), 'hello-download');
+assert.equal(willDownloadListener, null);
+const uploaded = await transferCap.upload({
+  ref: 'e1',
+  fileName: 'upload.txt',
+  dataBase64: Buffer.from('upload-content').toString('base64'),
+});
+assert.equal(uploaded.uploaded, 'upload.txt');
+assert.equal(uploadWritten, 'upload-content');
+transferCap.dispose();
+
 const capDir = await mkdtemp(join(tmpdir(), 'buddy-capabilities-'));
 try {
   const prefsPath = join(capDir, 'local-capabilities.json');
@@ -248,6 +351,7 @@ try {
   const fakeBrowser = {
     disposeCalled: false,
     async open() { return { opened: true }; },
+    async openWindow() { return { ok: true }; },
     dispose() { this.disposeCalled = true; },
   };
   const service = localCapabilities.createLocalCapabilityService({
@@ -260,17 +364,34 @@ try {
   const enabled = service.setEnabled('browser', true);
   assert.equal(enabled[0].enabled, true);
   assert.equal(changed.length, 1);
+  const pendingApproval = await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } });
+  assert.equal(pendingApproval.code, 'approval_required');
+  assert.equal(pendingApproval.approval.category, 'navigation');
+  assert.deepEqual(
+    await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' }, approved: true }),
+    { ok: true, result: { opened: true } },
+  );
   assert.deepEqual(await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } }), { ok: true, result: { opened: true } });
+  assert.deepEqual(await service.openWindow(), { ok: true });
+  const builtinConnection = await service.testConnection();
+  assert.equal(builtinConnection.ok, true);
   assert.equal((await service.invoke({ capability: 'browser', action: 'missing' })).ok, false);
   assert.equal((await service.invoke({ capability: 'unknown', action: 'open' })).ok, false);
-  assert.deepEqual(service.getConfig(), { browser: { mode: 'builtin', cdpEndpoint: 'http://127.0.0.1:9222' } });
+  const initialConfig = service.getConfig().browser;
+  assert.equal(initialConfig.mode, 'managed');
+  assert.equal(initialConfig.attachMethod, 'auto-connect');
+  assert.deepEqual(initialConfig.requireApprovalFor, ['external-submit', 'download', 'upload', 'authentication', 'destructive']);
+  assert.equal(initialConfig.allowAllDomains, false);
   const savedConfig = service.setConfig({ browser: { mode: 'cdp', cdpEndpoint: '9223' } });
-  assert.deepEqual(savedConfig, { browser: { mode: 'cdp', cdpEndpoint: 'http://127.0.0.1:9223' } });
+  assert.equal(savedConfig.browser.mode, 'attach');
+  assert.equal(savedConfig.browser.attachMethod, 'cdp');
+  assert.equal(savedConfig.browser.cdpEndpoint, 'http://127.0.0.1:9223');
   assert.throws(() => service.setConfig({ browser: { mode: 'bad', cdpEndpoint: '9222' } }));
-  assert.throws(() => service.setConfig({ browser: { mode: 'cdp', cdpEndpoint: 'ftp://127.0.0.1:9222' } }));
+  assert.throws(() => service.setConfig({ browser: { mode: 'attach', cdpEndpoint: 'ftp://127.0.0.1:9222' } }));
   const reloaded = localCapabilities.createLocalCapabilityService({ prefsPath, browser: fakeBrowser });
   assert.equal(reloaded.list()[0].enabled, true);
-  assert.deepEqual(reloaded.getConfig(), { browser: { mode: 'cdp', cdpEndpoint: 'http://127.0.0.1:9223' } });
+  assert.equal(reloaded.getConfig().browser.mode, 'attach');
+  assert.equal(reloaded.getConfig().browser.cdpEndpoint, 'http://127.0.0.1:9223');
   service.dispose();
   assert.equal(fakeBrowser.disposeCalled, true);
 } finally {
@@ -282,6 +403,8 @@ try {
   let cdpEndpoint = null;
   const service = localCapabilities.createLocalCapabilityService({
     prefsPath: join(switchDir, 'local-capabilities.json'),
+    testCdpEndpoint: async endpoint => ({ ok: true, message: `tested ${endpoint}` }),
+    detectBrowsers: () => [],
     createBuiltinBrowser: () => ({
       dispose() { disposed.push('builtin'); },
       async invoke(input) { return { provider: 'builtin', action: input.action }; },
@@ -295,10 +418,13 @@ try {
     },
   });
   service.setEnabled('browser', true);
+  service.setConfig({ browser: { allowAllDomains: true } });
   assert.equal((await service.invoke({ capability: 'browser', action: 'read' })).result.provider, 'builtin');
   service.setConfig({ browser: { mode: 'cdp', cdpEndpoint: '9333' } });
   assert.equal(cdpEndpoint, 'http://127.0.0.1:9333');
   assert.deepEqual(disposed, ['builtin']);
+  assert.deepEqual(await service.testConnection(), { ok: true, message: 'tested http://127.0.0.1:9333' });
+  await assert.rejects(() => service.openWindow(), /不支持直接打开内置窗口/);
   const viaCdp = await service.invoke({ capability: 'browser', action: 'read' });
   assert.equal(viaCdp.result.provider, 'cdp');
   assert.equal(viaCdp.result.endpoint, 'http://127.0.0.1:9333');
@@ -306,5 +432,57 @@ try {
   assert.deepEqual(disposed, ['builtin', 'cdp']);
 } finally {
   await rm(switchDir, { recursive: true, force: true });
+}
+const policyDir = await mkdtemp(join(tmpdir(), 'buddy-capabilities-policy-'));
+try {
+  const provider = {
+    async open(args) { return { opened: true, url: args.url }; },
+    async click(args) { return { clicked: `@${args.ref}` }; },
+    async fill(args) { return { filled: `@${args.ref}` }; },
+    async download() { return { fileName: 'a.txt', mimeType: 'text/plain', size: 1, dataBase64: 'YQ==' }; },
+    async classifyClick() { return { preview: '提交订单' }; },
+    async classifyInput() { return { preview: 'password 密码' }; },
+    dispose() {},
+  };
+  const service = localCapabilities.createLocalCapabilityService({
+    prefsPath: join(policyDir, 'local-capabilities.json'),
+    browser: provider,
+  });
+  service.setEnabled('browser', true);
+  let res = await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com/a' } });
+  assert.equal(res.code, 'approval_required');
+  assert.equal(res.approval.category, 'navigation');
+  res = await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com/a' }, approved: true });
+  assert.equal(res.ok, true);
+  assert.equal(res.result.url, 'https://example.com/a');
+  res = await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com/a' } });
+  assert.equal(res.ok, true);
+  service.setConfig({ browser: { allowAllDomains: true, blockedDomains: ['blocked.example'] } });
+  res = await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://blocked.example/' } });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /阻止/);
+  service.setConfig({ browser: { allowAllDomains: false, allowedDomains: ['allowed.example'], blockedDomains: [] } });
+  res = await service.invoke({ capability: 'browser', action: 'open', args: { url: 'https://allowed.example/' } });
+  assert.equal(res.ok, true);
+  res = await service.invoke({ capability: 'browser', action: 'click', args: { ref: 'e1' } });
+  assert.equal(res.code, 'approval_required');
+  assert.equal(res.approval.category, 'external-submit');
+  res = await service.invoke({ capability: 'browser', action: 'click', args: { ref: 'e1' }, approved: true });
+  assert.equal(res.ok, true);
+  res = await service.invoke({ capability: 'browser', action: 'fill', args: { ref: 'e1', value: 'secret' } });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /敏感/);
+  service.setConfig({ browser: { requireApprovalFor: ['download'] } });
+  res = await service.invoke({ capability: 'browser', action: 'download', args: { ref: 'e1' } });
+  assert.equal(res.code, 'approval_required');
+  assert.equal(res.approval.category, 'download');
+  res = await service.invoke({ capability: 'browser', action: 'download', args: { ref: 'e1' }, approved: true });
+  assert.equal(res.ok, true);
+  res = await service.invoke({ capability: 'browser', action: 'policy' });
+  assert.equal(res.ok, true);
+  assert.equal(res.result.allowAllDomains, false);
+  service.dispose();
+} finally {
+  await rm(policyDir, { recursive: true, force: true });
 }
 console.log('Desktop local feature checks passed.');

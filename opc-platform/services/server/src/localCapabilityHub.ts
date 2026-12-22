@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { encodeDesktopValue } from '@opc/shared/desktopTransport';
-import type { LocalCapabilityInvokeInput } from '@opc/core/ports/localCapabilities';
+import type { LocalCapabilityBrowserApprovalCategory } from '@opc/shared/localCapabilities';
+import {
+  LocalCapabilityApprovalRequiredError,
+  type LocalCapabilityInvokeInput,
+} from '@opc/core/ports/localCapabilities';
 
 export interface LocalCapabilityDevice {
   deviceId: string;
@@ -77,6 +81,7 @@ export class LocalCapabilityHub {
           capability: input.capability,
           action: input.action,
           args: input.args ?? {},
+          ...(input.approved === true ? { approved: true } : {}),
         }),
       });
     } catch (error) {
@@ -96,7 +101,13 @@ export class LocalCapabilityHub {
     clearTimeout(pending.timer);
     this.pending.delete(requestId);
     const record = payload && typeof payload === 'object' && !Array.isArray(payload)
-      ? (payload as { ok?: unknown; result?: unknown; error?: unknown })
+      ? (payload as {
+          ok?: unknown;
+          result?: unknown;
+          error?: unknown;
+          code?: unknown;
+          approval?: unknown;
+        })
       : null;
     if (!record) {
       pending.reject(new Error('本机能力返回格式非法'));
@@ -105,6 +116,33 @@ export class LocalCapabilityHub {
     if (record.ok === true) {
       pending.resolve(record.result);
       return;
+    }
+    if (record.code === 'approval_required' && record.approval && typeof record.approval === 'object') {
+      const raw = record.approval as Partial<{
+        category: string;
+        title: string;
+        preview: string;
+        url: string;
+      }>;
+      const categories = new Set([
+        'external-submit',
+        'download',
+        'upload',
+        'authentication',
+        'destructive',
+        'navigation',
+      ]);
+      if (typeof raw.category === 'string' && categories.has(raw.category) && typeof raw.title === 'string') {
+        pending.reject(
+          new LocalCapabilityApprovalRequiredError({
+            category: raw.category as LocalCapabilityBrowserApprovalCategory,
+            title: raw.title,
+            ...(typeof raw.preview === 'string' ? { preview: raw.preview } : {}),
+            ...(typeof raw.url === 'string' ? { url: raw.url } : {}),
+          }),
+        );
+        return;
+      }
     }
     pending.reject(new Error(typeof record.error === 'string' && record.error.trim() ? record.error : '本机能力调用失败'));
   }

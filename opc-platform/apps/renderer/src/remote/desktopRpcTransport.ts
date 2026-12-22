@@ -1,6 +1,6 @@
 import { IPC, type OpcBridge } from '@opc/shared/ipc';
 import type { AppUpdateSnapshot, SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
-import type { LocalCapabilitiesConfig, LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
+import type { LocalCapabilitiesConfig, LocalCapabilityBrowserStatus, LocalCapabilityDetectedBrowser, LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 
@@ -34,6 +34,12 @@ export interface LocalCapabilitiesBridge {
   list(): Promise<LocalCapabilityView[]>;
   getConfig(): Promise<LocalCapabilitiesConfig>;
   setConfig(config: LocalCapabilitiesConfig): Promise<LocalCapabilitiesConfig>;
+  getStatus(): Promise<LocalCapabilityBrowserStatus>;
+  detectBrowsers(): Promise<LocalCapabilityDetectedBrowser[]>;
+  openWindow(): Promise<{ ok: boolean }>;
+  testConnection(): Promise<{ ok: boolean; message: string }>;
+  resetProfile(): Promise<LocalCapabilityBrowserStatus>;
+  stop(): Promise<LocalCapabilityBrowserStatus>;
   setEnabled(capabilityId: string, enabled: boolean): Promise<LocalCapabilityView[]>;
   onChanged(listener: (views: LocalCapabilityView[]) => void): () => void;
 }
@@ -136,6 +142,7 @@ export class DesktopRpcTransport {
               ...(raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)
                 ? { args: raw.args as Record<string, unknown> }
                 : {}),
+              ...(raw.approved === true ? { approved: true } : {}),
             };
           }
         }
@@ -145,18 +152,21 @@ export class DesktopRpcTransport {
       if (!request) return;
       const requestId = request.requestId;
       if (!requestId) return;
-      const reply = (payload: { ok: boolean; result?: unknown; error?: string }) =>
+      const reply = (payload: { ok: boolean; result?: unknown; error?: string; code?: string; approval?: unknown }) =>
         this.remote.call('localCapability.respond', { requestId, ...payload }).catch(() => undefined);
       void this.local!.ipc!.invoke('local-capability:invoke', {
         capability: request.capability,
         action: request.action,
         args: request.args ?? {},
+        ...(request.approved === true ? { approved: true } : {}),
       }).then((result) => {
         const response = result as LocalCapabilityInvokeResult | undefined;
         return reply({
           ok: response?.ok === true,
           ...(response?.result !== undefined ? { result: response.result } : {}),
           ...(response?.error ? { error: response.error } : {}),
+          ...(response?.code ? { code: response.code } : {}),
+          ...(response?.approval ? { approval: response.approval } : {}),
         });
       }).catch((error) => reply({ ok: false, error: error instanceof Error ? error.message : String(error) }));
     });

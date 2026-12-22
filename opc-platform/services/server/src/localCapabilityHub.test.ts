@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { decodeDesktopValue } from '@opc/shared/desktopTransport';
 import { LocalCapabilityHub, type LocalCapabilityDevice } from './localCapabilityHub';
+import { LocalCapabilityApprovalRequiredError } from '@opc/core/ports/localCapabilities';
 
 function createGateway(devices: LocalCapabilityDevice[]) {
   const events: Array<{ deviceId: string; topic: string; payload: unknown }> = [];
@@ -95,6 +96,20 @@ describe('LocalCapabilityHub', () => {
     hub.handleResponse(request.requestId, { ok: false, error: '页面元素已失效，请重新获取快照' });
     await expect(promise).rejects.toThrow('页面元素已失效');
     expect(fallbackInvoke).not.toHaveBeenCalled();
+  });
+
+  it('客户端要求审批时抛出可识别的审批错误', async () => {
+    const { gateway, events } = createGateway([{ deviceId: 'desktop-1', deviceName: 'PC', tier: 'desktop' }]);
+    const hub = new LocalCapabilityHub(gateway, { timeoutMs: 1000 });
+    const promise = hub.invoke({ capability: 'browser', action: 'open', args: { url: 'https://example.com' } });
+    const request = decodeDesktopValue((events[0]?.payload as { payload: unknown }).payload) as { requestId: string };
+    hub.handleResponse(request.requestId, {
+      ok: false,
+      code: 'approval_required',
+      error: '操作需要用户审批',
+      approval: { category: 'navigation', title: '打开网页 https://example.com', url: 'https://example.com' },
+    });
+    await expect(promise).rejects.toBeInstanceOf(LocalCapabilityApprovalRequiredError);
   });
 
   it('dispose 会拒绝所有挂起请求', async () => {

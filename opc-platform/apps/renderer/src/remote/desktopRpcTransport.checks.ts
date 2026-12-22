@@ -128,6 +128,23 @@ export async function runDesktopTransportChecks() {
     method: 'localCapability.respond',
     params: { requestId: 'req-1', ok: true, result: { opened: true, url: 'https://example.com/' } },
   });
+  capListener?.({
+    channel: 'localCapability:request',
+    payload: encodeDesktopValue({
+      requestId: 'req-2',
+      capability: 'browser',
+      action: 'open',
+      args: { url: 'https://example.com' },
+      approved: true,
+    }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(capLocalInvocations.at(-1)?.args[0], {
+    capability: 'browser',
+    action: 'open',
+    args: { url: 'https://example.com' },
+    approved: true,
+  });
   stopCapabilities();
   assert.equal(capListener, undefined);
   capRpc.dispose();

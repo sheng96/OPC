@@ -111,6 +111,12 @@ app.whenReady().then(() => {
   });
   const localCapabilities = createLocalCapabilityService({
     prefsPath: path.join(userData, 'local-capabilities.json'),
+    userDataDir: userData,
+    resetBuiltinProfile: async () => {
+      const engineSession = session.fromPartition('persist:buddy-browser');
+      await engineSession.clearStorageData();
+      await engineSession.clearCache();
+    },
     onChanged: views => broadcastLocal('local-capabilities:changed', views),
   });
   wallpapers = createWallpaperService(path.join(userData, 'wallpapers'));
@@ -181,6 +187,12 @@ app.whenReady().then(() => {
     'local-capabilities:list': () => localCapabilities.list(),
     'local-capabilities:getConfig': () => localCapabilities.getConfig(),
     'local-capabilities:setConfig': (_event, args) => localCapabilities.setConfig(args[0]),
+    'local-capabilities:getStatus': () => localCapabilities.getStatus(),
+    'local-capabilities:detectBrowsers': () => localCapabilities.detectBrowsers(),
+    'local-capabilities:openWindow': () => localCapabilities.openWindow(),
+    'local-capabilities:testConnection': () => localCapabilities.testConnection(),
+    'local-capabilities:resetProfile': () => localCapabilities.resetProfile(),
+    'local-capabilities:stop': () => localCapabilities.stop(),
     'local-capabilities:setEnabled': (_event, args) => localCapabilities.setEnabled(args[0], args[1]),
     'local-capability:invoke': (_event, args) => localCapabilities.invoke(args[0]),
   };

@@ -2892,6 +2892,62 @@ export class WorkService {
             this.repository.addArtifact(taskId, relPath, target);
             return { relPath };
           },
+          approve: async (approval) => {
+            const taskId = currentTask();
+            if (!taskId) return false;
+            return this.requestToolApproval({
+              taskId,
+              tool: `local_browser_${approval.category}`,
+              title: approval.title,
+              browser: {
+                action: approval.category,
+                ...(approval.url ? { url: approval.url } : {}),
+                ...(approval.preview ? { preview: approval.preview } : {}),
+              },
+            });
+          },
+          requestTakeover: async (input) => {
+            const taskId = currentTask();
+            if (!taskId) return { completed: false, note: '当前任务无有效工作线，无法发起人工接管' };
+            return this.requestBrowserTakeover({
+              taskId,
+              title: input.title,
+              instructions: input.instructions,
+              kind: input.kind,
+              ...(input.url ? { url: input.url } : {}),
+              ...(input.screenshotRelPath
+                ? { screenshot: { taskId, relPath: input.screenshotRelPath } }
+                : {}),
+            });
+          },
+          readWorkspaceFile: async (relPath) => {
+            const taskId = currentTask();
+            const task = taskId ? this.repository.getTaskSummary(taskId) : undefined;
+            if (!taskId || !task) throw new Error('当前任务没有可用工作区');
+            const workspace = path.resolve(this.deps.paths.workspaceDir, task.workspaceRelPath);
+            const target = path.resolve(workspace, relPath);
+            const prefix = workspace.endsWith(path.sep) ? workspace : `${workspace}${path.sep}`;
+            if (target !== workspace && !target.startsWith(prefix)) {
+              throw new Error('上传路径必须位于当前任务工作区内');
+            }
+            const [realRoot, realTarget] = await Promise.all([
+              fs.promises.realpath(workspace),
+              fs.promises.realpath(target),
+            ]);
+            if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}${path.sep}`)) {
+              throw new Error('上传路径不能通过符号链接离开当前任务工作区');
+            }
+            const stat = await fs.promises.stat(target);
+            if (!stat.isFile()) throw new Error('上传路径不是文件');
+            if (stat.size > 12 * 1024 * 1024) throw new Error('上传文件超过 12MB 上限');
+            const data = await fs.promises.readFile(target);
+            return {
+              fileName: path.basename(target),
+              mimeType: 'application/octet-stream',
+              dataBase64: data.toString('base64'),
+              size: stat.size,
+            };
+          },
         }),
       });
     } else {

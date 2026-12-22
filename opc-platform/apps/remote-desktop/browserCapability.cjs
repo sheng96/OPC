@@ -1,8 +1,13 @@
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
 const REF_RE = /^e\d+$/;
 const MAX_URL_LENGTH = 2048;
 const MAX_TEXT_INPUT = 4000;
 const MAX_WAIT_MS = 10000;
 const MAX_IMAGE_SIDE = 1600;
+const MAX_TRANSFER_BYTES = 12 * 1024 * 1024;
 
 function normalizeBrowserUrl(raw) {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('请提供要打开的网址');
@@ -54,6 +59,33 @@ function normalizeWaitMs(raw) {
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) throw new Error('等待时间必须是非负毫秒数');
   return Math.min(MAX_WAIT_MS, Math.floor(value));
+}
+
+function sanitizeFileName(raw, fallback) {
+  const base = path.basename(typeof raw === 'string' && raw.trim() ? raw.trim() : fallback || 'download');
+  const safe = base.replace(/[^\w.\-\u4e00-\u9fff]+/g, '_').replace(/^\.+/, '');
+  return safe || fallback || 'download';
+}
+
+function guessMimeType(fileName) {
+  const ext = path.extname(fileName).toLowerCase();
+  const map = {
+    '.txt': 'text/plain',
+    '.csv': 'text/csv',
+    '.json': 'application/json',
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.zip': 'application/zip',
+    '.html': 'text/html',
+    '.htm': 'text/html',
+    '.xml': 'application/xml',
+    '.md': 'text/markdown',
+  };
+  return map[ext] || 'application/octet-stream';
 }
 
 const SNAPSHOT_SCRIPT = `(() => {
@@ -118,6 +150,10 @@ function elementScript(ref, body) {
 }
 
 function createBrowserCapability(options = {}) {
+  const headless = options.headless === true;
+  const inputMode =
+    options.inputMode === 'smooth' || options.inputMode === 'instant' ? options.inputMode : 'human';
+  const pace = inputMode === 'instant' ? 0.05 : inputMode === 'smooth' ? 0.5 : 1;
   const createWindow = options.createWindow ?? (() => {
     const { BrowserWindow } = require('electron');
     return new BrowserWindow({
@@ -126,24 +162,125 @@ function createBrowserCapability(options = {}) {
       height: 820,
       minWidth: 720,
       minHeight: 480,
+      show: !headless,
       autoHideMenuBar: true,
       webPreferences: {
         partition: 'persist:buddy-browser',
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        backgroundThrottling: false,
       },
     });
   });
   const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const pause = (ms) => sleep(Math.round(ms * pace));
+  const downloadDir = options.downloadDir ?? path.join(os.tmpdir(), 'buddy-browser-downloads');
 
   let win = null;
+  let windows = [];
+  let activeIndex = -1;
+
+  const bindWindow = (created) => {
+    const entry = { win: created };
+    windows.push(entry);
+    activeIndex = windows.length - 1;
+    win = created;
+    created.on?.('closed', () => {
+      const index = windows.indexOf(entry);
+      if (index >= 0) windows.splice(index, 1);
+      if (win === created) {
+        win = null;
+        activeIndex = windows.length > 0 ? Math.min(index, windows.length - 1) : -1;
+        if (activeIndex >= 0) win = windows[activeIndex].win;
+      }
+    });
+    created.webContents?.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+    return entry;
+  };
+
   const ensureWindow = () => {
     if (win && !win.isDestroyed()) return win;
-    win = createWindow();
-    win.on?.('closed', () => { win = null; });
-    win.webContents?.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+    if (windows.length === 0) {
+      bindWindow(createWindow());
+      return win;
+    }
+    const fallback = windows[Math.max(0, Math.min(windows.length - 1, activeIndex))] ?? windows[0];
+    activeIndex = windows.indexOf(fallback);
+    win = fallback.win;
     return win;
+  };
+
+  const closeEntry = (entry) => {
+    const index = windows.indexOf(entry);
+    if (index >= 0) windows.splice(index, 1);
+    const target = entry.win;
+    if (target && !target.isDestroyed()) target.close();
+    if (win === target) {
+      activeIndex = windows.length > 0 ? Math.min(index, windows.length - 1) : -1;
+      win = activeIndex >= 0 ? windows[activeIndex].win : null;
+    }
+  };
+
+  const tabSummaries = () => {
+    return windows.map((entry, index) => ({
+      index: index + 1,
+      active: index === activeIndex,
+      title: entry.win?.getTitle?.() ?? '',
+      url: entry.win?.webContents?.getURL?.() ?? '',
+    }));
+  };
+
+  const resolveTabIndex = (raw) => {
+    if (windowValueIsEmpty(raw)) return activeIndex;
+    const text = String(raw).trim();
+    if (/^\d+$/.test(text)) {
+      const index = Number(text) - 1;
+      if (index >= 0 && index < windows.length) return index;
+      throw new Error(`标签页编号不存在：${text}`);
+    }
+    const match = windows.findIndex((entry) => {
+      const url = entry.win?.webContents?.getURL?.() ?? '';
+      const title = entry.win?.getTitle?.() ?? '';
+      return url.includes(text) || title.includes(text);
+    });
+    if (match < 0) throw new Error(`未找到标签页：${text}`);
+    return match;
+  };
+
+  const windowValueIsEmpty = (value) => value === undefined || value === null || value === '';
+
+  const tabs = async (args = {}) => {
+    const activeTabAction = ['list', 'new', 'switch', 'close'].includes(args.action) ? args.action : 'list';
+    if (activeTabAction === 'list') {
+      return { tabs: tabSummaries() };
+    }
+    if (activeTabAction === 'new') {
+      const url = typeof args.url === 'string' && args.url.trim() ? normalizeBrowserUrl(args.url) : '';
+      bindWindow(createWindow());
+      if (!headless && typeof win.show === 'function') win.show();
+      if (url) {
+        await win.webContents.loadURL(url);
+        if (!headless && typeof win.focus === 'function') win.focus();
+      }
+      return { action: 'new', active: activeIndex + 1, tabs: tabSummaries(), ...pageInfo() };
+    }
+    if (windows.length === 0) throw new Error('浏览器尚未打开任何标签页');
+    const targetIndex = resolveTabIndex(args.target);
+    if (activeTabAction === 'switch') {
+      activeIndex = targetIndex;
+      win = windows[activeIndex].win;
+      if (!headless && typeof win.show === 'function') win.show();
+      if (!headless && typeof win.focus === 'function') win.focus();
+      return { switched: activeIndex + 1, tabs: tabSummaries(), ...pageInfo() };
+    }
+    const entry = windows[targetIndex];
+    if (headless) {
+      closeEntry(entry);
+    } else {
+      closeEntry(entry);
+    }
+    return { action: 'close', closed: targetIndex + 1, tabs: tabSummaries(), ...pageInfo() };
   };
   const requireWindow = () => {
     if (!win || win.isDestroyed()) throw new Error('浏览器尚未打开，请先调用打开网页');
@@ -184,7 +321,7 @@ function createBrowserCapability(options = {}) {
       else window.scrollBy({ top: direction === 'up' ? -amount : amount, behavior: 'instant' });
       return { ok: true, scrollX: window.scrollX, scrollY: window.scrollY };
     })()`);
-    await sleep(150);
+    await pause(150);
     return { ...(result && typeof result === 'object' ? result : { ok: true }), scrolled: direction, ...pageInfo() };
   };
 
@@ -292,18 +429,151 @@ function createBrowserCapability(options = {}) {
       else if (typeof target.webContents.goForward === 'function') target.webContents.goForward();
       else throw new Error('当前浏览器不支持前进');
     }
-    await sleep(500);
+    await pause(500);
     await waitReady();
     return direction === 'back' ? { wentBack: true, ...pageInfo() } : { wentForward: true, ...pageInfo() };
   };
 
+  const debuggerWithPage = async (target, action) => {
+    const debuggerApi = target.webContents.debugger;
+    if (!debuggerApi || typeof debuggerApi.attach !== 'function') {
+      throw new Error('当前浏览器不支持文件上传所需的调试接口');
+    }
+    const alreadyAttached = Boolean(debuggerApi.isAttached?.());
+    try {
+      if (!alreadyAttached) debuggerApi.attach('1.3');
+      await debuggerApi.sendCommand('DOM.enable');
+      return await action(debuggerApi);
+    } finally {
+      if (!alreadyAttached && debuggerApi.isAttached?.()) debuggerApi.detach?.();
+    }
+  };
+
+  const download = async (args = {}) => {
+    const ref = requireRef(args.ref);
+    const target = requireWindow();
+    const session = target.webContents.session;
+    const dir = path.join(downloadDir, `dl-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+    fs.mkdirSync(dir, { recursive: true });
+    let listener = null;
+    let timer = null;
+    try {
+      const started = new Promise((resolve, reject) => {
+        listener = (event, item) => {
+          const fileName = sanitizeFileName(item.getFilename?.(), `download-${Date.now()}`);
+          const savePath = path.join(dir, fileName);
+          item.setSavePath?.(savePath);
+          item.once('done', (_event, state) => {
+            if (state === 'completed') resolve({ savePath, fileName });
+            else reject(new Error(`下载未完成：${state || 'unknown'}`));
+          });
+        };
+        session?.once?.('will-download', listener);
+        timer = setTimeout(() => reject(new Error('下载超时（30 秒）')), 30_000);
+      });
+      try {
+        await runScript(elementScript(ref, 'el.click(); return { ok: true };'));
+      } catch (error) {
+        if (!isNavigationRace(error)) throw error;
+      }
+      const downloaded = await started;
+      const stat = fs.statSync(downloaded.savePath);
+      if (stat.size > MAX_TRANSFER_BYTES) throw new Error('下载文件超过 12MB 上限');
+      return {
+        fileName: downloaded.fileName,
+        mimeType: guessMimeType(downloaded.fileName),
+        size: stat.size,
+        dataBase64: fs.readFileSync(downloaded.savePath).toString('base64'),
+        ...pageInfo(),
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (listener) session?.removeListener?.('will-download', listener);
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  };
+
+  const upload = async (args = {}) => {
+    const ref = requireRef(args.ref);
+    const fileName = sanitizeFileName(args.fileName, 'upload.bin');
+    if (typeof args.dataBase64 !== 'string' || !args.dataBase64) throw new Error('上传文件内容不能为空');
+    const buffer = Buffer.from(args.dataBase64, 'base64');
+    if (buffer.length > MAX_TRANSFER_BYTES) throw new Error('上传文件超过 12MB 上限');
+    const target = requireWindow();
+    const dir = path.join(os.tmpdir(), `buddy-upload-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const tempPath = path.join(dir, fileName);
+    fs.writeFileSync(tempPath, buffer);
+    try {
+      await debuggerWithPage(target, async (debuggerApi) => {
+        const doc = await debuggerApi.sendCommand('DOM.getDocument');
+        const rootNodeId = doc?.root?.nodeId;
+        const found = await debuggerApi.sendCommand('DOM.querySelector', {
+          nodeId: rootNodeId,
+          selector: `[data-buddy-ref="${ref}"]`,
+        });
+        if (!found || !found.nodeId) throw new Error('页面元素已失效，请重新获取快照');
+        await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+          files: [tempPath],
+          nodeId: found.nodeId,
+        });
+      });
+      await pause(100);
+      return { uploaded: fileName, ...pageInfo() };
+    } finally {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  };
+
+  const classifyClick = async (args = {}) => {
+    const ref = requireRef(args.ref);
+    const result = await runScript(elementScript(ref, `
+      const label = [el.innerText, el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('value'), el.getAttribute('href')]
+        .filter(Boolean).join(' ').trim().slice(0, 400);
+      return { ok: true, preview: label };
+    `));
+    return {
+      preview: result && typeof result === 'object' && typeof result.preview === 'string' ? result.preview : '',
+    };
+  };
+
+  const classifyInput = async (args = {}) => {
+    const ref = requireRef(args.ref);
+    const result = await runScript(elementScript(ref, `
+      const label = [
+        el.getAttribute('type'),
+        el.getAttribute('name'),
+        el.getAttribute('aria-label'),
+        el.getAttribute('placeholder'),
+        el.getAttribute('autocomplete'),
+        el.getAttribute('title'),
+      ].filter(Boolean).join(' ').trim().slice(0, 400);
+      return { ok: true, preview: label };
+    `));
+    return {
+      preview: result && typeof result === 'object' && typeof result.preview === 'string' ? result.preview : '',
+    };
+  };
+
   return {
+    classifyClick,
+    classifyInput,
+    download,
+    upload,
+    async openWindow() {
+      const target = ensureWindow();
+      if (!headless) {
+        if (typeof target.show === 'function') target.show();
+        if (typeof target.focus === 'function') target.focus();
+      }
+      return { ok: true };
+    },
     async open(args = {}) {
       const url = normalizeBrowserUrl(args.url);
       const target = ensureWindow();
-      if (typeof target.show === 'function') target.show();
+      if (!headless && typeof target.show === 'function') target.show();
       await target.webContents.loadURL(url);
-      if (typeof target.focus === 'function') target.focus();
+      if (!headless && typeof target.focus === 'function') target.focus();
       return { opened: true, ...pageInfo() };
     },
     async snapshot() {
@@ -330,7 +600,7 @@ function createBrowserCapability(options = {}) {
       if (result && typeof result === 'object' && result.ok === false) {
         throw new Error(String(result.error || '点击失败'));
       }
-      await sleep(300);
+      await pause(300);
       await waitReady();
       return { ...(result && typeof result === 'object' ? result : { ok: true }), clicked: `@${ref}`, ...pageInfo() };
     },
@@ -346,7 +616,7 @@ function createBrowserCapability(options = {}) {
       if (result && typeof result === 'object' && result.ok === false) {
         throw new Error(String(result.error || '悬停失败'));
       }
-      await sleep(100);
+      await pause(100);
       return { ...(result && typeof result === 'object' ? result : { ok: true }), hovered: `@${ref}`, ...pageInfo() };
     },
     async fill(args = {}) {
@@ -447,7 +717,7 @@ function createBrowserCapability(options = {}) {
       if (result && typeof result === 'object' && result.ok === false) {
         throw new Error(String(result.error || '按键失败'));
       }
-      await sleep(250);
+      await pause(250);
       await waitReady();
       return { ...(result && typeof result === 'object' ? result : { ok: true }), pressed: key, ...pageInfo() };
     },
@@ -461,7 +731,7 @@ function createBrowserCapability(options = {}) {
     async reload() {
       const target = requireWindow();
       target.webContents.reload();
-      await sleep(600);
+      await pause(600);
       await waitReady();
       return { reloaded: true, ...pageInfo() };
     },
@@ -470,13 +740,20 @@ function createBrowserCapability(options = {}) {
       await sleep(ms);
       return { waited: ms, ...pageInfo() };
     },
+    tabs,
     async close() {
-      if (win && !win.isDestroyed()) win.close();
+      if (win && !win.isDestroyed()) {
+        const entry = windows.find((item) => item.win === win);
+        if (entry) closeEntry(entry);
+        else win.close();
+      }
       win = null;
       return { closed: true };
     },
     dispose() {
-      if (win && !win.isDestroyed()) win.close();
+      for (const entry of [...windows]) closeEntry(entry);
+      windows = [];
+      activeIndex = -1;
       win = null;
     },
   };

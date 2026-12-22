@@ -1,6 +1,11 @@
 import { defineExtension, defineTool, section, type ToolExecutionResult } from '@earendil-works/pi-durable';
 import { Type } from 'typebox';
-import type { LocalCapabilityInvoker } from '../ports/localCapabilities';
+import {
+  LocalCapabilityApprovalRequiredError,
+  type LocalCapabilityInvoker,
+} from '../ports/localCapabilities';
+import type { LocalCapabilityApprovalRequest } from '@opc/shared/localCapabilities';
+import { detectLoginGate, isLoginAuthUrl } from '../browser/broker';
 
 const MAX_OUTPUT_CHARS = 8000;
 const BATCH_ACTIONS = new Set([
@@ -14,6 +19,7 @@ const BATCH_ACTIONS = new Set([
   'select',
   'press',
   'scroll',
+  'tabs',
   'back',
   'forward',
   'reload',
@@ -27,6 +33,20 @@ export interface LocalCapabilityToolDeps {
     mimeType: string;
     dataBase64: string;
   }) => Promise<{ relPath: string } | undefined> | { relPath: string } | undefined;
+  approve?: (request: LocalCapabilityApprovalRequest) => Promise<boolean>;
+  requestTakeover?: (input: {
+    title: string;
+    instructions: string;
+    kind: 'login' | 'captcha' | 'registration' | 'payment' | 'other';
+    url?: string;
+    screenshotRelPath?: string;
+  }) => Promise<{ completed: boolean; note?: string }>;
+  readWorkspaceFile?: (relPath: string) => Promise<{
+    fileName: string;
+    mimeType: string;
+    dataBase64: string;
+    size: number;
+  }>;
 }
 
 function fail(text: string): ToolExecutionResult {
@@ -85,9 +105,120 @@ async function succeed(action: string, result: unknown, deps: LocalCapabilityToo
  * 本机能力的 Agent 工具。当前试点是本机浏览器，后续新能力按同一方式接入。
  */
 export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps) {
+  const invokeWithApproval = async (
+    input: { capability: string; action: string; args?: Record<string, unknown> },
+  ): Promise<unknown> => {
+    try {
+      return await deps.invoker.invoke(input);
+    } catch (error) {
+      if (error instanceof LocalCapabilityApprovalRequiredError && deps.approve) {
+        const granted = await deps.approve(error.approval);
+        if (!granted) throw new Error(`操作需要用户审批：${error.approval.title}`, { cause: error });
+        return deps.invoker.invoke({ ...input, approved: true });
+      }
+      throw error;
+    }
+  };
+
+  const runTakeover = async (args: {
+    reason: string;
+    instructions: string;
+    kind?: 'login' | 'captcha' | 'registration' | 'payment' | 'other';
+    captureScreenshot?: boolean;
+  }): Promise<ToolExecutionResult> => {
+    if (!deps.requestTakeover) return fail('当前环境不支持人工接管浏览器');
+    let screenshotRelPath: string | undefined;
+    let currentUrl: string | undefined;
+    if (args.captureScreenshot !== false) {
+      try {
+        const shot = await deps.invoker.invoke({ capability: 'browser', action: 'screenshot', args: {} });
+        if (shot && typeof shot === 'object') {
+          const record = shot as { imageBase64?: unknown; mimeType?: unknown; url?: unknown };
+          if (typeof record.url === 'string' && record.url) currentUrl = record.url;
+          if (typeof record.imageBase64 === 'string' && record.imageBase64 && deps.saveArtifact) {
+            const mimeType = typeof record.mimeType === 'string' ? record.mimeType : 'image/jpeg';
+            const saved = await deps.saveArtifact({
+              fileName: `browser-takeover-${Date.now()}.${mimeType === 'image/png' ? 'png' : 'jpg'}`,
+              mimeType,
+              dataBase64: record.imageBase64,
+            });
+            if (saved?.relPath) screenshotRelPath = saved.relPath;
+          }
+        }
+      } catch {
+        // 接管卡片不强制要求截图，截图失败仍允许用户手动处理。
+      }
+    }
+    try {
+      const outcome = await deps.requestTakeover({
+        title: args.reason,
+        instructions: args.instructions,
+        kind: args.kind ?? 'other',
+        ...(currentUrl ? { url: currentUrl } : {}),
+        ...(screenshotRelPath ? { screenshotRelPath } : {}),
+      });
+      if (!outcome.completed) return fail(outcome.note ?? '用户未完成浏览器接管');
+      try {
+        const snapshot = await deps.invoker.invoke({ capability: 'browser', action: 'snapshot', args: {} });
+        return await succeed('takeover', { completed: true, note: outcome.note, snapshot }, deps);
+      } catch {
+        return await succeed('takeover', { completed: true, note: outcome.note }, deps);
+      }
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const declinedAutoTakeoverHosts = new Set<string>();
+  const hostOf = (url?: string): string => {
+    if (!url) return '';
+    try {
+      return new URL(url).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  };
+  const authEnforcementEnabled = async (): Promise<boolean> => {
+    try {
+      const policy = await deps.invoker.invoke({ capability: 'browser', action: 'policy' });
+      if (policy && typeof policy === 'object' && !Array.isArray(policy)) {
+        const list = (policy as { requireApprovalFor?: unknown }).requireApprovalFor;
+        if (Array.isArray(list)) return list.includes('authentication');
+      }
+    } catch {
+      // 服务端兜底执行时没有桌面策略，不自动触发接管。
+    }
+    return false;
+  };
+
   const run = async (action: string, args: Record<string, unknown>): Promise<ToolExecutionResult> => {
     try {
-      const result = await deps.invoker.invoke({ capability: 'browser', action, args });
+      const result = await invokeWithApproval({ capability: 'browser', action, args });
+      if (deps.requestTakeover && (action === 'open' || action === 'snapshot' || action === 'read')) {
+        const record = result && typeof result === 'object' && !Array.isArray(result)
+          ? (result as { url?: unknown; text?: unknown })
+          : null;
+        const url = typeof record?.url === 'string' ? record.url : undefined;
+        const text = typeof record?.text === 'string' ? record.text : '';
+        const gate = action === 'open'
+          ? url && isLoginAuthUrl(url)
+            ? { detected: true, kind: 'login' as const, reason: '页面已跳转至登录/认证页' }
+            : { detected: false, kind: 'login' as const, reason: '' }
+          : detectLoginGate({ ...(url ? { url } : {}), ...(text ? { snapshotText: text } : {}) });
+        if (gate.detected && (await authEnforcementEnabled())) {
+          const host = hostOf(url);
+          if (!host || !declinedAutoTakeoverHosts.has(host)) {
+            const takeover = await runTakeover({
+              reason: gate.kind === 'captcha' ? '需要完成人机验证' : '需要登录账号',
+              instructions: '请在浏览器窗口中完成登录、扫码或验证码验证，完成后点击卡片上的继续按钮。',
+              kind: gate.kind === 'captcha' ? 'captcha' : 'login',
+              captureScreenshot: action !== 'open',
+            });
+            if (takeover.isError && host) declinedAutoTakeoverHosts.add(host);
+            return takeover;
+          }
+        }
+      }
       return await succeed(action, result, deps);
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));
@@ -100,7 +231,7 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
       section(
         'local-browser-guidance',
         () =>
-          '## 浏览器操作规范\n优先使用用户已连接的桌面客户端内置浏览器，需要客户端开启「本机浏览器」；手机端单独访问或客户端未开启时，会自动改用服务端无头浏览器。先 `local_browser_open` 打开 http/https 网页，再用 `local_browser_snapshot` 获取 `@eN` 元素编号，之后点击、悬停、填写、选择下拉项或发送按键用对应编号；需要视觉确认时用 `local_browser_screenshot`。遇到登录、验证码、支付等敏感流程请停止并让用户自行处理，不要猜测密码。',
+          '## 浏览器操作规范\n优先使用用户已连接的桌面客户端内置浏览器，需要客户端开启「本机浏览器」；手机端单独访问或客户端未开启时，会自动改用服务端无头浏览器。先 `local_browser_open` 打开 http/https 网页，再用 `local_browser_snapshot` 获取 `@eN` 元素编号，之后点击、悬停、填写、选择下拉项或发送按键用对应编号；需要视觉确认时用 `local_browser_screenshot`。遇到登录、扫码、验证码、支付等敏感流程请调用 `local_browser_request_takeover` 让用户接管，不要猜测密码。',
       ),
     ],
     tools: [
@@ -134,6 +265,65 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
             ...(args.annotate !== undefined ? { annotate: args.annotate } : {}),
             ...(args.fullPage !== undefined ? { fullPage: args.fullPage } : {}),
           }),
+      }),
+      defineTool({
+        name: 'local_browser_download',
+        description: '点击页面链接或按钮触发下载，并把文件保存为当前任务的产物（上限 12MB，按审批策略可能需用户确认）。',
+        parameters: Type.Object({ ref: Type.String({ description: '触发下载的元素编号，例如 @e1 或 e1' }) }),
+        execute: async (args) => {
+          try {
+            const result = await invokeWithApproval({
+              capability: 'browser',
+              action: 'download',
+              args: { ref: args.ref.replace(/^@/, '') },
+            });
+            const record = result && typeof result === 'object' && !Array.isArray(result)
+              ? { ...(result as Record<string, unknown>) }
+              : null;
+            if (!record || typeof record.dataBase64 !== 'string' || !record.dataBase64) {
+              return fail('下载结果缺少文件内容');
+            }
+            const fileName = typeof record.fileName === 'string' && record.fileName ? record.fileName : `download-${Date.now()}`;
+            const mimeType = typeof record.mimeType === 'string' && record.mimeType ? record.mimeType : 'application/octet-stream';
+            const saved = await deps.saveArtifact?.({ fileName, mimeType, dataBase64: record.dataBase64 });
+            delete record.dataBase64;
+            if (saved?.relPath) record.artifact = saved.relPath;
+            return {
+              output: [{
+                type: 'text' as const,
+                text: `浏览器 download 完成：\n${truncate(JSON.stringify(record, null, 2))}`,
+              }],
+            };
+          } catch (error) {
+            return fail(error instanceof Error ? error.message : String(error));
+          }
+        },
+      }),
+      defineTool({
+        name: 'local_browser_upload',
+        description: '把当前任务工作区内的文件上传到页面文件输入框（上限 12MB，按审批策略可能需用户确认）。',
+        parameters: Type.Object({
+          ref: Type.String({ description: '文件输入框编号，例如 @e1 或 e1' }),
+          path: Type.String({ description: '任务工作区内的文件相对路径' }),
+        }),
+        execute: async (args) => {
+          if (!deps.readWorkspaceFile) return fail('当前任务没有可用工作区，无法上传文件');
+          try {
+            const file = await deps.readWorkspaceFile(args.path);
+            const result = await invokeWithApproval({
+              capability: 'browser',
+              action: 'upload',
+              args: {
+                ref: args.ref.replace(/^@/, ''),
+                fileName: file.fileName,
+                dataBase64: file.dataBase64,
+              },
+            });
+            return await succeed('upload', result, deps);
+          } catch (error) {
+            return fail(error instanceof Error ? error.message : String(error));
+          }
+        },
       }),
       defineTool({
         name: 'local_browser_click',
@@ -194,6 +384,23 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
           }),
       }),
       defineTool({
+        name: 'local_browser_tabs',
+        description: '列出、新建、切换或关闭浏览器标签页；新建带 URL 的标签页会遵循域名与审批策略。',
+        parameters: Type.Object({
+          action: Type.Optional(
+            Type.Union([Type.Literal('list'), Type.Literal('new'), Type.Literal('switch'), Type.Literal('close')]),
+          ),
+          target: Type.Optional(Type.String({ description: '标签页编号（1 开始）或标题/URL 片段' })),
+          url: Type.Optional(Type.String({ description: '新建标签页时打开的 http/https 地址' })),
+        }),
+        execute: async (args) =>
+          run('tabs', {
+            ...(args.action !== undefined ? { action: args.action } : {}),
+            ...(args.target !== undefined ? { target: args.target } : {}),
+            ...(args.url !== undefined ? { url: args.url } : {}),
+          }),
+      }),
+      defineTool({
         name: 'local_browser_back',
         description: '返回浏览器上一页历史记录。',
         parameters: Type.Object({}),
@@ -218,6 +425,25 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
         execute: async (args) => run('wait', { ms: args.ms }),
       }),
       defineTool({
+        name: 'local_browser_request_takeover',
+        description: '遇到登录、扫码、短信/邮箱验证码、人机验证、注册确认或支付等需要用户本人处理的环节时调用；会暂停并弹出接管卡片，用户完成后返回最新页面快照。',
+        parameters: Type.Object({
+          reason: Type.String({ description: '简短标题，例如「需要登录小红书账号」' }),
+          instructions: Type.String({ description: '给用户的明确操作指引（1-3 句话）' }),
+          kind: Type.Optional(
+            Type.Union([
+              Type.Literal('login'),
+              Type.Literal('captcha'),
+              Type.Literal('registration'),
+              Type.Literal('payment'),
+              Type.Literal('other'),
+            ]),
+          ),
+          captureScreenshot: Type.Optional(Type.Boolean({ description: '是否附带当前页面截图（默认 true）' })),
+        }),
+        execute: async (args) => runTakeover(args),
+      }),
+      defineTool({
         name: 'local_browser_batch',
         description: '按顺序批量执行多个浏览器动作（如 open、snapshot、click、fill、press、scroll、wait），任一步失败即停止。',
         parameters: Type.Object({
@@ -237,7 +463,7 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
               if (!BATCH_ACTIONS.has(action)) return fail(`批量操作不支持动作：${action || '（空）'}`);
               results.push({
                 action,
-                result: await deps.invoker.invoke({ capability: 'browser', action, args: item.args ?? {} }),
+                result: await invokeWithApproval({ capability: 'browser', action, args: item.args ?? {} }),
               });
             }
             return await succeed('batch', results, deps);

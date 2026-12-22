@@ -560,7 +560,7 @@
       "memory": "What it remembers",
       "workspaceRules": "Workspace rules",
       "consolidation": "Memory consolidation",
-      "localCapabilities": "Local capabilities"
+      "localCapabilities": "Personal Agent browser"
     },
     "devices": {
       "title": "Device authorization",
@@ -668,7 +668,7 @@
     },
     "browser": {
       "title": "Personal Agent browser",
-      "description": "Buddy's native browser capability runs your genuine installed Chrome/Edge with an isolated persistent profile, or attaches to your daily Chrome via pinned tabs.",
+      "description": "Buddy's native browser capability runs in an isolated built-in desktop window or attaches to your daily Chrome/Edge via CDP; phone-only sessions fall back to the server headless browser.",
       "heroTitle": "Web browser control",
       "moreActions": "More actions",
       "switchOn": "On",
@@ -729,7 +729,7 @@
       "downloadEstimateHint": "Skips 180 MB test Chrome download when Chrome/Edge is installed",
       "approx": "About {{size}}",
       "enable": "Enable browser capability",
-      "enableHint": "Workers can call browser_* tools and hand off login/CAPTCHA steps to you",
+      "enableHint": "Workers can call browser tools to read pages, take screenshots, click, and fill forms, while you handle sensitive steps",
       "install": "Install / Enable",
       "reinstall": "Reinstall",
       "installing": "Installing",
@@ -2325,7 +2325,30 @@
       "browserModeCdp": "Attach daily browser (CDP)",
       "cdpEndpoint": "CDP endpoint",
       "cdpHint": "Start Chrome/Edge with --remote-debugging-port=9222 (preferably with a separate user-data-dir); the AI never operates your existing tabs.",
-      "cdpSave": "Save endpoint"
+      "cdpSave": "Save endpoint",
+      "modeSectionDesc": "Choose between an isolated built-in window and your daily browser: the built-in window keeps its own profile, while CDP mode attaches to your daily Chrome/Edge and only operates a dedicated Buddy tab.",
+      "statusEnabled": "Enabled",
+      "statusDisabled": "Disabled",
+      "statusUnavailable": "Unavailable",
+      "statusEnabledDetail": "The AI can operate the desktop browser",
+      "statusDisabledDetail": "Turn it on here before the AI can use the desktop browser",
+      "statusUnavailableDetail": "This client does not support local capability settings",
+      "modes": {
+        "builtinTitle": "Electron built-in window",
+        "builtinDesc": "Uses Buddy’s bundled Electron browser window with its own persistent profile instead of local Chrome/Edge, supporting screenshots, click, fill, keys, scroll, and more.",
+        "cdpTitle": "Attach daily browser (CDP)",
+        "cdpDesc": "Connects to your daily Chrome/Edge debugging endpoint and creates a dedicated Buddy tab; the AI only operates that tab and never touches your existing tabs."
+      },
+      "builtinProfileLabel": "Browser profile",
+      "builtinProfileHint": "Login state stays in a separate Buddy browser profile and does not read your daily browser data.",
+      "builtinProfileValue": "Isolated persistent profile",
+      "serverFallbackLabel": "Phone / desktop disabled",
+      "serverFallbackHint": "When only a phone is connected or the desktop local browser is off, the server falls back to its headless browser.",
+      "serverFallbackValue": "Automatic fallback",
+      "cdpProfileNote": "Recent Chrome versions require a separate user-data-dir for remote debugging; copy your daily profile to a dedicated directory if you need existing logins.",
+      "actionsTitle": "Supported actions",
+      "actionsDesc": "Browser actions available to the AI; sensitive login, CAPTCHA, and payment flows are not automated.",
+      "activeBrowser": "Active browser: {{name}}"
     }
   },
   "notFound": {

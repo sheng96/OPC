@@ -43,6 +43,12 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
 
   beforeAll(async () => {
     server = createServer((req, res) => {
+      if (req.url === '/download') {
+        res.setHeader('content-type', 'text/plain; charset=utf-8');
+        res.setHeader('content-disposition', 'attachment; filename="sample.txt"');
+        res.end('hello-download');
+        return;
+      }
       res.setHeader('content-type', 'text/html; charset=utf-8');
       if (req.url === '/next') {
         res.end('<!doctype html><title>Next Page</title><body><h1>Next</h1></body>');
@@ -55,8 +61,10 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
           <button onclick="document.querySelector('#out').textContent=document.querySelector('input').value">提交</button>
           <button type="button" onmouseover="this.textContent='hovered'" id="hoverbtn">悬停</button>
           <select name="pick" aria-label="选择"><option value="a">选项A</option><option value="b">选项B</option></select>
+          <input type="file" aria-label="上传文件" onchange="document.querySelector('#out').textContent='uploaded-'+this.files[0].name" />
           <p id="out"></p>
           <a href="/next">下一页</a>
+          <a href="/download" download="sample.txt">下载</a>
           <div style="height:2000px"></div>
         </body>`);
     });
@@ -223,6 +231,66 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
         title: string;
       };
       expect(reloaded).toMatchObject({ reloaded: true, title: 'Next Page' });
+
+      const tabList = (await browser.invoke({ capability: 'browser', action: 'tabs', args: { action: 'list' } })) as {
+        tabs: Array<{ index: number; active: boolean }>;
+      };
+      expect(tabList.tabs).toHaveLength(1);
+      await browser.invoke({
+        capability: 'browser',
+        action: 'tabs',
+        args: { action: 'new', url: `${baseUrl}/` },
+      });
+      const afterNew = (await browser.invoke({ capability: 'browser', action: 'tabs', args: { action: 'list' } })) as {
+        tabs: Array<{ index: number; active: boolean; title: string }>;
+      };
+      expect(afterNew.tabs).toHaveLength(2);
+      expect(afterNew.tabs.find((tab) => tab.active)?.title).toBe('Test Page');
+      const switchedTab = (await browser.invoke({
+        capability: 'browser',
+        action: 'tabs',
+        args: { action: 'switch', target: '1' },
+      })) as { switched: number; title: string };
+      expect(switchedTab).toMatchObject({ switched: 1, title: 'Next Page' });
+      const closedTab = (await browser.invoke({
+        capability: 'browser',
+        action: 'tabs',
+        args: { action: 'close', target: '2' },
+      })) as { state?: string; closed: number };
+      expect(closedTab.closed).toBe(2);
+
+      await browser.invoke({ capability: 'browser', action: 'open', args: { url: `${baseUrl}/` } });
+      const pageSnapshot = (await browser.invoke({ capability: 'browser', action: 'snapshot' })) as {
+        elements: Array<{ ref: string; tag: string; label?: string; type?: string }>;
+      };
+      const downloadLink = pageSnapshot.elements.find((item) => item.tag === 'a' && item.label === '下载');
+      const uploadInput = pageSnapshot.elements.find((item) => item.tag === 'input' && item.type === 'file');
+      expect(downloadLink?.ref).toMatch(/^@e\d+$/);
+      expect(uploadInput?.ref).toMatch(/^@e\d+$/);
+      if (!downloadLink || !uploadInput) throw new Error('页面缺少下载或上传元素');
+
+      const downloaded = (await browser.invoke({
+        capability: 'browser',
+        action: 'download',
+        args: { ref: downloadLink.ref.replace(/^@/, '') },
+      })) as { fileName: string; dataBase64: string; size: number };
+      expect(downloaded.fileName).toBe('sample.txt');
+      expect(Buffer.from(downloaded.dataBase64, 'base64').toString('utf8')).toBe('hello-download');
+      expect(downloaded.size).toBe('hello-download'.length);
+
+      const uploaded = (await browser.invoke({
+        capability: 'browser',
+        action: 'upload',
+        args: {
+          ref: uploadInput.ref.replace(/^@/, ''),
+          fileName: 'upload.txt',
+          dataBase64: Buffer.from('upload-content').toString('base64'),
+        },
+      })) as { uploaded: string };
+      expect(uploaded.uploaded).toBe('upload.txt');
+      expect(
+        ((await browser.invoke({ capability: 'browser', action: 'read' })) as { text: string }).text,
+      ).toContain('uploaded-upload.txt');
 
       await expect(browser.invoke({ capability: 'browser', action: 'close' })).resolves.toEqual({ closed: true });
       await expect(browser.invoke({ capability: 'browser', action: 'snapshot' })).rejects.toThrow('浏览器尚未打开');

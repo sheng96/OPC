@@ -8,6 +8,7 @@ import type { LocalCapabilityInvokeInput } from '@opc/core/ports/localCapabiliti
 const REF_RE = /^e\d+$/;
 const MAX_URL_LENGTH = 2048;
 const MAX_TEXT_INPUT = 4000;
+const MAX_TRANSFER_BYTES = 12 * 1024 * 1024;
 
 export function normalizeBrowserUrl(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('请提供要打开的网址');
@@ -59,6 +60,33 @@ function normalizeWaitMs(raw: unknown): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) throw new Error('等待时间必须是非负毫秒数');
   return Math.min(10_000, Math.floor(value));
+}
+
+function sanitizeFileName(raw: unknown, fallback: string): string {
+  const base = path.basename(typeof raw === 'string' && raw.trim() ? raw.trim() : fallback);
+  const safe = base.replace(/[^\w.\-\u4e00-\u9fff]+/g, '_').replace(/^\.+/, '');
+  return safe || fallback;
+}
+
+function guessMimeType(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  const map: Record<string, string> = {
+    '.txt': 'text/plain',
+    '.csv': 'text/csv',
+    '.json': 'application/json',
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.zip': 'application/zip',
+    '.html': 'text/html',
+    '.htm': 'text/html',
+    '.xml': 'application/xml',
+    '.md': 'text/markdown',
+  };
+  return map[ext] ?? 'application/octet-stream';
 }
 
 export function findBrowserExecutable(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -169,6 +197,12 @@ interface CdpMessage {
   error?: { message?: unknown };
 }
 
+interface BrowserTab {
+  targetId: string;
+  sessionId: string;
+  hasPage: boolean;
+}
+
 interface BrowserSession {
   proc: ChildProcess;
   ws: WebSocket;
@@ -179,10 +213,13 @@ interface BrowserSession {
   disposed: boolean;
   hasPage: boolean;
   idleTimer: ReturnType<typeof setTimeout> | null;
+  tabs: BrowserTab[];
+  activeTab: number;
 }
 
 export interface ServerBrowserCapabilityOptions {
   env?: NodeJS.ProcessEnv;
+  downloadDir?: string;
   executablePath?: string;
   userDataDir?: string;
   launchTimeoutMs?: number;
@@ -202,6 +239,7 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
   const commandTimeoutMs = options.commandTimeoutMs ?? 15_000;
   const idleTimeoutMs = options.idleTimeoutMs ?? 5 * 60_000;
   const userDataDir = options.userDataDir ?? path.join(os.tmpdir(), 'buddy-server-browser');
+  const downloadDir = options.downloadDir ?? path.join(os.tmpdir(), 'buddy-server-browser-downloads');
 
   let session: BrowserSession | null = null;
   let launching: Promise<BrowserSession> | null = null;
@@ -236,6 +274,76 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
       pending.reject(error);
     }
   };
+
+  const rememberActive = (target: BrowserSession): void => {
+    if (target.activeTab < 0) return;
+    const tab = target.tabs[target.activeTab];
+    if (!tab) return;
+    tab.targetId = target.targetId;
+    tab.sessionId = target.sessionId;
+    tab.hasPage = target.hasPage;
+  };
+
+  const activateTab = (target: BrowserSession, index: number): void => {
+    rememberActive(target);
+    const tab = target.tabs[index];
+    if (!tab) throw new Error('标签页不存在');
+    target.activeTab = index;
+    target.targetId = tab.targetId;
+    target.sessionId = tab.sessionId;
+    target.hasPage = tab.hasPage;
+  };
+
+  const dropTab = (target: BrowserSession, predicate: (tab: BrowserTab) => boolean): void => {
+    const index = target.tabs.findIndex(predicate);
+    if (index < 0) return;
+    target.tabs.splice(index, 1);
+    if (target.activeTab === index) {
+      target.activeTab = target.tabs.length > 0 ? Math.min(index, target.tabs.length - 1) : -1;
+      if (target.activeTab >= 0) {
+        const tab = target.tabs[target.activeTab]!;
+        target.targetId = tab.targetId;
+        target.sessionId = tab.sessionId;
+        target.hasPage = tab.hasPage;
+      } else {
+        target.targetId = '';
+        target.sessionId = '';
+        target.hasPage = false;
+      }
+    } else if (target.activeTab > index) {
+      target.activeTab -= 1;
+    }
+  };
+
+  const ensureTarget = async (sessionTarget: BrowserSession): Promise<BrowserSession> => {
+    if (sessionTarget.sessionId && sessionTarget.targetId) return sessionTarget;
+    const created = await sendCdp(sessionTarget, 'Target.createTarget', { url: 'about:blank' }, false);
+    if (typeof created.targetId !== 'string' || !created.targetId) {
+      throw new Error('服务端浏览器创建页面失败');
+    }
+    sessionTarget.targetId = created.targetId;
+    const attached = await sendCdp(
+      sessionTarget,
+      'Target.attachToTarget',
+      { targetId: sessionTarget.targetId, flatten: true },
+      false,
+    );
+    if (typeof attached.sessionId !== 'string' || !attached.sessionId) {
+      throw new Error('服务端浏览器附加页面失败');
+    }
+    sessionTarget.sessionId = attached.sessionId;
+    sessionTarget.hasPage = false;
+    sessionTarget.tabs.push({
+      targetId: sessionTarget.targetId,
+      sessionId: sessionTarget.sessionId,
+      hasPage: false,
+    });
+    sessionTarget.activeTab = sessionTarget.tabs.length - 1;
+    await sendCdp(sessionTarget, 'Page.enable');
+    await sendCdp(sessionTarget, 'Runtime.enable').catch(() => undefined);
+    return sessionTarget;
+  };
+
 
   const markClosed = (target: BrowserSession, error: Error): void => {
     if (target.disposed) return;
@@ -425,6 +533,8 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
       disposed: false,
       hasPage: false,
       idleTimer: null,
+      tabs: [],
+      activeTab: -1,
     };
 
     ws.addEventListener('message', (event) => {
@@ -434,7 +544,17 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
       } catch {
         return;
       }
-      if (typeof message.id !== 'number') return;
+      if (typeof message.id !== 'number') {
+        const event = message as unknown as { method?: unknown; params?: Record<string, unknown> };
+        if (event.method === 'Target.detachedFromTarget' && typeof event.params?.sessionId === 'string') {
+          const sessionId = event.params.sessionId;
+          dropTab(target, (tab) => tab.sessionId === sessionId);
+        } else if (event.method === 'Target.targetDestroyed' && typeof event.params?.targetId === 'string') {
+          const targetId = event.params.targetId;
+          dropTab(target, (tab) => tab.targetId === targetId);
+        }
+        return;
+      }
       const pending = target.pending.get(message.id);
       if (!pending) return;
       target.pending.delete(message.id);
@@ -449,18 +569,7 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
     proc.once('exit', () => markClosed(target, new Error('服务端浏览器进程已退出')));
 
     try {
-      const created = await sendCdp(target, 'Target.createTarget', { url: 'about:blank' }, false);
-      if (typeof created.targetId !== 'string' || !created.targetId) {
-        throw new Error('服务端浏览器创建页面失败');
-      }
-      target.targetId = created.targetId;
-      const attached = await sendCdp(target, 'Target.attachToTarget', { targetId: target.targetId, flatten: true }, false);
-      if (typeof attached.sessionId !== 'string' || !attached.sessionId) {
-        throw new Error('服务端浏览器附加页面失败');
-      }
-      target.sessionId = attached.sessionId;
-      await sendCdp(target, 'Page.enable');
-      await sendCdp(target, 'Runtime.enable').catch(() => undefined);
+      await ensureTarget(target);
     } catch (error) {
       await terminateSession(target);
       throw error;
@@ -531,6 +640,7 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
   const open = async (args: Record<string, unknown>) => {
     const url = normalizeBrowserUrl(args.url);
     const target = await launch();
+    await ensureTarget(target);
     scheduleIdle(target);
     const navigated = await sendCdp(target, 'Page.navigate', { url });
     const errorText = navigated.errorText;
@@ -679,6 +789,216 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
     const current = session;
     if (current) await terminateSession(current);
     return { closed: true };
+  };
+
+  const tabs = async (args: Record<string, unknown>) => {
+    const action = ['list', 'new', 'switch', 'close'].includes(String(args.action)) ? String(args.action) : 'list';
+    const target = await launch();
+    if (action === 'list') {
+      rememberActive(target);
+      let infos: Array<{ targetId?: string; title?: string; url?: string }>;
+      try {
+        const result = await sendCdp(target, 'Target.getTargets', {}, false);
+        infos = Array.isArray(result.targetInfos)
+          ? (result.targetInfos as Array<{ targetId?: string; title?: string; url?: string }>)
+          : [];
+      } catch {
+        infos = [];
+      }
+      const byId = new Map(infos.map((info) => [info.targetId, info]));
+      scheduleIdle(target);
+      return {
+        tabs: target.tabs.map((tab, index) => {
+          const info = byId.get(tab.targetId) ?? {};
+          return {
+            index: index + 1,
+            active: index === target.activeTab,
+            title: typeof info.title === 'string' ? info.title : '',
+            url: typeof info.url === 'string' ? info.url : '',
+          };
+        }),
+      };
+    }
+    if (action === 'new') {
+      const url = typeof args.url === 'string' && args.url.trim() ? normalizeBrowserUrl(args.url) : '';
+      rememberActive(target);
+      const created = await sendCdp(target, 'Target.createTarget', { url: 'about:blank' }, false);
+      if (typeof created.targetId !== 'string' || !created.targetId) throw new Error('无法创建新标签页');
+      const attached = await sendCdp(
+        target,
+        'Target.attachToTarget',
+        { targetId: created.targetId, flatten: true },
+        false,
+      );
+      if (typeof attached.sessionId !== 'string' || !attached.sessionId) throw new Error('无法附加到新标签页');
+      target.tabs.push({ targetId: created.targetId, sessionId: attached.sessionId, hasPage: false });
+      target.activeTab = target.tabs.length - 1;
+      target.targetId = created.targetId;
+      target.sessionId = attached.sessionId;
+      target.hasPage = false;
+      await sendCdp(target, 'Page.enable');
+      await sendCdp(target, 'Runtime.enable').catch(() => undefined);
+      if (url) {
+        const navigated = await sendCdp(target, 'Page.navigate', { url });
+        if (typeof navigated.errorText === 'string' && navigated.errorText) {
+          throw new Error(`无法打开网页：${navigated.errorText}`);
+        }
+        target.hasPage = true;
+        await sleep(200);
+        await waitForReady(target);
+        await sleep(100);
+      }
+      scheduleIdle(target);
+      return { action: 'new', active: target.activeTab + 1, ...(await pageInfo(target)) };
+    }
+    if (target.tabs.length === 0) throw new Error('浏览器尚未打开任何标签页');
+    let index = target.activeTab;
+    const rawTarget = args.target;
+    if (rawTarget !== undefined && rawTarget !== null && String(rawTarget).trim()) {
+      const text = String(rawTarget).trim();
+      if (/^\d+$/.test(text)) {
+        index = Number(text) - 1;
+        if (index < 0 || index >= target.tabs.length) throw new Error(`标签页编号不存在：${text}`);
+      } else {
+        let infos: Array<{ targetId?: string; title?: string; url?: string }>;
+        try {
+          const result = await sendCdp(target, 'Target.getTargets', {}, false);
+          infos = Array.isArray(result.targetInfos)
+            ? (result.targetInfos as Array<{ targetId?: string; title?: string; url?: string }>)
+            : [];
+        } catch {
+          infos = [];
+        }
+        const byId = new Map(infos.map((info) => [info.targetId, info]));
+        index = target.tabs.findIndex((tab) => {
+          const info = byId.get(tab.targetId) ?? {};
+          return (
+            (typeof info.url === 'string' && info.url.includes(text)) ||
+            (typeof info.title === 'string' && info.title.includes(text))
+          );
+        });
+        if (index < 0) throw new Error(`未找到标签页：${text}`);
+      }
+    }
+    if (action === 'switch') {
+      activateTab(target, index);
+      scheduleIdle(target);
+      return { switched: index + 1, ...(await pageInfo(target)) };
+    }
+    const tab = target.tabs[index]!;
+    try {
+      await sendCdp(target, 'Target.closeTarget', { targetId: tab.targetId }, false);
+    } catch {
+      // 标签页可能已经被用户关闭。
+    }
+    if (target.tabs.length <= 1) {
+      target.tabs = [];
+      target.activeTab = -1;
+      target.targetId = '';
+      target.sessionId = '';
+      target.hasPage = false;
+      scheduleIdle(target);
+      return { action: 'close', closed: index + 1, closedAll: true };
+    }
+    target.tabs.splice(index, 1);
+    const nextIndex = Math.min(index, target.tabs.length - 1);
+    const nextTab = target.tabs[nextIndex]!;
+    target.activeTab = nextIndex;
+    target.targetId = nextTab.targetId;
+    target.sessionId = nextTab.sessionId;
+    target.hasPage = nextTab.hasPage;
+    scheduleIdle(target);
+    return { action: 'close', closed: index + 1, ...(await pageInfo(target)) };
+  };
+
+  const download = async (args: Record<string, unknown>) => {
+    const ref = requireBrowserRef(args.ref);
+    const target = requireOpenSession();
+    const dir = path.join(downloadDir, `dl-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      try {
+        await sendCdp(target, 'Browser.setDownloadBehavior', {
+          behavior: 'allow',
+          downloadPath: dir,
+          eventsEnabled: false,
+        }, false);
+      } catch {
+        await sendCdp(target, 'Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
+      }
+      try {
+        await evaluate(target, elementScript(ref, 'el.click(); return { ok: true };'));
+      } catch (error) {
+        if (!/Execution context was destroyed|Cannot find context|Inspected target navigated|Target closed/i.test(String(error))) {
+          throw error;
+        }
+      }
+      const deadline = Date.now() + 30_000;
+      let found: { path: string; fileName: string } | null = null;
+      while (Date.now() < deadline) {
+        let files: string[] = [];
+        try {
+          files = fs.readdirSync(dir).filter((name) => !name.endsWith('.crdownload') && !name.endsWith('.tmp'));
+        } catch {
+          files = [];
+        }
+        const [first] = files;
+        if (first) {
+          const candidate = path.join(dir, first);
+          const stat = fs.statSync(candidate);
+          if (stat.size > 0 && Date.now() - stat.mtimeMs > 150) {
+            found = { path: candidate, fileName: first };
+            break;
+          }
+        }
+        await sleep(200);
+      }
+      if (!found) throw new Error('下载超时（30 秒）');
+      const stat = fs.statSync(found.path);
+      if (stat.size > MAX_TRANSFER_BYTES) throw new Error('下载文件超过 12MB 上限');
+      scheduleIdle(target);
+      return {
+        fileName: found.fileName,
+        mimeType: guessMimeType(found.fileName),
+        size: stat.size,
+        dataBase64: fs.readFileSync(found.path).toString('base64'),
+        ...(await pageInfo(target)),
+      };
+    } finally {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  };
+
+  const upload = async (args: Record<string, unknown>) => {
+    const ref = requireBrowserRef(args.ref);
+    const fileName = sanitizeFileName(args.fileName, 'upload.bin');
+    if (typeof args.dataBase64 !== 'string' || !args.dataBase64) throw new Error('上传文件内容不能为空');
+    const buffer = Buffer.from(args.dataBase64, 'base64');
+    if (buffer.length > MAX_TRANSFER_BYTES) throw new Error('上传文件超过 12MB 上限');
+    const target = requireOpenSession();
+    const dir = path.join(os.tmpdir(), `buddy-upload-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const tempPath = path.join(dir, fileName);
+    fs.writeFileSync(tempPath, buffer);
+    try {
+      await sendCdp(target, 'DOM.enable').catch(() => undefined);
+      const doc = await sendCdp(target, 'DOM.getDocument', {});
+      const root = doc.root as { nodeId?: unknown } | undefined;
+      const found = await sendCdp(target, 'DOM.querySelector', {
+        nodeId: root?.nodeId,
+        selector: `[data-buddy-ref="${ref}"]`,
+      });
+      if (!found || !found.nodeId) throw new Error('页面元素已失效，请重新获取快照');
+      await sendCdp(target, 'DOM.setFileInputFiles', {
+        files: [tempPath],
+        nodeId: found.nodeId,
+      });
+      await sleep(100);
+      scheduleIdle(target);
+      return { uploaded: fileName, ...(await pageInfo(target)) };
+    } finally {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
   };
 
   const screenshot = async (args: Record<string, unknown>) => {
@@ -936,6 +1256,12 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
           return read();
         case 'screenshot':
           return screenshot(args);
+        case 'download':
+          return download(args);
+        case 'upload':
+          return upload(args);
+        case 'tabs':
+          return tabs(args);
         case 'click':
           return click(args);
         case 'hover':

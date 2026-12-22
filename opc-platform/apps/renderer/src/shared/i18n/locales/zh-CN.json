@@ -560,7 +560,7 @@
       "memory": "它记得什么",
       "workspaceRules": "工作台的规矩",
       "consolidation": "记忆巩固",
-      "localCapabilities": "本机能力"
+      "localCapabilities": "Personal Agent 浏览器"
     },
     "devices": {
       "title": "设备授权",
@@ -668,7 +668,7 @@
     },
     "browser": {
       "title": "Personal Agent 浏览器",
-      "description": "浏览器是 Buddy 的原生执行能力，支持运行本机正版 Chrome/Edge（带独立持久化登录档案），或直连你日常正在使用的 Chrome。",
+      "description": "浏览器是 Buddy 的原生执行能力，支持使用桌面内置隔离窗口，或通过 CDP 直连你日常使用的 Chrome/Edge；手机端访问时自动使用服务端无头浏览器。",
       "heroTitle": "网页浏览器控制",
       "moreActions": "更多操作",
       "switchOn": "已开启",
@@ -729,7 +729,7 @@
       "downloadEstimateHint": "已检测到本机浏览器时将跳过 180MB 测试版下载",
       "approx": "约 {{size}}",
       "enable": "启用浏览器能力",
-      "enableHint": "Worker 可调用 browser_* 原生工具并在必要时请你在窗口接管",
+      "enableHint": "Worker 可调用浏览器工具读取页面、截图、点击和填写，并在需要时由你手动完成敏感步骤",
       "install": "安装 / 启用",
       "reinstall": "修复重装",
       "installing": "安装中",
@@ -2325,7 +2325,30 @@
       "browserModeCdp": "连接日常浏览器（CDP）",
       "cdpEndpoint": "CDP 调试地址",
       "cdpHint": "需先用 --remote-debugging-port=9222 启动 Chrome/Edge（建议配合独立 user-data-dir）；AI 不会直接操作你已打开的其他标签页。",
-      "cdpSave": "保存地址"
+      "cdpSave": "保存地址",
+      "modeSectionDesc": "内置窗口与日常浏览器二选一：内置窗口完全隔离并保留登录态；CDP 模式连接你日常使用的 Chrome/Edge，仅操作 Buddy 新建的专属标签页。",
+      "statusEnabled": "已开启",
+      "statusDisabled": "已关闭",
+      "statusUnavailable": "不可用",
+      "statusEnabledDetail": "AI 可以在桌面浏览器中执行网页操作",
+      "statusDisabledDetail": "在本页开启后，AI 才能调用桌面浏览器",
+      "statusUnavailableDetail": "当前客户端不支持本机能力管理",
+      "modes": {
+        "builtinTitle": "Electron 内置窗口",
+        "builtinDesc": "不依赖本机 Chrome/Edge，使用 Buddy 自带的 Electron 浏览器窗口和独立持久化档案，支持截图、点击、填写、按键、滚动等完整操作。",
+        "cdpTitle": "连接日常浏览器（CDP）",
+        "cdpDesc": "通过 Chrome/Edge 的远程调试端口连接你日常使用的浏览器，并在其中新建 Buddy 专属标签页；AI 只会操作这个标签页，不会碰你已打开的其他标签页。"
+      },
+      "builtinProfileLabel": "浏览器档案",
+      "builtinProfileHint": "登录态保存在独立的 Buddy 浏览器档案中，不读取日常浏览器数据。",
+      "builtinProfileValue": "独立持久化档案",
+      "serverFallbackLabel": "手机端 / 桌面未开启",
+      "serverFallbackHint": "手机 App 单独连接或桌面本机浏览器关闭时，自动改用服务端无头浏览器执行。",
+      "serverFallbackValue": "自动兜底",
+      "cdpProfileNote": "较新版本 Chrome 开启远程调试需要配合独立的 user-data-dir；如需复用登录态，可将日常档案复制到独立目录。",
+      "actionsTitle": "支持的操作",
+      "actionsDesc": "AI 可调用的浏览器动作；登录、验证码、支付等敏感流程不会自动执行。",
+      "activeBrowser": "当前浏览器：{{name}}"
     }
   },
   "notFound": {
