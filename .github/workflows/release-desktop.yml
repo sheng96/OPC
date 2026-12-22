@@ -101,12 +101,23 @@ jobs:
       - name: Build and verify the remote-only client and backend
         working-directory: opc-platform
         run: |
-          npm rebuild better-sqlite3
-          pnpm typecheck
-          pnpm exec vitest run scripts/ services/server/src/ packages/remote-protocol/src/
-          pnpm remote:test
-          pnpm server:smoke
-          pnpm build
+          set -o pipefail
+          run_verify() {
+            local name="$1"
+            shift
+            if ! "$@" 2>&1 | tee "/tmp/verify-${name}.log"; then
+              local tail_out
+              tail_out="$(tail -n 30 "/tmp/verify-${name}.log" | tr '\r' '\n' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+              echo "::error title=verify failed: ${name}::${tail_out}"
+              exit 1
+            fi
+          }
+          run_verify rebuild-sqlite npm rebuild better-sqlite3
+          run_verify typecheck pnpm typecheck
+          run_verify vitest pnpm exec vitest run scripts/ services/server/src/ packages/remote-protocol/src/
+          run_verify remote-test pnpm remote:test
+          run_verify server-smoke pnpm server:smoke
+          run_verify build pnpm build
 
   build-clients:
     needs: [prepare, verify]
