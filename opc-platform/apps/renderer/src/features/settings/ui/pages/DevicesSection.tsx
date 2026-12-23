@@ -45,7 +45,7 @@ export function DevicesPanel({
   const devices = view?.devices ?? [];
 
   return (
-    <div className="mx-auto mt-6 w-full max-w-lg space-y-4">
+    <div className="mt-6 w-full space-y-4">
       {error ? (
         <Note tone="warn">{error}</Note>
       ) : null}

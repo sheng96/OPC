@@ -34,7 +34,7 @@ function ConnectionForm({ remote, connection }: { remote: RemoteOpcBridge; conne
 
   const inputClass = 'mt-1 w-full rounded-lg border border-line bg-app p-2 text-sm';
   return (
-    <section className="mx-auto w-full max-w-lg space-y-4 rounded-xl border border-line bg-surface p-6 text-ink shadow-card">
+    <section className="w-full space-y-4 rounded-xl border border-line bg-surface p-6 text-ink shadow-card">
       <h1 className="text-xl font-semibold">Buddy Remote · 服务器连接</h1>
       <p role="status" className="break-all text-sm">{status}{phase === "connected" && activeEndpoint?.httpBaseUrl && " · " + activeEndpoint.httpBaseUrl}</p>
       <p className="text-sm text-ink-secondary">{host ? "切换同一服务器的 Tailscale 或局域网地址无需重新配对。连接另一台服务器前请先忘记当前服务器。" : "输入 VPS 或 NAS 地址及服务器生成的一次性配对码，提交后在服务器上批准这台电脑。"}</p>

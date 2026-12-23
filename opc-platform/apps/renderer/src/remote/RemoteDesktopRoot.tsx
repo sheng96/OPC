@@ -50,7 +50,9 @@ export function RemoteDesktopRoot() {
       {ready ? <App /> : (
         <div className="fixed inset-0 flex flex-col justify-center overflow-auto bg-app p-6">
           {error && <p role="alert" className="text-center text-red-500">{error}</p>}
-          <ServerConnection />
+          <div className="mx-auto w-full max-w-lg">
+            <ServerConnection />
+          </div>
         </div>
       )}
     </ServerContext.Provider>
