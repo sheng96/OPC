@@ -143,6 +143,7 @@ async function start() {
   const schedules = new RouterScheduleRepository(db);
   const chat = new ChatService({ db, conversations: [] });
   const conversation = chat.ensureAssistant();
+  let activeRouterStream: { conversationId: string; messageId: string } | null = null;
   const publishSystemNotification = (alert: SystemNotificationAlert): boolean => {
     publishDesktop(SYSTEM_NOTIFICATION_EVENT, encodeDesktopValue(alert));
     return gateway.getStatus().devices.some((device) => device.online && device.tier === 'desktop');
@@ -259,8 +260,40 @@ async function start() {
     abortLine: (id, reason, options) => work.abortThread(id, reason, { ...options, pruneFailedTurn: true }),
     onWorkerRetired: (id) => { void work.evictWorkerRuntime(id); },
     reply: ({ blocks }) => {
+      if (activeRouterStream) {
+        chat.clearRouterStream(activeRouterStream.conversationId);
+        activeRouterStream = null;
+      }
       const text = blocks.filter((b) => b.type === 'markdown').map((b) => b.text).join('\n\n');
       chat.appendRouterMessage(conversation, text, blocks);
+    },
+    streamReply: (event) => {
+      if (event.type === 'clear') {
+        if (activeRouterStream) {
+          chat.clearRouterStream(activeRouterStream.conversationId);
+          activeRouterStream = null;
+        }
+        return;
+      }
+      if (event.type === 'delta') {
+        const text = event.text ?? '';
+        if (!text) return;
+        if (!activeRouterStream) {
+          const messageId = chat.beginRouterStream(conversation);
+          if (!messageId) return;
+          activeRouterStream = { conversationId: conversation, messageId };
+        }
+        chat.updateRouterStream(activeRouterStream.conversationId, activeRouterStream.messageId, text);
+        return;
+      }
+      const finalText = event.text?.trim() ?? '';
+      if (activeRouterStream) {
+        const { conversationId, messageId } = activeRouterStream;
+        activeRouterStream = null;
+        chat.finishRouterStream(conversationId, messageId, finalText || undefined);
+        return;
+      }
+      if (finalText) chat.appendRouterMessage(conversation, finalText);
     },
     onActivity: (phase, meta) => {
       if (phase === 'completed') chat.completeActivity(conversation);
@@ -581,6 +614,10 @@ async function start() {
   void channels.startEnabled();
   if (threads.listPendingEvents(1).length) pushTick();
   console.log('Buddy Server ready', config.advertisedUrls);
+  setImmediate(() => {
+    if (closing) return;
+    void goalRouter.warmup().catch((error) => console.warn('[router] 预热失败', error));
+  });
   async function shutdown() {
     if (closing) return;
     closing = true;

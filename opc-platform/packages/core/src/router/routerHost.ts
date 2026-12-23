@@ -194,6 +194,8 @@ export interface RouterHost {
   session: RouterSession;
   /** 一轮调度。定时器和 IPC 都调它。 */
   tick: () => ReturnType<Router["tick"]>;
+  /** 预热 Router 会话与模型运行时，避免首条消息冷启动。 */
+  warmup: () => Promise<void>;
   settle: () => Promise<void>;
   interrupt: (reason?: string, options?: { requeue?: boolean }) => Promise<boolean>;
   contextStats: () => Promise<RouterContextStats>;
@@ -1208,6 +1210,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
     router,
     session,
     tick: () => router.tick(),
+    warmup: () => session.warmup(),
     settle: () => session.settle(),
     interrupt: async (reason, options) => {
       const ok = await router.interrupt(reason, options);

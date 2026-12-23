@@ -236,6 +236,11 @@ export class RouterSession {
     return this.run(text);
   };
 
+  /** 预热常驻会话与模型运行时，避免服务启动后的第一条消息承担全部冷启动开销。 */
+  warmup = async (): Promise<void> => {
+    await this.ensure();
+  };
+
   private async run(text: string): Promise<string> {
     this.pending += 1;
     try {
