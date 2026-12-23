@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { IPC } from '@opc/shared/ipc';
-import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
+import { encodeDesktopValue, decodeDesktopValue, SYSTEM_NOTIFICATION_EVENT } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 import { DesktopRpcTransport } from './desktopRpcTransport';
 import { createRemoteDesktopBridge } from './createRemoteDesktopBridge';
@@ -63,6 +63,11 @@ export async function runDesktopTransportChecks() {
   const local = { platform: 'win32', app: { getInfo: async () => { localCalls.push('info'); return {}; }, openExternal: async () => ({ ok: true }) }, window: { minimize: async () => { localCalls.push('minimize'); }, toggleMaximize: async () => true, close: async () => undefined } };
   const bridge = createRemoteDesktopBridge(rpc, local as unknown as Parameters<typeof createRemoteDesktopBridge>[1]);
   await bridge.window.minimize(); await bridge.app.getInfo(); assert.deepEqual(localCalls, ['minimize', 'info']);
+  let systemAlert: unknown;
+  const stopAlerts = bridge.systemNotifications.onAlert((alert) => { systemAlert = alert; });
+  listener?.({ channel: SYSTEM_NOTIFICATION_EVENT, payload: encodeDesktopValue({ id: 'watchdog:task-1', source: 'watchdog', category: 'error', title: '任务', body: '失败', createdAt: 1 }) });
+  assert.deepEqual(systemAlert, { id: 'watchdog:task-1', source: 'watchdog', category: 'error', title: '任务', body: '失败', createdAt: 1 });
+  stopAlerts();
   assert.throws(() => bridge.speech.pushAudio('session', bytes), /不支持实时音频流/);
   const localInvokes: Array<{ channel: string; args: unknown[] }> = [];
   let localListener: ((payload: unknown) => void) | undefined;

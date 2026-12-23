@@ -1,4 +1,5 @@
 /** Configuration-capable business transport: explicitly trusted private desktop devices only. */
+export const SYSTEM_NOTIFICATION_EVENT = 'system:notification' as const;
 export const DESKTOP_INVOKE_METHOD = 'server.invoke' as const;
 export const DESKTOP_EVENT_TOPIC = 'server:event' as const;
 export const DESKTOP_BUSINESS_CHANNELS = [
@@ -187,6 +188,7 @@ export const DESKTOP_EVENT_CHANNELS = [
   'auth:notify',
   'translation:streamEvent',
   'speech:streamEvent',
+  'system:notification',
 ] as const;
 export type DesktopEventChannel = (typeof DESKTOP_EVENT_CHANNELS)[number];
 export interface DesktopEvent { channel: DesktopEventChannel; payload: unknown; }

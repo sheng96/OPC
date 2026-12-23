@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatSnapshot, OpcBridge } from '@opc/shared/ipc';
+import type { SystemNotificationAlert } from '@opc/shared/domain';
 import type { Message } from '@/entities/message/model/types';
 import { installDesktopReplyNotifier, sanitizeNotificationPreview } from './desktopReplyNotifier';
 import { saveDesktopNotificationSettings } from '@/shared/notifications/desktopNotificationSettings';
@@ -66,6 +67,7 @@ function setup(focused: boolean) {
     hasFocus: () => focused,
   });
   let emit: ((value: ChatSnapshot) => void) | undefined;
+  let emitAlert: ((alert: SystemNotificationAlert) => void) | undefined;
   const bridge = {
     chat: {
       onSnapshot: (listener: (value: ChatSnapshot) => void) => {
@@ -75,12 +77,21 @@ function setup(focused: boolean) {
         };
       },
     },
+    systemNotifications: {
+      onAlert: (listener: (alert: SystemNotificationAlert) => void) => {
+        emitAlert = listener;
+        return () => {
+          emitAlert = undefined;
+        };
+      },
+    },
   } as unknown as OpcBridge;
   const stop = installDesktopReplyNotifier(bridge);
   return {
     shown,
     windowStub,
     push: (value: ChatSnapshot) => emit?.(value),
+    pushAlert: (alert: SystemNotificationAlert) => emitAlert?.(alert),
     click: (payload: { conversationId?: string }) => clickListener?.(payload),
     stop,
   };
@@ -192,5 +203,42 @@ describe('desktopReplyNotifier', () => {
     push(errored);
     expect(shown).toHaveLength(2);
     expect(shown[1]?.title).toContain('任务异常');
+  });
+
+  it('notifies for server system alerts, dedupes repeated ids, and opens the conversation on click', () => {
+    const { shown, windowStub, pushAlert, click } = setup(false);
+    const watchdog: SystemNotificationAlert = {
+      id: 'watchdog:task-1',
+      source: 'watchdog',
+      category: 'error',
+      title: '整理资料',
+      body: '任务连续失败',
+      conversationId: 'conv-1',
+      createdAt: 1,
+    };
+    pushAlert(watchdog);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.title).toContain('任务异常');
+    expect(shown[0]?.body).toContain('整理资料');
+    expect(shown[0]?.conversationId).toBe('conv-1');
+
+    pushAlert({ ...watchdog, createdAt: 2 });
+    expect(shown).toHaveLength(1);
+
+    pushAlert({
+      id: 'realtime:flow-1:100',
+      source: 'realtime',
+      category: 'needsAction',
+      title: '价格告警',
+      body: '价格低于阈值',
+      conversationId: 'conv-1',
+      createdAt: 3,
+    });
+    expect(shown).toHaveLength(2);
+    expect(shown[1]?.title).toContain('需要你的确认');
+    expect(shown[1]?.body).toBe('价格低于阈值');
+
+    click({ conversationId: shown[1]?.conversationId });
+    expect(windowStub.location.hash).toBe('#/chat/conv-1');
   });
 });

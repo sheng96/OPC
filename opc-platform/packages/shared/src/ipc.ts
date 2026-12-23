@@ -89,6 +89,7 @@ import type {
   WeComChannelSettingsPatch,
   QQChannelSettingsPatch,
   GitHubChannelSettingsPatch,
+  SystemNotificationAlert,
 } from "./domain";
 
 /**
@@ -1595,6 +1596,10 @@ export interface ShortcutsBridge {
   onSummoned(listener: () => void): () => void;
 }
 
+export interface SystemNotificationsBridge {
+  onAlert(listener: (alert: SystemNotificationAlert) => void): () => void;
+}
+
 export interface OpcBridge {
   readonly platform: string;
   readonly isElectron: true;
@@ -1646,6 +1651,7 @@ export interface OpcBridge {
   watchdog: WatchdogBridge;
   observatory: ObservatoryBridge;
   wallpaper: WallpaperBridge;
+  systemNotifications: SystemNotificationsBridge;
 }
 
 export type BuddyOverlaySize = "sm" | "md" | "lg";

@@ -1,4 +1,5 @@
 import type { ChatSnapshot, OpcBridge } from '@opc/shared/ipc';
+import type { SystemNotificationAlert } from '@opc/shared/domain';
 import type { Message } from '@/entities/message/model/types';
 import { assistantName } from '@/entities/company/model/options';
 import { useCompany } from '@/entities/company/model/useCompany';
@@ -9,6 +10,7 @@ const PREVIEW_MAX_CHARS = 120;
 const REPLY_COOLDOWN_MS = 8_000;
 const ERROR_COOLDOWN_MS = 10_000;
 const ERROR_SUPPRESSES_REPLY_MS = 10_000;
+const SYSTEM_ALERT_DEDUPE_MS = 10 * 60_000;
 
 type DesktopNotificationCategory = 'reply' | 'needsAction' | 'error';
 
@@ -64,45 +66,47 @@ export function installDesktopReplyNotifier(bridge: OpcBridge): () => void {
   const seenPhaseByConversation = new Map<string, string>();
   const notifiedMessageIds = new Set<string>();
   const lastSentByCategory = new Map<DesktopNotificationCategory, number>();
+  const notifiedAlertIds = new Map<string, number>();
   let hydrated = false;
 
   const deliver = (
     category: DesktopNotificationCategory,
-    conversationId: string,
+    conversationId: string | undefined,
     title: string,
     body: string,
-  ) => {
+  ): boolean => {
     const settings = loadDesktopNotificationSettings();
-    if (!settings.enabled) return;
-    if (category === 'reply' && !settings.events.replies) return;
-    if (category === 'needsAction' && !settings.events.needsAction) return;
-    if (category === 'error' && !settings.events.errors) return;
+    if (!settings.enabled) return false;
+    if (category === 'reply' && !settings.events.replies) return false;
+    if (category === 'needsAction' && !settings.events.needsAction) return false;
+    if (category === 'error' && !settings.events.errors) return false;
     const focused = windowActivelyFocused();
     if (settings.when === 'background') {
       if (category === 'reply') {
-        if (focused) return;
+        if (focused) return false;
       } else if (focused && onChatRoute()) {
-        return;
+        return false;
       }
     }
     const now = Date.now();
     const lastSent = lastSentByCategory.get(category);
     if (category === 'reply') {
-      if (lastSent !== undefined && now - lastSent < REPLY_COOLDOWN_MS) return;
+      if (lastSent !== undefined && now - lastSent < REPLY_COOLDOWN_MS) return false;
       const lastError = lastSentByCategory.get('error');
-      if (lastError !== undefined && now - lastError < ERROR_SUPPRESSES_REPLY_MS) return;
+      if (lastError !== undefined && now - lastError < ERROR_SUPPRESSES_REPLY_MS) return false;
     }
     if (category === 'error' && lastSent !== undefined && now - lastSent < ERROR_COOLDOWN_MS) {
-      return;
+      return false;
     }
     lastSentByCategory.set(category, now);
     void local.show({
       title,
       body,
-      conversationId,
+      ...(conversationId ? { conversationId } : {}),
       silent: !settings.sound,
       attention: settings.attentionCue,
     });
+    return true;
   };
 
   const onSnapshot = (snapshot: ChatSnapshot) => {
@@ -165,13 +169,62 @@ export function installDesktopReplyNotifier(bridge: OpcBridge): () => void {
     hydrated = true;
   };
 
+  const onSystemAlert = (alert: SystemNotificationAlert) => {
+    const now = Date.now();
+    const previousAt = notifiedAlertIds.get(alert.id);
+    if (previousAt !== undefined && now - previousAt < SYSTEM_ALERT_DEDUPE_MS) return;
+    const settings = loadDesktopNotificationSettings();
+    const name = assistantName(useCompany.getState().profile, 'Buddy');
+    const preview = sanitizeNotificationPreview(alert.body || alert.title);
+    if (alert.category === 'error') {
+      const combined = sanitizeNotificationPreview(
+        alert.title && alert.body && alert.title !== alert.body
+          ? `${alert.title}: ${alert.body}`
+          : alert.body || alert.title,
+      );
+      const delivered = deliver(
+        'error',
+        alert.conversationId,
+        i18n.t('settings.notifications.errorTitle', { name }),
+        settings.showPreview
+          ? combined || i18n.t('settings.notifications.errorBody')
+          : i18n.t('settings.notifications.errorBody'),
+      );
+      if (delivered) notifiedAlertIds.set(alert.id, now);
+      return;
+    }
+    if (alert.category === 'needsAction') {
+      const delivered = deliver(
+        'needsAction',
+        alert.conversationId,
+        i18n.t('settings.notifications.needsActionTitle', { name }),
+        settings.showPreview
+          ? preview || i18n.t('settings.notifications.needsActionBody')
+          : i18n.t('settings.notifications.needsActionBody'),
+      );
+      if (delivered) notifiedAlertIds.set(alert.id, now);
+      return;
+    }
+    const delivered = deliver(
+      'reply',
+      alert.conversationId,
+      name,
+      settings.showPreview
+        ? preview || i18n.t('settings.notifications.replyFallback')
+        : i18n.t('settings.notifications.replyHiddenBody'),
+    );
+    if (delivered) notifiedAlertIds.set(alert.id, now);
+  };
+
   const unsubscribe = bridge.chat.onSnapshot(onSnapshot);
+  const unsubscribeAlerts = bridge.systemNotifications?.onAlert(onSystemAlert);
   const stopClick = local.onClick(({ conversationId }) => {
     if (!conversationId) return;
     window.location.hash = `#/chat/${encodeURIComponent(conversationId)}`;
   });
   return () => {
     unsubscribe();
+    unsubscribeAlerts?.();
     stopClick();
   };
 }

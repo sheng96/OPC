@@ -85,9 +85,11 @@ import type {
   RemoteDeviceTierView,
   RemotePairingCodeView,
   RemoteServerDevicesView,
+  SystemNotificationAlert,
 } from "@opc/shared/domain";
 import type { ShortcutSnapshot } from "@opc/shared/shortcuts";
 import type { OcrSettings } from "@opc/shared/ocr";
+import { SYSTEM_NOTIFICATION_EVENT } from "@opc/shared/desktopTransport";
 import type { DesktopRpcTransport, LocalDesktopBridge } from "./desktopRpcTransport";
 type IpcRendererEvent = undefined;
 
@@ -955,6 +957,15 @@ const bridge: OpcBridge = {
       ipcRenderer.on(IPC.buddy.navigateEvent, handler);
       return () => {
         ipcRenderer.off(IPC.buddy.navigateEvent, handler);
+      };
+    },
+  },
+  systemNotifications: {
+    onAlert: (listener: (alert: SystemNotificationAlert) => void) => {
+      const handler = (_event: IpcRendererEvent, alert: SystemNotificationAlert) => listener(alert);
+      ipcRenderer.on(SYSTEM_NOTIFICATION_EVENT, handler);
+      return () => {
+        ipcRenderer.off(SYSTEM_NOTIFICATION_EVENT, handler);
       };
     },
   },

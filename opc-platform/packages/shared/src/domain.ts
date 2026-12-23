@@ -2400,6 +2400,24 @@ export interface NotificationEventToggles {
   errors: boolean;
 }
 
+/** 服务端推送到桌面客户端的系统通知（Watchdog 升级 / 实时监听告警）。 */
+export type SystemNotificationCategory = 'needsAction' | 'reply' | 'error';
+
+export interface SystemNotificationAlert {
+  /** 稳定去重键，例如 `watchdog:<taskId>` 或 `realtime:<flowId>:<triggerAt>`。 */
+  id: string;
+  source: 'watchdog' | 'realtime';
+  category: SystemNotificationCategory;
+  title: string;
+  body: string;
+  conversationId?: string;
+  threadId?: string;
+  taskId?: string;
+  flowId?: string;
+  urgency?: 'normal' | 'high';
+  createdAt: number;
+}
+
 export interface NotificationSettings {
   enabled: boolean;
   when: NotificationWhen;

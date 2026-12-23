@@ -10,9 +10,9 @@ import { ShellExecutionSettingsStore } from '@opc/core/sandbox/settings';
 import { createDesktopApi } from './desktopApi';
 import { createServerMcpApi } from './mcpApi';
 import type { RemoteRpcContext } from '@opc/core/remote/coreRpcRouter';
-import type { RemoteServerDevicesView } from '@opc/shared/domain';
+import type { RemoteServerDevicesView, SystemNotificationAlert } from '@opc/shared/domain';
 import { IPC, type DocPreviewSource, type UsageFilter } from '@opc/shared/ipc';
-import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
+import { encodeDesktopValue, decodeDesktopValue, SYSTEM_NOTIFICATION_EVENT } from '@opc/shared/desktopTransport';
 import { BillingSettingsService } from '@opc/core/work/billingSettings';
 import { PiExtensionHost } from '@opc/core/extensions/host';
 import { PiSkillHost } from '@opc/core/skills/host';
@@ -61,6 +61,7 @@ import { createNodeOcrEngine } from './ocrEngine';
 import { createUsageCsvExport, readFileForRemoteSave } from './fileTransfer';
 import { LocalCapabilityHub } from './localCapabilityHub';
 import { createServerBrowserCapability } from './serverBrowser';
+import { buildRealtimeAlertNotification, buildWatchdogEscalationAlert } from './systemNotifications';
 import { LOCAL_CAPABILITY_CATALOG } from '@opc/shared/localCapabilities';
 import type { LocalCapabilityInvoker } from '@opc/core/ports/localCapabilities';
 import { inspectOcrRuntime } from '@opc/core/ocr/assets';
@@ -142,6 +143,10 @@ async function start() {
   const schedules = new RouterScheduleRepository(db);
   const chat = new ChatService({ db, conversations: [] });
   const conversation = chat.ensureAssistant();
+  const publishSystemNotification = (alert: SystemNotificationAlert): boolean => {
+    publishDesktop(SYSTEM_NOTIFICATION_EVENT, encodeDesktopValue(alert));
+    return gateway.getStatus().devices.some((device) => device.online && device.tier === 'desktop');
+  };
   const company = new CompanyService(db);
   const usageRepository = new UsageRepository(db);
   const speech = new SpeechService(modelConfig, network, usageRepository);
@@ -170,6 +175,10 @@ async function start() {
       repo: realtimeRepository, network, onEventEnqueued: () => pushTick(),
       webhookServer: realtimeWebhookServer,
       sendChannelMessage: (input) => channels.sendProactiveMessage(input),
+      notifyDesktop: (input) => publishSystemNotification(buildRealtimeAlertNotification({
+        ...input,
+        conversationId: conversation,
+      })),
     }), webhookServer: realtimeWebhookServer,
   });
   const memoryStore = new MarkdownMemoryStore(path.join(appPaths.userData, 'memory'));
@@ -395,6 +404,12 @@ async function start() {
         ].filter(Boolean).join('\n'),
         taskId: incident.subjectId,
       });
+      publishSystemNotification(buildWatchdogEscalationAlert({
+        incident,
+        taskTitle: row.title,
+        threadId: row.thread_id,
+        conversationId: conversation,
+      }));
       return true;
     },
     entry: path.join(import.meta.dirname, 'watchdog.mjs'),
