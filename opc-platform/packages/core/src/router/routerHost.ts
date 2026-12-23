@@ -12,6 +12,7 @@ import {
   type ModelRef,
   type ObservatoryRouterEvent,
   type PricingMode,
+  type QuestionChoice,
   type RouterContextStats,
   type RouterObservatoryState,
   type RouterResponse,
@@ -623,7 +624,11 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
     return { ok: true };
   };
 
-  const askUser = (threadId: string | null, question: string) => {
+  const askUser = (
+    threadId: string | null,
+    question: string,
+    choice?: QuestionChoice,
+  ) => {
     const target = threadId ?? threads.listActiveThreads(1)[0]?.id ?? null;
     if (!target)
       return {
@@ -643,6 +648,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
       kind: "question",
       title: "需要你回复",
       body: question,
+      ...(choice ? { choice } : {}),
     });
     return { ok: true };
   };

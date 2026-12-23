@@ -192,6 +192,8 @@ export type ChatContentBlock =
       kind: 'question' | 'report';
       title: string;
       body: string;
+      /** 仅 kind='question' 且模型给出候选答案时存在；没有则只能自由输入。 */
+      choice?: QuestionChoice;
       state: 'pending' | 'resolved';
     }
   | { type: 'image' | 'video' | 'audio'; source: { type: 'url'; url: string } | { type: 'artifact'; taskId: string; relPath: string }; alt?: string; title?: string }
@@ -2161,6 +2163,18 @@ export interface TriagePolicyPatch {
  */
 export type ReportKind = 'report' | 'question' | 'approval';
 
+/** 问题卡片的候选答案：label 是提交给模型的原文，description 是补充说明。 */
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+/** 问题卡片的选项集合。 */
+export interface QuestionChoice {
+  multi: boolean;
+  options: QuestionOption[];
+}
+
 export interface WorkReport {
   id: string;
   threadId: string;
@@ -2176,6 +2190,8 @@ export interface WorkReport {
   level: AttentionLevel;
   title: string;
   body: string;
+  /** 仅 question 可能带：模型给出的候选答案。 */
+  choice?: QuestionChoice;
   /** Structured Worker result. Absent on legacy reports and non-task reports. */
   result?: WorkResult;
   /** 原始信道地址；没有就是桌面 Router 会话。 */

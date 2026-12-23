@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { workflowChoiceLine } from '../questionChoiceText';
 import type { ChatContentBlock } from '@opc/shared/domain';
 import { withoutDesktopMediaUrls } from '../blockArtifacts';
 
@@ -109,6 +110,7 @@ function renderBlockAsWeComMarkdown(block: ChatContentBlock): string {
       return [
         `${block.kind === 'question' ? '❓' : '📋'} **${block.title}**`,
         withoutDesktopMediaUrls(block.body).trim(),
+        workflowChoiceLine(block),
       ]
         .filter(Boolean)
         .join('\n\n');

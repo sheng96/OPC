@@ -973,6 +973,8 @@ function WorkflowCard({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [resolved, setResolved] = useState(block.state === 'resolved');
+  const [selected, setSelected] = useState<string[]>([]);
+  const choice = block.kind === 'question' ? block.choice : undefined;
 
   useEffect(() => {
     // Resolution is monotonic. An older pending snapshot must not resurrect a
@@ -980,39 +982,66 @@ function WorkflowCard({
     if (block.state === 'resolved') setResolved(true);
   }, [block.state]);
 
+  const markResolved = () => {
+    // 不等异步快照：提交成功即隐藏卡片，也覆盖从旧记录恢复的已解决卡片。
+    setResolved(true);
+    setText('');
+    setSelected([]);
+    onActionCardResolved?.(block.reportId);
+  };
+
+  /** 问题卡片的回答入口：点选项与自己写文字走同一条提交路径。 */
+  const sendAnswer = async (answer: string) => {
+    if (submitting) return;
+    const trimmed = answer.trim();
+    if (!trimmed) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const bridge = window.opc;
+      if (!bridge) throw new Error('桌面桥接不可用');
+      await bridge.threads.answer({ reportId: block.reportId, text: trimmed });
+      markResolved();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const resolve = async (action: 'answer' | 'approve' | 'rework' | 'other') => {
     if (submitting) return;
     if (action === 'other') {
       setOtherSelected(true);
       return;
     }
-    if (block.kind === 'question' && !text.trim()) return;
+    if (action === 'answer') {
+      await sendAnswer(text);
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
       const bridge = window.opc;
       if (!bridge) throw new Error('桌面桥接不可用');
-      if (block.kind === 'question') {
-        await bridge.threads.answer({ reportId: block.reportId, text: text.trim() });
-      } else {
-        await bridge.threads.decide({
-          reportId: block.reportId,
-          threadId: block.threadId,
-          decision: action === 'rework' ? 'rework' : 'approve',
-          ...(text.trim() ? { note: text.trim() } : {}),
-        });
-      }
-      // Do not wait for the asynchronous chat snapshot to make a successful
-      // decision visible. This also handles a card restored from an older
-      // transcript whose report was already settled.
-      setResolved(true);
-      setText('');
-      onActionCardResolved?.(block.reportId);
+      await bridge.threads.decide({
+        reportId: block.reportId,
+        threadId: block.threadId,
+        decision: action === 'rework' ? 'rework' : 'approve',
+        ...(text.trim() ? { note: text.trim() } : {}),
+      });
+      markResolved();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const toggleOption = (label: string) => {
+    setSelected((previous) =>
+      previous.includes(label) ? previous.filter((item) => item !== label) : [...previous, label],
+    );
   };
 
   if (resolved) return null;
@@ -1031,24 +1060,76 @@ function WorkflowCard({
       </div>
       <div className="border-t border-line bg-surface-muted/35 px-4 py-3 sm:px-5">
           {block.kind === 'question' ? (
-            <div className="relative">
-              <textarea
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                rows={2}
-                placeholder="写下回复…"
-                className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 pr-11 text-[12.5px] leading-5 text-ink outline-none transition-colors placeholder:text-ink-quaternary focus:border-line-strong"
-              />
-              <button
-                type="button"
-                aria-label="发送回复"
-                title="发送回复"
-                disabled={!text.trim() || submitting}
-                onClick={() => void resolve('answer')}
-                className="absolute right-1.5 bottom-1.5 inline-flex size-7 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <Send className="size-3.5" strokeWidth={1.8} />
-              </button>
+            <div className="space-y-2">
+              {choice ? (
+                <div
+                  role={choice.multi ? 'group' : 'radiogroup'}
+                  aria-label={choice.multi ? '候选答案（可多选）' : '候选答案'}
+                  className="flex flex-col gap-1.5"
+                >
+                  {choice.options.map((option) => {
+                    const checked = selected.includes(option.label);
+                    return (
+                      <button
+                        key={option.label}
+                        type="button"
+                        role={choice.multi ? 'checkbox' : 'radio'}
+                        aria-checked={checked}
+                        disabled={submitting}
+                        onClick={() =>
+                          choice.multi ? toggleOption(option.label) : void sendAnswer(option.label)
+                        }
+                        className={`box-border inline-flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-left transition-[border-color,background,box-shadow,color] disabled:cursor-not-allowed disabled:opacity-50 ${
+                          checked
+                            ? 'border-accent/50 bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent/25'
+                            : 'border-line bg-surface text-ink-secondary hover:border-line-strong hover:bg-surface-hover hover:text-ink'
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12.5px] leading-5 font-medium">{option.label}</span>
+                          {option.description ? (
+                            <span className="mt-0.5 block text-[11px] leading-4 text-ink-tertiary">
+                              {option.description}
+                            </span>
+                          ) : null}
+                        </span>
+                        {choice.multi && checked ? (
+                          <Check className="size-3.5 shrink-0 text-accent-ink" strokeWidth={2.2} aria-hidden="true" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                  {choice.multi ? (
+                    <button
+                      type="button"
+                      disabled={submitting || selected.length === 0}
+                      onClick={() => void sendAnswer(selected.join('、'))}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--primary-btn-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--primary-btn-text)] transition-[background,transform] hover:bg-[var(--primary-btn-hover)] active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      发送选择
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="relative">
+                <textarea
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  rows={choice ? 1 : 2}
+                  placeholder={choice ? '或者自己写下回复…' : '写下回复…'}
+                  className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 pr-11 text-[12.5px] leading-5 text-ink outline-none transition-colors placeholder:text-ink-quaternary focus:border-line-strong"
+                />
+                <button
+                  type="button"
+                  aria-label="发送回复"
+                  title="发送回复"
+                  disabled={!text.trim() || submitting}
+                  onClick={() => void resolve('answer')}
+                  className="absolute right-1.5 bottom-1.5 inline-flex size-7 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <Send className="size-3.5" strokeWidth={1.8} />
+                </button>
+              </div>
             </div>
           ) : (
             <>

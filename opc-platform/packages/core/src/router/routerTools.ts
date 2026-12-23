@@ -3,6 +3,7 @@ import { Type } from 'typebox';
 import type {
   ChannelTargetView,
   ChatContentBlock,
+  QuestionChoice,
   RealtimeFlow,
   RealtimeFlowDraft,
   RealtimeFlowDryRunResult,
@@ -35,7 +36,7 @@ import type { ChannelStore } from '../channels/store';
  *   recall             链式召回（§3.3：任何对象都能顺着 id 往下跳）
  *   list_lines         看一眼全局：哪条线在动、哪条线卡住
  *   steer_line         中途改方向（你改主意了，下一轮 worker 会看到）
- *   ask_user           在当前对话发起问题卡片（不进入注意力队列）
+ *   ask_user           在当前对话发起问题卡片（可选候选答案，不进入注意力队列）
  *   close_line         收线
  *   remember           记住一件关于你的事（§2.1：Router 是"序点、协调点和记忆"）
  *   recall_memory      回想以前记过什么
@@ -126,7 +127,11 @@ export interface RouterToolDeps {
     options?: { closeThread?: boolean },
   ): Promise<{ ok: boolean; abortedTasks?: number; reason?: string }>;
 
-  askUser(threadId: string | null, question: string): { ok: boolean; reason?: string };
+  askUser(
+    threadId: string | null,
+    question: string,
+    choice?: QuestionChoice,
+  ): { ok: boolean; reason?: string };
 
   closeLine(threadId: string, summary: string): { ok: boolean; reason?: string };
 
@@ -186,6 +191,34 @@ const ok = (
   ...(details ? { details } : {}),
   ...(control ? { control } : {}),
 });
+
+/** 收敛模型给的候选答案：2-4 个非空且不重复的 label，没给就是自由输入卡片。 */
+function normalizeAskUserChoice(
+  rawOptions: readonly { label?: unknown; description?: unknown }[] | undefined,
+  multi: boolean,
+): { ok: true; choice: QuestionChoice | null } | { ok: false; error: string } {
+  if (rawOptions === undefined) {
+    return { ok: true, choice: null };
+  }
+  if (!Array.isArray(rawOptions)) return { ok: false, error: 'options 必须是数组' };
+  if (rawOptions.length < 2 || rawOptions.length > 4) {
+    return { ok: false, error: 'options 需要 2-4 个候选答案；不给就是纯文字问答' };
+  }
+  const options: QuestionChoice['options'] = [];
+  const seen = new Set<string>();
+  for (const raw of rawOptions) {
+    const label = typeof raw?.label === 'string' ? raw.label.trim() : '';
+    if (!label) return { ok: false, error: '每个选项都要有非空的 label' };
+    if (seen.has(label)) return { ok: false, error: `选项重复：${label}` };
+    seen.add(label);
+    const description =
+      typeof raw?.description === 'string' && raw.description.trim()
+        ? raw.description.trim()
+        : undefined;
+    options.push(description ? { label, description } : { label });
+  }
+  return { ok: true, choice: { multi, options } };
+}
 
 /** 记忆里只存毫秒时间戳；给人看需要的是"哪一天"。 */
 function formatDay(at: number): string {
@@ -658,14 +691,41 @@ export function createRouterTools(deps: RouterToolDeps) {
         name: 'ask_user',
         description:
           '需要用户回复时用。这会在当前对话里发一张问题卡片——只在真的需要一个人做决定时才用；' +
-          '能自己判断的一律自己判断。',
+          '能自己判断的一律自己判断。答案可以枚举时用 options 给出候选（用户点一下就答），' +
+          '用户始终还能自己写，所以别把选项写成穷举。',
         parameters: Type.Object({
           thread_id: Type.Optional(Type.String()),
           question: Type.String({ description: '一个可以直接回答的问题，带上下文。' }),
+          options: Type.Optional(
+            Type.Array(
+              Type.Object({
+                label: Type.String({ description: '选项文字，简短到能直接点选。' }),
+                description: Type.Optional(Type.String({ description: '一句补充说明（可选）。' })),
+              }),
+              {
+                minItems: 2,
+                maxItems: 4,
+                description: '2-4 个候选答案；不给就是纯文字问答。',
+              },
+            ),
+          ),
+          multi: Type.Optional(
+            Type.Boolean({ description: '是否允许多选（默认单选，只在给了 options 时有意义）。' }),
+          ),
         }),
         execute: async (args) => {
-          const result = deps.askUser(args.thread_id ?? null, args.question);
-          return result.ok ? ok('已在当前对话发出问题卡片。') : fail(`问题卡片发送失败：${result.reason}`);
+          const parsed = normalizeAskUserChoice(args.options, args.multi === true);
+          if (!parsed.ok) return fail(parsed.error);
+          const choice = parsed.choice ?? undefined;
+          const result = deps.askUser(args.thread_id ?? null, args.question, choice);
+          if (!result.ok) return fail(`问题卡片发送失败：${result.reason}`);
+          return ok(
+            choice
+              ? `已在当前对话发出问题卡片（${choice.options.length} 个选项${
+                  choice.multi ? '，可多选' : ''
+                }）。`
+              : '已在当前对话发出问题卡片。',
+          );
         },
       }),
 

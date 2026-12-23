@@ -240,6 +240,7 @@ async function start() {
       chat.appendWorkflowCard(conversation, {
         type: 'workflow', reportId: report.id, threadId: report.threadId, taskId: report.taskId ?? undefined,
         kind: 'question', title: report.title, body: report.body, state: 'pending',
+        ...(report.choice ? { choice: report.choice } : {}),
       });
     }
     if (shouldWakeRouterForReport(report)) pushTick();

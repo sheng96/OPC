@@ -555,20 +555,34 @@ export function ApprovalBlockCard({
 export function QuestionBlockCard({ block }: { block: Extract<ChatContentBlock, { type: 'workflow' }> }) {
   const { bridge, refreshChat } = useRemote();
   const [answer, setAnswer] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const choice = block.choice;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!answer.trim()) return;
+  const submit = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
     setSending(true);
     void hapticTap('light');
     try {
-      await bridge.call('threads.answer', { reportId: block.reportId, text: answer.trim() });
+      await bridge.call('threads.answer', { reportId: block.reportId, text: trimmed });
       setAnswer('');
+      setSelected([]);
       await refreshChat().catch(() => undefined);
     } finally {
       setSending(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submit(answer);
+  };
+
+  const toggleOption = (label: string) => {
+    setSelected((previous) =>
+      previous.includes(label) ? previous.filter((item) => item !== label) : [...previous, label],
+    );
   };
 
   return (
@@ -580,22 +594,74 @@ export function QuestionBlockCard({ block }: { block: Extract<ChatContentBlock, 
         </p>
       ) : null}
       {block.state === 'pending' ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-2.5 flex gap-2">
-          <input
-            type="text"
-            value={answer}
-            onChange={(e) => setAnswer(e.target.value)}
-            placeholder="输入你的回复…"
-            className="mobile-touch-target min-w-0 flex-1 rounded-full bg-[var(--m-bg)] px-4 text-sm text-[var(--m-ink)] outline-none"
-          />
-          <button
-            type="submit"
-            disabled={sending || !answer.trim()}
-            className="mobile-touch-target rounded-full bg-[var(--m-primary-bg)] px-4 text-xs font-semibold text-[var(--m-primary-text)] disabled:opacity-40"
-          >
-            回复
-          </button>
-        </form>
+        <>
+          {choice ? (
+            <div
+              role={choice.multi ? 'group' : 'radiogroup'}
+              aria-label={choice.multi ? '候选答案（可多选）' : '候选答案'}
+              className="mt-2.5 flex flex-col gap-1.5"
+            >
+              {choice.options.map((option) => {
+                const checked = selected.includes(option.label);
+                return (
+                  <button
+                    key={option.label}
+                    type="button"
+                    role={choice.multi ? 'checkbox' : 'radio'}
+                    aria-checked={checked}
+                    disabled={sending}
+                    onClick={() =>
+                      choice.multi ? toggleOption(option.label) : void submit(option.label)
+                    }
+                    className={`mobile-touch-target flex w-full items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-left disabled:opacity-50 ${
+                      checked
+                        ? 'border-[var(--m-primary-bg)] bg-[var(--m-surface-muted)]'
+                        : 'border-[var(--m-border-strong)]'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-[var(--m-ink)]">{option.label}</span>
+                      {option.description ? (
+                        <span className="mt-0.5 block text-[11px] leading-snug text-[var(--m-ink-tertiary)]">
+                          {option.description}
+                        </span>
+                      ) : null}
+                    </span>
+                    {choice.multi && checked ? (
+                      <Check size={15} className="shrink-0 text-[var(--m-ink)]" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                );
+              })}
+              {choice.multi ? (
+                <button
+                  type="button"
+                  disabled={sending || selected.length === 0}
+                  onClick={() => void submit(selected.join('、'))}
+                  className="mobile-touch-target rounded-full bg-[var(--m-primary-bg)] px-4 text-xs font-semibold text-[var(--m-primary-text)] disabled:opacity-40"
+                >
+                  发送选择
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <form onSubmit={(e) => void handleSubmit(e)} className="mt-2.5 flex gap-2">
+            <input
+              type="text"
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              placeholder={choice ? '或者自己写下回复…' : '输入你的回复…'}
+              className="mobile-touch-target min-w-0 flex-1 rounded-full bg-[var(--m-bg)] px-4 text-sm text-[var(--m-ink)] outline-none"
+            />
+            <button
+              type="submit"
+              disabled={sending || !answer.trim()}
+              className="mobile-touch-target rounded-full bg-[var(--m-primary-bg)] px-4 text-xs font-semibold text-[var(--m-primary-text)] disabled:opacity-40"
+            >
+              回复
+            </button>
+          </form>
+        </>
       ) : (
         <div className="mt-1.5 text-[11px] font-medium text-[var(--m-ink-tertiary)]">已回复</div>
       )}

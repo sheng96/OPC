@@ -23,7 +23,7 @@ export interface SqliteProbe {
 }
 
 const REPAIRED_SCHEMA_SETTING_KEY = 'db.repaired_schema_version';
-const REPAIRED_SCHEMA_REVISION = 5;
+const REPAIRED_SCHEMA_REVISION = 6;
 
 function schemaRepairStamp(db: CompanyDatabase): string {
   const schemaVersion = Number(db.pragma('schema_version', { simple: true }));
@@ -80,6 +80,7 @@ export function openCompanyDatabase(file: string): CompanyDatabase {
   ensureRemoteTables(db);
   repairTriggerSourceConstraint(db);
   ensureRealtimeFlowTables(db);
+  ensureReportChoiceColumn(db);
   ensurePerformanceIndexes(db);
   markSchemaRepaired(db);
   return db;
@@ -217,6 +218,17 @@ export function ensureRemoteTables(db: CompanyDatabase): void {
       CREATE INDEX idx_remote_device_active ON remote_paired_device(revoked_at, last_seen_at DESC);
     `);
   })();
+}
+
+/** 问题卡片的候选答案列；幂等补齐，不占用 SCHEMA_VERSION 迁移以免触发未发布的 V59。 */
+export function ensureReportChoiceColumn(db: CompanyDatabase): void {
+  const table = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'report'")
+    .get();
+  if (!table) return;
+  const columns = db.prepare('PRAGMA table_info(report)').all() as { name: string }[];
+  if (columns.some((column) => column.name === 'choice_json')) return;
+  db.exec('ALTER TABLE report ADD COLUMN choice_json TEXT');
 }
 
 /**

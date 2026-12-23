@@ -1,4 +1,5 @@
 import type { ChatContentBlock } from '@opc/shared/domain';
+import { workflowChoiceLine } from '../questionChoiceText';
 import { withoutDesktopMediaUrls } from '../blockArtifacts';
 
 export type ParsedDingTalkAddress =
@@ -169,6 +170,7 @@ function renderBlockAsMarkdown(block: ChatContentBlock): string {
       return [
         `### ${block.kind === 'question' ? '❓' : '📋'} ${block.title}`,
         block.body,
+        workflowChoiceLine(block),
       ]
         .filter(Boolean)
         .join('\n\n');

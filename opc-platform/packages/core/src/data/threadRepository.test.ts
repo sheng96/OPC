@@ -159,6 +159,31 @@ describe('report', () => {
     expect(threads.listUnannouncedReports()).toEqual([]);
   });
 
+  it('persists question choices so the card survives a reload', () => {
+    const thread = threads.createThread({ title: 'A' });
+    const withChoice = threads.addReport({
+      threadId: thread.id,
+      level: 'silent',
+      kind: 'question',
+      title: '需要你回复',
+      body: '要不要每个工作日提醒你？',
+      choice: { multi: true, options: [{ label: '要', description: '每工作日 8:00' }, { label: '不用' }] },
+    });
+    const plain = threads.addReport({
+      threadId: thread.id,
+      level: 'silent',
+      kind: 'question',
+      title: '需要你回复',
+      body: '随便说点什么',
+    });
+
+    expect(threads.getReport(withChoice.id)?.choice).toEqual({
+      multi: true,
+      options: [{ label: '要', description: '每工作日 8:00' }, { label: '不用' }],
+    });
+    expect(threads.getReport(plain.id)?.choice).toBeUndefined();
+  });
+
   it('puts a decision above a newer notification', () => {
     const thread = threads.createThread({ title: 'A' });
     threads.addReport({ threadId: thread.id, level: 'notify', title: '做完了' });

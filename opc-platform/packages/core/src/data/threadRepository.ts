@@ -1,5 +1,6 @@
 import type {
   AttentionLevel,
+  QuestionChoice,
   ReportKind,
   ThreadState,
   TriggerEvent,
@@ -104,6 +105,8 @@ export interface AddReportInput {
   kind?: ReportKind;
   /** Structured Worker result, persisted independently from the display body. */
   result?: WorkResult | null;
+  /** 仅 question：候选答案集合（单选/多选），没有就是自由输入。 */
+  choice?: QuestionChoice | null;
 }
 
 interface ThreadRow {
@@ -169,6 +172,7 @@ interface ReportRow {
   subject?: string | null;
   kind?: ReportKind;
   result_json?: string | null;
+  choice_json?: string | null;
 }
 
 /** States a finished thread can land in; both stop the router from resuming it. */
@@ -614,12 +618,13 @@ export class ThreadRepository {
       subject: input.subject ?? null,
       kind: input.kind ?? ('report' as ReportKind),
       result_json: input.result ? JSON.stringify(input.result) : null,
+      choice_json: input.choice ? JSON.stringify(input.choice) : null,
       created_at: this.now(),
       read_at: null,
     };
     this.statement(
-      `INSERT INTO report (id, thread_id, level, title, body, task_id, subject, kind, result_json, created_at, read_at)
-       VALUES (@id, @thread_id, @level, @title, @body, @task_id, @subject, @kind, @result_json, @created_at, @read_at)`,
+      `INSERT INTO report (id, thread_id, level, title, body, task_id, subject, kind, result_json, choice_json, created_at, read_at)
+       VALUES (@id, @thread_id, @level, @title, @body, @task_id, @subject, @kind, @result_json, @choice_json, @created_at, @read_at)`,
     ).run(row);
     this.touch(input.threadId);
     const report = toReport(row as ReportRow);
@@ -956,6 +961,7 @@ function toEvent(row: EventRow): TriggerEvent {
 
 function toReport(row: ReportRow): WorkReport {
   const result = parseWorkResult(row.result_json);
+  const choice = parseQuestionChoice(row.choice_json);
   return {
     id: row.id,
     threadId: row.thread_id,
@@ -966,10 +972,28 @@ function toReport(row: ReportRow): WorkReport {
     title: row.title,
     body: row.body,
     ...(result ? { result } : {}),
+    ...(choice ? { choice } : {}),
     replyTarget: parseReplyTarget(row.thread_reply_target ?? null),
     createdAt: row.created_at,
     readAt: row.read_at,
   };
+}
+
+/** 老库没有 choice_json 列，缺失一律当作"没有选项"。 */
+function parseQuestionChoice(json: string | null | undefined): QuestionChoice | null {
+  if (!json) return null;
+  try {
+    const value = JSON.parse(json) as Partial<QuestionChoice>;
+    if (!Array.isArray(value.options)) return null;
+    const options = value.options.filter(
+      (option): option is { label: string; description?: string } =>
+        typeof option?.label === 'string' && option.label.trim().length > 0,
+    );
+    if (options.length === 0) return null;
+    return { multi: value.multi === true, options };
+  } catch {
+    return null;
+  }
 }
 
 function parseWorkResult(json: string | null | undefined): WorkResult | null {

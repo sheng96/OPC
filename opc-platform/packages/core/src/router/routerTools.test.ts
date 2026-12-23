@@ -21,6 +21,7 @@ function host(
     workerCapabilities?: () => readonly RouterWorkerCapability[] | Promise<readonly RouterWorkerCapability[]>;
     schedules?: RouterToolDeps['schedules'];
     realtimeFlows?: RouterToolDeps['realtimeFlows'];
+    askUser?: RouterToolDeps['askUser'];
   } = {},
 ) {
   const calls: string[] = [];
@@ -28,6 +29,7 @@ function host(
   const steered: string[] = [];
   const remembered: string[] = [];
   const forgotten: string[] = [];
+  const asked: Parameters<RouterToolDeps['askUser']>[] = [];
   const extension = createRouterTools({
     openLine: (input) => {
       calls.push(`open:${input.contract.objective}`);
@@ -57,7 +59,10 @@ function host(
         steered.push(threadId);
         return Promise.resolve({ ok: true, live: 1, queued: 0 });
       }),
-    askUser: () => ({ ok: true }),
+    askUser: (threadId, question, choice) => {
+      asked.push([threadId, question, ...(choice ? [choice] : [])]);
+      return overrides.askUser ? overrides.askUser(threadId, question, choice) : { ok: true };
+    },
     closeLine: () => ({ ok: true }),
     remember: (text, options) => {
       remembered.push(options?.standing ? `[常驻] ${text}` : text);
@@ -97,7 +102,7 @@ function host(
   });
   const registry = createRegistry();
   registry.install(extension);
-  return { registry, extension, calls, replies, steered, remembered, forgotten };
+  return { registry, extension, calls, replies, steered, remembered, forgotten, asked };
 }
 
 /** 直接调工具的 execute：这正是模型会做的事。 */
@@ -435,5 +440,61 @@ describe('Router 的工具带', () => {
     const deleted = await run(registry, 'delete_realtime_flow', { flow_id: 'rt-1' });
     expect(deleted.output[0]!.text).toContain('已删除');
     expect(store.size).toBe(0);
+  });
+});
+
+
+describe('ask_user 问题卡片', () => {
+  it('把候选答案原样带进问题卡片，并告知可选数量', async () => {
+    const { registry, asked } = host();
+    const result = await run(registry, 'ask_user', {
+      question: '要不要每个工作日早上提醒你？',
+      options: [{ label: '要', description: '每工作日 8:00 提醒' }, { label: '不用' }],
+    });
+
+    expect(result.output[0]?.text).toContain('2 个选项');
+    expect(asked[0]?.[0]).toBeNull();
+    expect(asked[0]?.[1]).toBe('要不要每个工作日早上提醒你？');
+    expect(asked[0]?.[2]).toEqual({
+      multi: false,
+      options: [{ label: '要', description: '每工作日 8:00 提醒' }, { label: '不用' }],
+    });
+  });
+
+  it('多选标记随选项一起下发，没有选项时退化成纯文字问答', async () => {
+    const { registry, asked } = host();
+    await run(registry, 'ask_user', {
+      question: '哪些天要提醒？',
+      options: [{ label: '周一' }, { label: '周三' }],
+      multi: true,
+    });
+    await run(registry, 'ask_user', { question: '你更在意哪一点？' });
+
+    expect(asked[0]?.[2]).toMatchObject({ multi: true });
+    expect(asked[1]).toHaveLength(2);
+  });
+
+  it('拒收不合法的选项，不让模型发出点不动的卡片', async () => {
+    const { registry, asked } = host();
+    const single = await run(registry, 'ask_user', { question: '选一个', options: [{ label: '只有一个' }] });
+    const empty = await run(registry, 'ask_user', {
+      question: '选一个',
+      options: [{ label: 'A' }, { label: '   ' }],
+    });
+    const duplicated = await run(registry, 'ask_user', {
+      question: '选一个',
+      options: [{ label: 'A' }, { label: 'A' }],
+    });
+
+    expect(single.output[0]?.text).toContain('2-4 个候选答案');
+    expect(empty.output[0]?.text).toContain('非空的 label');
+    expect(duplicated.output[0]?.text).toContain('选项重复');
+    expect(asked).toHaveLength(0);
+  });
+
+  it('卡片发送失败时把原因带回给模型', async () => {
+    const { registry } = host({ askUser: () => ({ ok: false, reason: '没有可以挂靠的线' }) });
+    const result = await run(registry, 'ask_user', { question: '在吗？' });
+    expect(result.output[0]?.text).toContain('没有可以挂靠的线');
   });
 });

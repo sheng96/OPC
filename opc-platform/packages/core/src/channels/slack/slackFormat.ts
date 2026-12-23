@@ -1,4 +1,5 @@
 import type { ChatContentBlock } from '@opc/shared/domain';
+import { workflowChoiceLine } from '../questionChoiceText';
 import { withoutDesktopMediaUrls } from '../blockArtifacts';
 
 const SLACK_MAX_TEXT_CHARS = 3800;
@@ -78,6 +79,7 @@ function renderBlockAsMrkdwn(block: ChatContentBlock): string {
       return [
         `${block.kind === 'question' ? '❓' : '📋'} *${block.title}*`,
         markdownToSlackMrkdwn(block.body),
+        workflowChoiceLine(block),
       ]
         .filter(Boolean)
         .join('\n\n');
