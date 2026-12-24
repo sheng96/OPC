@@ -163,6 +163,9 @@ export class RemoteOpcBridge {
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 正在进行的保活探测：发消息等写操作先等它出结果，避免写进半开 socket。 */
+  private probePromise: Promise<boolean> | null = null;
+  private probeResolver: ((alive: boolean) => void) | null = null;
   private networkDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private backgroundPauseTimer: ReturnType<typeof setTimeout> | null = null;
   private lastInboundAt = 0;
@@ -323,21 +326,36 @@ export class RemoteOpcBridge {
    * Sends a lightweight liveness ping on an apparently-connected socket (e.g. after returning
    * from Android background / Doze). If no inbound frame arrives within `timeoutMs`, immediately
    * treats the socket as half-open and triggers a fast reconnect.
+   *
+   * 同时在返回的 Promise 上给出探测结果：正在探测时，`call()` 会先等它，不再把 RPC 写进死连接。
    */
-  probeConnection(timeoutMs = 2_500): void {
+  probeConnection(timeoutMs = 2_500): Promise<boolean> {
     const ws = this.ws;
-    if (this.phase !== 'connected' || !ws || !this.keys || ws.readyState !== 1) return;
-    if (this.pongTimer) {
-      clearTimeout(this.pongTimer);
-      this.pongTimer = null;
+    if (this.phase !== 'connected' || !ws || !this.keys || ws.readyState !== 1) {
+      return Promise.resolve(false);
     }
+    if (this.probePromise) return this.probePromise;
+    this.clearPongTimer();
+    const promise = new Promise<boolean>((resolve) => {
+      this.probeResolver = resolve;
+    });
+    this.probePromise = promise;
     this.sendEncrypted({ type: 'ping', ts: Date.now() });
     this.pongTimer = setTimeout(() => {
       this.pongTimer = null;
+      this.resolveProbe(false);
       if (this.ws === ws && this.phase === 'connected') {
         this.handleDeadSocket(ws, '连接已失效，正在快速重连...');
       }
     }, timeoutMs);
+    return promise;
+  }
+
+  private resolveProbe(alive: boolean): void {
+    const resolve = this.probeResolver;
+    this.probeResolver = null;
+    this.probePromise = null;
+    if (resolve) resolve(alive);
   }
 
   /** Updates OS network reachability & transport (`wifi` / `cellular` / `none`) with flap debouncing. */
@@ -488,6 +506,9 @@ export class RemoteOpcBridge {
       typeof timeoutOrOptions === 'number' ? { timeoutMs: timeoutOrOptions } : timeoutOrOptions;
     const timeoutMs = opts.timeoutMs ?? 20_000;
     const waitForConnectionMs = opts.waitForConnectionMs ?? 0;
+
+    // 回到前台正在探活时，先等探测结果：死连接会被立即识别并重连，不会白等 RPC 超时。
+    if (this.probePromise) await this.probePromise;
 
     if (
       (this.phase !== 'connected' || !this.ws || !this.keys) &&
@@ -740,6 +761,7 @@ export class RemoteOpcBridge {
           if (wire.type === 'enc' && this.keys && this.ws === standbyWs) {
             this.lastInboundAt = Date.now();
             this.clearPongTimer();
+            this.resolveProbe(true);
             const frame = await decryptRemoteFrame(this.keys, 's2c', this.expectedRecvSeq, wire as EncryptedEnvelope);
             this.expectedRecvSeq = wire.seq + 1;
             this.handleDecryptedFrame(frame);
@@ -1005,6 +1027,7 @@ export class RemoteOpcBridge {
       if (this.ws !== ws) return;
       this.lastInboundAt = Date.now();
       this.clearPongTimer();
+      this.resolveProbe(true);
       const raw = String(event.data ?? '');
       recvChain = recvChain
         .then(async () => {
@@ -1167,6 +1190,7 @@ export class RemoteOpcBridge {
 
   private handleDeadSocket(ws: WebSocket, reason: string): void {
     if (this.ws !== ws) return;
+    this.resolveProbe(false);
     this.ws = null;
     this.keys = null;
     this.clearSocketTimers();
@@ -1317,6 +1341,7 @@ export class RemoteOpcBridge {
   }
 
   private closeSocketOnly(): void {
+    this.resolveProbe(false);
     const ws = this.ws;
     this.ws = null;
     this.keys = null;

@@ -44,6 +44,11 @@ import {
 } from '../native/androidBridge';
 import { invalidateHttpMediaUrls } from '../shared/mediaUrlCache';
 import {
+  clearCachedChatSnapshot,
+  loadCachedChatSnapshot,
+  saveCachedChatSnapshot,
+} from '../shared/chatSnapshotCache';
+import {
   checkMobileUpdate,
   loadDismissedMobileUpdateVersion,
   loadLastMobileUpdateCheckAt,
@@ -692,6 +697,16 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
     const saved = loadPairedHost();
     if (saved) {
+      // 先把上次落盘的快照渲染出来，再用 knownRev 增量对齐，避免冷启动全量拉取。
+      void loadCachedChatSnapshot(saved.hostId).then((cached) => {
+        if (!cached || chatSnapshotRef.current) return;
+        const current = bridge.getState();
+        if (current.host && current.host.hostId !== saved.hostId) return;
+        chatRevRef.current = cached.rev;
+        lastSyncedHostIdRef.current = saved.hostId;
+        chatSnapshotRef.current = cached.snapshot;
+        setChatSnapshot(cached.snapshot);
+      });
       void bridge.connect(saved);
     }
 
@@ -822,6 +837,29 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const isVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
     bridge.setAppLifecycle(isVisible, prefs.keepAliveEnabled);
   }, [bridge, connection.host, connection.phase, prefs.keepAliveEnabled]);
+
+  // 聊天快照落盘（防抖）：页面重建后先显示上次内容，只增量同步新消息。
+  useEffect(() => {
+    const hostId = connection.host?.hostId;
+    if (!hostId || !chatSnapshot || connection.phase === 'revoked') return undefined;
+    const timer = window.setTimeout(() => {
+      void saveCachedChatSnapshot({
+        hostId,
+        rev: chatRevRef.current,
+        savedAt: Date.now(),
+        snapshot: chatSnapshot,
+      }).catch(() => undefined);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [chatSnapshot, connection.host?.hostId, connection.phase]);
+
+  useEffect(() => {
+    if (connection.phase !== 'revoked') return;
+    chatRevRef.current = 0;
+    chatSnapshotRef.current = null;
+    setChatSnapshot(null);
+    void clearCachedChatSnapshot();
+  }, [connection.phase]);
 
   const signalBuddyTyping = useCallback(() => {
     setBuddyListening(true);

@@ -6,6 +6,7 @@ import {
   getCachedMediaUrl,
   setCachedMediaUrl,
 } from './mediaUrlCache';
+import { deleteDiskMedia, readDiskMedia, writeDiskMedia } from './mediaDiskCache';
 
 export type RemoteMediaKind = 'image' | 'video' | 'audio';
 
@@ -25,6 +26,26 @@ export interface UseRemoteMediaInput {
 }
 
 const MAX_BLOB_FETCH_BYTES = 25 * 1024 * 1024;
+const MAX_PERSIST_BYTES = 8 * 1024 * 1024;
+
+/** 把 base64 的 dataUrl 转成 Blob，便于按字节落盘缓存。 */
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const match = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(dataUrl);
+  if (!match) return null;
+  const mime = match[1] || 'application/octet-stream';
+  const body = match[3] ?? '';
+  try {
+    if (!match[2]) return new Blob([decodeURIComponent(body)], { type: mime });
+    const binary = atob(body);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Resolves chat images, videos, and audio from desktop Buddy with automatic retry,
@@ -130,6 +151,10 @@ export function useRemoteMediaSource({
         if (readRes.ok && readRes.dataUrl) {
           fromCacheRef.current = false;
           setCachedMediaUrl(cacheKey, readRes.dataUrl, Number.POSITIVE_INFINITY);
+          const blob = dataUrlToBlob(readRes.dataUrl);
+          if (blob && blob.size <= MAX_PERSIST_BYTES) {
+            void writeDiskMedia(cacheKey, { blob }).catch(() => undefined);
+          }
           setSrc(readRes.dataUrl);
           setFailed(false);
           return true;
@@ -150,6 +175,10 @@ export function useRemoteMediaSource({
           if (imgRes.ok && imgRes.dataUrl) {
             fromCacheRef.current = false;
             setCachedMediaUrl(cacheKey, imgRes.dataUrl, Number.POSITIVE_INFINITY);
+            const blob = dataUrlToBlob(imgRes.dataUrl);
+            if (blob && blob.size <= MAX_PERSIST_BYTES) {
+              void writeDiskMedia(cacheKey, { blob }).catch(() => undefined);
+            }
             setSrc(imgRes.dataUrl);
             setFailed(false);
             return true;
@@ -196,7 +225,36 @@ export function useRemoteMediaSource({
       return false;
     };
 
+    const persistHttpMedia = async (httpUrl: string): Promise<void> => {
+      try {
+        const response = await fetch(httpUrl);
+        if (!response.ok) return;
+        const declared = Number(response.headers.get('content-length') ?? 0);
+        if (Number.isFinite(declared) && declared > MAX_PERSIST_BYTES) return;
+        const blob = await response.blob();
+        if (blob.size > 0 && blob.size <= MAX_PERSIST_BYTES) {
+          await writeDiskMedia(cacheKey, { blob });
+        }
+      } catch {
+        // 落盘只是优化，失败不影响当前渲染。
+      }
+    };
+
     const load = async () => {
+      // 先查落盘缓存：页面重建后不必再走一次 RPC/HTTP 下载。
+      if (retryStep === 0) {
+        const persisted = await readDiskMedia(cacheKey);
+        if (!active) return;
+        if (persisted && 'blob' in persisted) {
+          revokeOwnedBlob();
+          const objectUrl = URL.createObjectURL(persisted.blob);
+          blobUrlRef.current = objectUrl;
+          fromCacheRef.current = true;
+          setSrc(objectUrl);
+          setFailed(false);
+          return;
+        }
+      }
       try {
         const forceRpcOrBlob = retryStep >= 2;
         const reg = await bridge.call<{ ok: boolean; token?: string; url?: string }>(
@@ -213,6 +271,8 @@ export function useRemoteMediaSource({
           setCachedMediaUrl(cacheKey, fullHttpUrl);
           setSrc(fullHttpUrl);
           setFailed(false);
+          // 顺手把图片字节落盘，下次冷启动直接读本地，不再重复下载。
+          if (kind === 'image') void persistHttpMedia(fullHttpUrl);
           return;
         }
 
@@ -257,6 +317,7 @@ export function useRemoteMediaSource({
       return;
     }
     deleteCachedMediaUrl(cacheKey);
+    void deleteDiskMedia(cacheKey).catch(() => undefined);
     revokeOwnedBlob();
 
     // If URL was from cache, step 1 refreshes signed URL; if already fresh HTTP, jump straight to step 2 (RPC/Blob).
@@ -275,6 +336,7 @@ export function useRemoteMediaSource({
   const retryLoad = useCallback(() => {
     if (!cacheKey) return;
     deleteCachedMediaUrl(cacheKey);
+    void deleteDiskMedia(cacheKey).catch(() => undefined);
     revokeOwnedBlob();
     fromCacheRef.current = false;
     setSrc(null);

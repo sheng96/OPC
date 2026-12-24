@@ -553,4 +553,81 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
     });
     bridge.disconnect();
   });
+
+  it('resolves a probe as alive when the host answers pong and keeps the healthy socket', async () => {
+    const hostKeys = await generateSigningKeyPair();
+    const deviceKeys = await generateSigningKeyPair();
+    const hostId = 'host-probe-ok-1';
+    const server = createMockE2eeServerFactory(hostId, hostKeys, { respondToPing: true });
+    const bridge = new RemoteOpcBridge({
+      createWebSocket: server.factory,
+      foregroundHeartbeatMs: 60_000,
+      pongTimeoutMs: 60,
+      networkDebounceMs: 0,
+      resolveEndpoint: async () => ({
+        endpoint: { kind: 'relay', url: 'ws://47.99.1.2:8787', roomId: hostId },
+        httpBaseUrl: null,
+        wsUrl: `ws://47.99.1.2:8787/client?hostId=${hostId}`,
+        latencyMs: 25,
+      }),
+    });
+    await bridge.connect(
+      {
+        hostId,
+        hostName: 'Test Mac',
+        hostSignPub: hostKeys.publicKeyB64,
+        tier: 'standard',
+        endpoints: [{ kind: 'relay', url: 'ws://47.99.1.2:8787', roomId: hostId }],
+        pairedAt: Date.now(),
+      },
+      { deviceId: 'android-probe-ok-1', deviceName: 'Phone', signKeyPair: deviceKeys },
+    );
+    await vi.waitFor(() => expect(bridge.getState().phase).toBe('connected'));
+
+    await expect(bridge.probeConnection(500)).resolves.toBe(true);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(server.createdUrls).toHaveLength(1);
+    expect(bridge.getState().phase).toBe('connected');
+    bridge.disconnect();
+  });
+
+  it('makes call() wait for an in-flight probe instead of writing RPC into a half-open socket', async () => {
+    const hostKeys = await generateSigningKeyPair();
+    const deviceKeys = await generateSigningKeyPair();
+    const hostId = 'host-probe-zombie-1';
+    const server = createMockE2eeServerFactory(hostId, hostKeys, { respondToPing: false });
+    const bridge = new RemoteOpcBridge({
+      createWebSocket: server.factory,
+      foregroundHeartbeatMs: 60_000,
+      pongTimeoutMs: 60,
+      networkDebounceMs: 0,
+      resolveEndpoint: async () => ({
+        endpoint: { kind: 'relay', url: 'ws://47.99.1.2:8787', roomId: hostId },
+        httpBaseUrl: null,
+        wsUrl: `ws://47.99.1.2:8787/client?hostId=${hostId}`,
+        latencyMs: 25,
+      }),
+    });
+    await bridge.connect(
+      {
+        hostId,
+        hostName: 'Test Mac',
+        hostSignPub: hostKeys.publicKeyB64,
+        tier: 'standard',
+        endpoints: [{ kind: 'relay', url: 'ws://47.99.1.2:8787', roomId: hostId }],
+        pairedAt: Date.now(),
+      },
+      { deviceId: 'android-probe-zombie-1', deviceName: 'Phone', signKeyPair: deviceKeys },
+    );
+    await vi.waitFor(() => expect(bridge.getState().phase).toBe('connected'));
+
+    const probe = bridge.probeConnection(60);
+    const started = Date.now();
+    // 不传 waitForConnectionMs：探测判定死连接后应立即失败，而不是写进 socket 白等 5s RPC 超时。
+    await expect(bridge.call('chat.getSnapshot', undefined, { timeoutMs: 5_000 })).rejects.toThrow(/尚未连接/);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    await expect(probe).resolves.toBe(false);
+    await vi.waitFor(() => expect(server.createdUrls.length).toBeGreaterThanOrEqual(2), { timeout: 1_000 });
+    bridge.disconnect();
+  });
 });
