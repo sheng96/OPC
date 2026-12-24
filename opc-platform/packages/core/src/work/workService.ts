@@ -29,7 +29,7 @@ import type {
   WorkerStackView,
 } from '@opc/shared/ipc';
 import type { Context } from '@earendil-works/chord/context';
-import { createRegistry, defineExtension } from '@earendil-works/pi-durable';
+import { createRegistry, defineExtension, section } from '@earendil-works/pi-durable';
 import type { Conversation, Extension, Harness, Registry } from '@earendil-works/pi-durable';
 import { createFamilyAwareToolSearchExtension } from './toolSearchFamily';
 import crypto from 'node:crypto';
@@ -67,7 +67,7 @@ import { validateDecomposition } from './decomposition';
 import type { ModelConfigService } from '../models/modelConfigService';
 import { scriptedBrain, type TaskBrain } from './brain';
 import { DurableWorkRunner } from './durableWorkRunner';
-import { HarnessBrain } from './harnessBrain';
+import { HarnessBrain, WORKER_ROLE_SECTION } from './harnessBrain';
 import {
   buildWorkerCompactionSettings,
   capWorkerThinkingLevel,
@@ -211,6 +211,10 @@ interface EmployeeHarness {
   /** Several runtimes can belong to one person once workers exist. */
   ownerId: string;
   lastUsedAt: number;
+  /** 当前注册表里延迟加载的工具名，供 Turn-0 预激活。 */
+  deferredToolNames: () => string[];
+  /** 按需等待后台连接的 MCP 服务器就绪。 */
+  ensureMcpReady?: (queryOrServer?: string) => Promise<boolean>;
 }
 
 
@@ -1188,6 +1192,7 @@ export class WorkService {
     updatedOutputs?: TaskContract['outputs'];
     acceptance?: TaskContract['acceptance'];
     attachments?: ChatAttachmentRef[];
+    toolHints?: string[];
   }): Promise<
     | { ok: true; threadId: string; taskId: string | null; workerId?: string; mode: 'append' | 'pivot' | 'steered' }
     | { ok: false; reason: string }
@@ -1314,6 +1319,7 @@ export class WorkService {
       outputs: nextOutputs,
       ...(mergedAttachments.length > 0 ? { attachments: mergedAttachments } : {}),
       ...(input.acceptance ? { acceptance: input.acceptance } : {}),
+      ...(input.toolHints && input.toolHints.length > 0 ? { toolHints: input.toolHints } : {}),
     };
 
     const created = this.createTask({
@@ -2550,6 +2556,8 @@ export class WorkService {
       this.deps.douyin?.settings().enabled ? 1 : 0,
       this.deps.skillPacks?.enabledSummaries().map((p) => p.id).join(',') ?? '',
       this.deps.piSkills?.enabled().map((s) => s.name).join(',') ?? '',
+      this.deps.assistantTools?.hasEnabledSearchProvider() ? 1 : 0,
+      this.deps.assistantTools?.hasEnabledCrawlProvider() ? 1 : 0,
     ].join('|');
     if (
       this.routerCapabilitiesCache &&
@@ -2676,7 +2684,11 @@ export class WorkService {
    * explain the same missing provider without the main process translating.
    */
   /** 这个执行体的 MCP 挂载；没有配置就是 null。 */
-  private async mcpMountFor(workerId: string, fallbackOwnerId?: string): Promise<McpMount | null> {
+  private async mcpMountFor(
+    workerId: string,
+    fallbackOwnerId?: string,
+    options?: { nonBlocking?: boolean; eagerServers?: ReadonlySet<string> },
+  ): Promise<McpMount | null> {
     const servers = [...(this.deps.mcp?.() ?? [])];
     if (servers.length === 0) return null;
 
@@ -2687,6 +2699,8 @@ export class WorkService {
       servers,
       userDataDir: this.deps.paths.userData,
       scopeKey: workerId,
+      ...(options?.nonBlocking ? { nonBlocking: true } : {}),
+      ...(options?.eagerServers ? { eagerServers: options.eagerServers } : {}),
       connectServer: (config) => sharedMcpConnection(config),
       // Connections are process-wide shared via `sharedMcpConnection`; evicting one worker
       // must only unsubscribe its mount listeners, never tear down shared MCP servers.
@@ -2738,7 +2752,7 @@ export class WorkService {
 
   private async buildToolSlots(
     subject: RegistrySubject,
-    options: { connectMcp?: boolean } = {},
+    options: { connectMcp?: boolean; nonBlockingMcp?: boolean } = {},
   ): Promise<{ slots: ToolSlot[]; mcpMount: McpMount | null }> {
     const personId = subject.ownerId ?? subject.id;
     const workerKey = subject.id;
@@ -2761,7 +2775,12 @@ export class WorkService {
       essential: false,
       available: Boolean(this.deps.assistantTools),
       ...(this.deps.assistantTools
-        ? { extension: createAssistantToolsExtension(this.deps.assistantTools) }
+        ? {
+            extension: createAssistantToolsExtension(this.deps.assistantTools, {
+              filterUnavailableSearch: true,
+              deferCrawl: true,
+            }),
+          }
         : { reason: 'assistant-tools-unavailable' }),
     });
 
@@ -2771,7 +2790,7 @@ export class WorkService {
       essential: false,
       available: githubReady,
       ...(githubReady && this.deps.channelStore
-        ? { extension: createGitHubToolsExtension(this.deps.channelStore) }
+        ? { extension: createGitHubToolsExtension(this.deps.channelStore, { deferred: true }) }
         : { reason: 'github-unavailable' }),
     });
 
@@ -3136,7 +3155,12 @@ export class WorkService {
 
     // 外部能力（MCP）：和别的扩展**一样是一个槽**，所以它能被按执行体关掉，
     // 也能用 `mcp__github__*` 这样一条规则关掉一个服务器的全部工具。
-    const mcp = options.connectMcp === false ? null : await this.mcpMountFor(subject.id, subject.ownerId);
+    const mcp =
+      options.connectMcp === false
+        ? null
+        : await this.mcpMountFor(subject.id, subject.ownerId, {
+            ...(options.nonBlockingMcp ? { nonBlocking: true } : {}),
+          });
     slots.push(
       mcp?.extension
         ? { name: 'opc.mcp', essential: false, available: true, extension: mcp.extension }
@@ -3266,8 +3290,16 @@ export class WorkService {
    */
   private async buildRegistry(
     subject: RegistrySubject,
-    options?: { connectMcp?: boolean },
+    options?: { connectMcp?: boolean; nonBlockingMcp?: boolean },
   ): Promise<Registry> {
+    return (await this.buildRegistryWithMeta(subject, options)).registry;
+  }
+
+  /** 返回注册表及它复用的 MCP 挂载（调用方需要 `ensureReady` 时就地热刷新）。 */
+  private async buildRegistryWithMeta(
+    subject: RegistrySubject,
+    options?: { connectMcp?: boolean; nonBlockingMcp?: boolean },
+  ): Promise<{ registry: Registry; mcpMount: McpMount | null }> {
     const { slots, mcpMount } = await this.buildToolSlots(subject, options);
     const policy = subject.policy ?? EMPTY_TOOL_POLICY;
 
@@ -3279,6 +3311,7 @@ export class WorkService {
         name: 'opc.work',
         tasks: [WorkTaskDefinition],
         hooks: [toolCallStopReasonCompatHook(), cacheDiagnosticsHook('worker')],
+        sections: [section('worker-role', () => WORKER_ROLE_SECTION)],
       }),
     );
     // 动作流（W6）：工具调用 → `task_trace`。装在这里而不是每个工具里，
@@ -3351,10 +3384,20 @@ export class WorkService {
       isExtensionEnabled(policy, 'tool-search') &&
       isToolEnabled(policy, 'tool_search')
     ) {
-      registry.install(createFamilyAwareToolSearchExtension());
+      registry.install(
+        createFamilyAwareToolSearchExtension(
+          mcpMount?.ensureReady
+            ? {
+                ensureDeferredReady: async (query) => {
+                  await mcpMount.ensureReady?.(query);
+                },
+              }
+            : undefined,
+        ),
+      );
     }
 
-    return registry;
+    return { registry, mcpMount };
   }
 
   /**
@@ -4120,7 +4163,9 @@ export class WorkService {
       const storagePath = path.join(this.deps.paths.agentsDir, `${cacheKey}.sqlite`);
 
       const subject = this.subjectFor(identity);
-      const registry = await this.buildRegistry(subject);
+      const { registry, mcpMount } = await this.buildRegistryWithMeta(subject, {
+        nonBlockingMcp: true,
+      });
 
       const models = this.deps.modelConfig
         ? () => this.deps.modelConfig!.getLiveModelsSync()
@@ -4156,6 +4201,13 @@ export class WorkService {
         root,
         ownerId: identity.ownerId,
         lastUsedAt: Date.now(),
+        deferredToolNames: () =>
+          registry
+            .snapshot()
+            .tools()
+            .filter(({ tool }) => tool.deferred === true)
+            .map(({ tool }) => tool.name),
+        ...(mcpMount?.ensureReady ? { ensureMcpReady: mcpMount.ensureReady } : {}),
       };
       this.harnesses.set(cacheKey, entry);
       if (this.harnesses.size > WorkService.MAX_IDLE_HARNESSES + 2) {

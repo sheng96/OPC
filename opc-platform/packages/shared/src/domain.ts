@@ -1515,6 +1515,8 @@ export interface TaskContract {
   objective: string;
   deliverable: string;
   outputs: TaskOutputSpec[];
+  /** 开跑前要预激活的延迟工具家族或 `mcp:<服务名>`，省掉首次 tool_search 回合。 */
+  toolHints?: string[];
   attachments?: ChatAttachmentRef[];
   acceptance?: {
     command: string[];

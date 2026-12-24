@@ -5,7 +5,7 @@ vi.mock('@opc/core/security/keyCipher', () => ({
   decryptSecret: (value: Buffer) => value.toString(),
 }));
 
-import { AssistantToolsService, calculate } from './assistantTools';
+import { AssistantToolsService, calculate, createAssistantToolsExtension } from './assistantTools';
 import type { CompanyDatabase } from '../data/companyDatabase';
 import type { NetworkClient } from '../network/networkClient';
 
@@ -64,6 +64,66 @@ describe('assistant tools', () => {
     expect(JSON.parse(result).provider).toBe('tavily');
     expect(calls).toBe(2);
     expect(service.getSettings().configured).toEqual({ exa: true, tavily: true, firecrawl: false });
+  });
+
+  it('batches up to 4 queries in one call and keeps partial failures per query', async () => {
+    const { db } = database();
+    const network = {
+      fetch: vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('exa.ai')) {
+          const body = JSON.parse(String((vi.mocked(network.fetch).mock.calls.at(-1)?.[1] as RequestInit)?.body ?? '{}'));
+          return body.query === 'bad'
+            ? response({ error: 'unavailable' }, 503)
+            : response({ results: [{ title: body.query }] });
+        }
+        return response({ results: [] });
+      }),
+    } as unknown as NetworkClient;
+    const service = new AssistantToolsService(db, network);
+    service.updateSettings({ enabled: { exa: true }, keys: { exa: 'exa-key' } });
+
+    const result = JSON.parse(await service.searchBatch(['good', 'bad', 'good', 'third', 'fourth', 'fifth']));
+    expect(result.batch).toBe(true);
+    expect(result.queries.map((item: { query: string }) => item.query)).toEqual([
+      'good',
+      'bad',
+      'third',
+      'fourth',
+    ]);
+    expect(result.queries[0].results).toBeTruthy();
+    expect(String(result.queries[1].error)).toContain('exa');
+
+    await expect(service.searchBatch(['bad'])).rejects.toThrow();
+    await expect(service.searchBatch(['  '])).rejects.toThrow('至少一个搜索关键词');
+  });
+
+  it('hides web_search/web_crawl when no provider is configured and defers crawl tools', () => {
+    const { db } = database();
+    const service = new AssistantToolsService(db, { fetch: vi.fn() } as unknown as NetworkClient);
+
+    const names = (options?: Parameters<typeof createAssistantToolsExtension>[1]) =>
+      (createAssistantToolsExtension(service, options).tools ?? []).map((tool) => tool.name);
+
+    expect(names()).toEqual([
+      'current_time',
+      'weather',
+      'web_search',
+      'web_read',
+      'web_crawl',
+      'web_crawl_status',
+      'calculate',
+    ]);
+    expect(names({ filterUnavailableSearch: true })).toEqual(['current_time', 'weather', 'calculate']);
+    expect(service.hasEnabledSearchProvider()).toBe(false);
+
+    service.updateSettings({ enabled: { firecrawl: true }, keys: { firecrawl: 'fc-key' } });
+    expect(service.hasEnabledSearchProvider()).toBe(true);
+    expect(service.hasEnabledCrawlProvider()).toBe(true);
+    const crawlTool = (createAssistantToolsExtension(service, { deferCrawl: true }).tools ?? []).find(
+      (tool) => tool.name === 'web_crawl',
+    );
+    expect(crawlTool?.deferred).toBe(true);
   });
 
   it('uses the saved city through geocoding and forecast endpoints', async () => {

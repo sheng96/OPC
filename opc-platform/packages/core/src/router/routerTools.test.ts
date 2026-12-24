@@ -497,4 +497,62 @@ describe('ask_user 问题卡片', () => {
     const result = await run(registry, 'ask_user', { question: '在吗？' });
     expect(result.output[0]?.text).toContain('没有可以挂靠的线');
   });
+
+  it('open_line_of_work 与 continue_line 将 tool_hints 透传为 contract.toolHints / toolHints', async () => {
+    const openedContracts: unknown[] = [];
+    const continuedInputs: unknown[] = [];
+    const registry = createRegistry();
+    registry.install(
+      createRouterTools({
+        openLine: (input) => {
+          openedContracts.push(input.contract);
+          return { ok: true, threadId: 'th-hints', workerId: 'w-hints', taskId: 'task-hints' };
+        },
+        continueLine: async (input) => {
+          continuedInputs.push(input);
+          return {
+            ok: true,
+            threadId: input.threadId,
+            taskId: 'task-cont',
+            workerId: 'w-hints',
+            mode: input.mode,
+          };
+        },
+        reply: () => undefined,
+        recall: () => '',
+        lines: () => [],
+        steerLine: async () => ({ ok: true, live: 0, queued: 0 }),
+        askUser: () => ({ ok: true }),
+        closeLine: () => ({ ok: true }),
+        remember: async () => ({ ok: true }),
+        forget: async () => ({ ok: true }),
+        recallMemory: async () => ({ ok: true, items: [] }),
+      }),
+    );
+
+    await run(registry, 'open_line_of_work', {
+      title: '排查 PR',
+      contract: {
+        objective: '检查 PR #12 改动',
+        deliverable: '评审结论',
+        tool_hints: ['github', 'mcp:notion'],
+      },
+    });
+    expect(openedContracts[0]).toMatchObject({
+      objective: '检查 PR #12 改动',
+      toolHints: ['github', 'mcp:notion'],
+    });
+    expect((openedContracts[0] as Record<string, unknown>).tool_hints).toBeUndefined();
+
+    await run(registry, 'continue_line', {
+      thread_id: 'th-hints',
+      instruction: '再查一下飞书文档',
+      mode: 'append',
+      tool_hints: ['mcp:feishu'],
+    });
+    expect(continuedInputs[0]).toMatchObject({
+      threadId: 'th-hints',
+      toolHints: ['mcp:feishu'],
+    });
+  });
 });
