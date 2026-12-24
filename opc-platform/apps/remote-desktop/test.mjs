@@ -29,6 +29,13 @@ const entry = await readFile(resolve(here, '../renderer/src/main.tsx'), 'utf8');
 assert.ok(entry.includes('<RemoteDesktopRoot />')); assert.ok(!entry.includes('bootstrap()')); assert.ok(!entry.includes('isRemoteDesktop'));
 const builder = await readFile(resolve(root, 'electron-builder.yml'), 'utf8');
 assert.ok(builder.includes('app: apps/remote-desktop/dist')); assert.ok(builder.includes('output: release/remote-desktop')); assert.ok(builder.includes('npmRebuild: false')); assert.ok(!builder.includes('resources/ocr'));
+// 打包清单必须覆盖全部主进程模块，避免新增 .cjs 后安装包启动即报 Cannot find module。
+const builderFiles = builder.split('files:')[1].split('assets/')[0];
+const { readdir } = await import('node:fs/promises');
+for (const name of await readdir(here)) {
+  if (!name.endsWith('.cjs')) continue;
+  assert.ok(builderFiles.includes("'*.cjs'") || builderFiles.includes(`'${name}'`), `${name} 未进入安装包清单`);
+}
 await build({ configFile: false, resolve: { preserveSymlinks: true }, build: { ssr: true, outDir: out, emptyOutDir: true, rollupOptions: { input: resolve(here, '../renderer/src/remote/desktopRpcTransport.checks.ts'), output: { entryFileNames: 'checks.mjs' } } }, logLevel: 'warn' });
 const { runDesktopTransportChecks } = await import(pathToFileURL(resolve(out, 'checks.mjs')).href);
 console.log(await runDesktopTransportChecks());
@@ -64,16 +71,6 @@ assert.equal(policy.resolveInstallMode({ platform: 'win32', packaged: false }), 
 assert.deepEqual(policy.sanitizeUpdatePrefs({ autoCheck: 'x', skippedVersion: ' 0.1.2 ', remindAfter: 'later' }), { autoCheck: true, skippedVersion: '0.1.2', remindAfter: null });
 console.log('Desktop update policy checks passed.');
 
-assert.ok(builder.includes("'shortcuts.cjs'"));
-assert.ok(builder.includes("'wallpaper.cjs'"));
-assert.ok(builder.includes("'tray.cjs'"));
-assert.ok(builder.includes("'favicon.cjs'"));
-assert.ok(builder.includes("'files.cjs'"));
-assert.ok(builder.includes("'browserCapability.cjs'"));
-assert.ok(builder.includes("'cdpBrowserCapability.cjs'"));
-assert.ok(builder.includes("'browserDetect.cjs'"));
-assert.ok(builder.includes("'managedBrowserCapability.cjs'"));
-assert.ok(builder.includes("'localCapabilities.cjs'"));
 assert.ok(builder.includes("assets/**/*"));
 const preloadSource = await readFile(resolve(here, 'preload.cjs'), 'utf8');
 assert.ok(preloadSource.includes('remote-local:invoke'));

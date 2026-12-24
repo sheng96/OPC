@@ -8,20 +8,7 @@ directories:
 npmRebuild: false
 asar: true
 files:
-  - 'main.cjs'
-  - 'preload.cjs'
-  - 'updater.cjs'
-  - 'updatePolicy.cjs'
-  - 'shortcuts.cjs'
-  - 'wallpaper.cjs'
-  - 'tray.cjs'
-  - 'favicon.cjs'
-  - 'files.cjs'
-  - 'browserCapability.cjs'
-  - 'cdpBrowserCapability.cjs'
-  - 'browserDetect.cjs'
-  - 'managedBrowserCapability.cjs'
-  - 'localCapabilities.cjs'
+  - '*.cjs'
   - 'assets/**/*'
   - 'ui/**/*'
   - '!**/node_modules/**'
