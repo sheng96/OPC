@@ -904,6 +904,8 @@
       "default": "Default model",
       "models": "Models",
       "modelsHint": "context window drives compaction",
+      "contextUnset": "Fill in",
+      "contextEditHint": "Click to fill in the context window in tokens; saved with the Save button",
       "context": "Context window",
       "current": "default",
       "setDefault": "Set default",

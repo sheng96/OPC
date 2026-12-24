@@ -38,7 +38,12 @@ import {
 } from '../kit';
 import { AddProviderDialog } from './AddProviderDialog';
 import { AuthLoginPanel } from './AuthLoginPanel';
-import { buildLlmProviders, OTHER_GROUP, type DisplayProvider } from './llmProviders';
+import {
+  buildLlmProviders,
+  draftContextWindow,
+  OTHER_GROUP,
+  type DisplayProvider,
+} from './llmProviders';
 import { summarizePricingApply } from './pricingNotice';
 import { ProviderIconDialog, type ProviderIconChoice } from './ProviderIconDialog';
 
@@ -183,6 +188,8 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
   const [addOpen, setAddOpen] = useState(false);
   const [priceDraft, setPriceDraft] = useState<Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>>({});
   const [apiDraft, setApiDraft] = useState<Record<string, string>>({});
+  const [contextDraft, setContextDraft] = useState<Record<string, string>>({});
+  const [editingContextId, setEditingContextId] = useState<string | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [customModel, setCustomModel] = useState(EMPTY_MODEL_DRAFT);
   const [customApiTouched, setCustomApiTouched] = useState(false);
@@ -388,6 +395,8 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
     setModelNotice(null);
     setPriceDraft({});
     setApiDraft({});
+    setContextDraft({});
+    setEditingContextId(null);
     setSaveError(null);
     setSavedNotice(false);
     setIconDialogOpen(false);
@@ -411,6 +420,8 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
     setModelNotice(null);
     setPriceDraft({});
     setApiDraft({});
+    setContextDraft({});
+    setEditingContextId(null);
     setSaveError(null);
     setSavedNotice(false);
     setIconDialogOpen(false);
@@ -521,6 +532,7 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
     Boolean(selectedConfig?.isCustom) && iconDraft !== (selectedConfig?.icon ?? '');
   const pricesDirty = Object.keys(priceDraft).length > 0;
   const apisDirty = Object.keys(apiDraft).length > 0;
+  const contextsDirty = Object.keys(contextDraft).length > 0;
   const dirty =
     keyDirty ||
     baseUrlDirty ||
@@ -528,6 +540,7 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
     iconDirty ||
     pricesDirty ||
     apisDirty ||
+    contextsDirty ||
     (customOpen && customRowFilled);
 
   const cancelCustomModel = () => {
@@ -545,6 +558,8 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
     setIconDialogOpen(false);
     setPriceDraft({});
     setApiDraft({});
+    setContextDraft({});
+    setEditingContextId(null);
     setCustomOpen(false);
     setCustomModel(EMPTY_MODEL_DRAFT);
     setCustomApiTouched(false);
@@ -607,6 +622,13 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
         await bridge.setModelPricing(selected.id, modelId, price);
       }
       setPriceDraft({});
+      for (const [modelId, value] of Object.entries(contextDraft)) {
+        const tokens = Math.round(Number(value.trim()));
+        if (!Number.isFinite(tokens) || tokens <= 0) continue;
+        await bridge.setModelContext(selected.id, modelId, tokens);
+      }
+      setContextDraft({});
+      setEditingContextId(null);
       if (customOpen && customModel.id.trim()) {
         const contextWindow = Number(customModel.contextWindow);
         const resolvedApi =
@@ -1310,6 +1332,13 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
                               {filteredChatModels.map((model) => {
                                 const price = priceOf(model);
                                 const priceDirty = Boolean(priceDraft[model.id]);
+                                const contextDirty = contextDraft[model.id] !== undefined;
+                                const storedContext =
+                                  storedById.get(model.id)?.contextWindow || model.contextWindow;
+                                const contextWindow = draftContextWindow(
+                                  contextDraft[model.id],
+                                  storedContext,
+                                );
                                 const currentApi = apiOf(model);
                                 const savedApi = storedById.get(model.id)?.api ?? model.api ?? selectedProviderApi;
                                 const apiDirty = Boolean(apiDraft[model.id]);
@@ -1405,9 +1434,71 @@ export function LlmPage({ initialProviderId }: { initialProviderId?: string } = 
                                       )}
                                     </td>
                                     <td className="px-1 py-1.5 text-right font-mono text-xs text-ink-tertiary">
-                                      {model.contextWindow
-                                        ? formatContext(Math.round(model.contextWindow / 1000))
-                                        : '—'}
+                                      {editingContextId === model.id ? (
+                                        <input
+                                          autoFocus
+                                          data-testid="llm-model-context-input"
+                                          aria-label={`${model.id} ${t('settings.llm.col.context')}`}
+                                          inputMode="numeric"
+                                          placeholder="128000"
+                                          value={contextDraft[model.id] ?? String(storedContext ?? '')}
+                                          onChange={(event) => {
+                                            setSavedNotice(false);
+                                            const next = event.target.value;
+                                            setContextDraft((previous) => ({
+                                              ...previous,
+                                              [model.id]: next,
+                                            }));
+                                          }}
+                                          onBlur={() => {
+                                            // 空值等于放弃修改，避免留下一个不会落库的脏草稿。
+                                            if (!contextDraft[model.id]?.trim()) {
+                                              setContextDraft((previous) => {
+                                                const next = { ...previous };
+                                                delete next[model.id];
+                                                return next;
+                                              });
+                                            }
+                                            setEditingContextId((current) =>
+                                              current === model.id ? null : current,
+                                            );
+                                          }}
+                                          onKeyDown={(event) => {
+                                            if (event.key === 'Enter') {
+                                              event.preventDefault();
+                                              event.currentTarget.blur();
+                                            }
+                                            if (event.key === 'Escape') {
+                                              setContextDraft((previous) => {
+                                                const next = { ...previous };
+                                                delete next[model.id];
+                                                return next;
+                                              });
+                                              setEditingContextId(null);
+                                            }
+                                          }}
+                                          className="h-6 w-full rounded border border-accent bg-surface px-1 text-right font-mono text-2xs text-ink outline-none"
+                                        />
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          data-testid="llm-model-context"
+                                          disabled={!enabled}
+                                          title={t('settings.llm.contextEditHint')}
+                                          aria-label={`${model.id} ${t('settings.llm.col.context')}`}
+                                          onClick={() => setEditingContextId(model.id)}
+                                          className={cn(
+                                            'w-full truncate rounded px-1 py-0.5 text-right font-mono text-xs transition-colors hover:bg-ink/5 disabled:cursor-not-allowed disabled:opacity-45',
+                                            contextDirty
+                                              ? 'border border-accent text-ink'
+                                              : 'border border-transparent text-ink-tertiary hover:text-ink',
+                                          )}
+                                        >
+                                          {contextWindow
+                                            ? formatContext(Math.round(contextWindow / 1000))
+                                            : t('settings.llm.contextUnset')}
+                                        </button>
+                                      )}
                                     </td>
                                     {priceFields.map((field) => (
                                       <td key={field} className="px-1 py-1.5">

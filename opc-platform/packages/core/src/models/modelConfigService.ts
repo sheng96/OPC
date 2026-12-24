@@ -549,7 +549,7 @@ export class ModelConfigService {
           // whatever the user/previous refresh already knew.
           vision: previous.vision ?? builtin?.vision,
           reasoning: previous.reasoning ?? builtin?.reasoning,
-          contextWindow: previous.contextWindow || builtin?.contextWindow,
+          contextWindow: previous.contextWindow || builtin?.contextWindow || model.contextWindow,
           ...builtinPrice,
         };
       }
@@ -559,7 +559,7 @@ export class ModelConfigService {
         ...(catalogEntry?.api ? { api: catalogEntry.api } : {}),
         vision: model.vision ?? catalogEntry?.vision ?? builtin?.vision,
         reasoning: model.reasoning ?? catalogEntry?.reasoning ?? builtin?.reasoning,
-        contextWindow: model.contextWindow ?? catalogEntry?.contextWindow ?? builtin?.contextWindow,
+        contextWindow: catalogEntry?.contextWindow ?? builtin?.contextWindow ?? model.contextWindow,
         ...builtinPrice,
       };
     });

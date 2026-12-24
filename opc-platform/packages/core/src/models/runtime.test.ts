@@ -54,6 +54,26 @@ describe('ModelRuntime.testProvider', () => {
   });
 });
 
+describe('ModelRuntime.testProvider 上下文长度', () => {
+  it('reads declared context_length and ignores junk values', async () => {
+    const result = await runtimeWith({
+      data: [
+        { id: 'declared', context_length: 262144 },
+        { id: 'too-small', context_length: 128 },
+        { id: 'junk', context_length: '262144' },
+        { id: 'missing' },
+      ],
+    }).testProvider(baseConfig);
+
+    expect(result.models?.map((model) => [model.id, model.contextWindow])).toEqual([
+      ['declared', 262_144],
+      ['junk', undefined],
+      ['missing', undefined],
+      ['too-small', 1024],
+    ]);
+  });
+});
+
 describe('ModelRuntime.createModels', () => {
   it('falls back to the built-in definition so existing rows gain vision', async () => {
     const config: ProviderConfig = {

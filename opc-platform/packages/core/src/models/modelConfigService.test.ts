@@ -102,6 +102,38 @@ describe('ModelConfigService.refreshModels', () => {  it('merges the fetched ids
   });
 });
 
+describe('ModelConfigService.refreshModels 上下文长度', () => {
+  it('adopts the context window the provider reports for unknown ids but keeps manual values', async () => {
+    service.saveProvider({
+      id: 'custom-relay',
+      name: 'Custom relay',
+      baseUrl: 'https://relay.test/v1',
+      api: 'openai-completions',
+      isCustom: true,
+    });
+    service.setModels('custom-relay', [
+      { id: 'relay-a', name: 'Relay A', capability: 'chat', contextWindow: 32_000 },
+    ]);
+
+    service.runtime.testProvider = async () => ({
+      ok: true,
+      message: 'ok',
+      models: [
+        { id: 'relay-a', name: 'relay-a', capability: 'chat', contextWindow: 128_000 },
+        { id: 'relay-b', name: 'relay-b', capability: 'chat', contextWindow: 200_000 },
+        { id: 'relay-c', name: 'relay-c', capability: 'chat' },
+      ],
+    });
+
+    const result = await service.refreshModels('custom-relay');
+    const models = result.providers.find((entry) => entry.id === 'custom-relay')?.models ?? [];
+
+    expect(models.find((model) => model.id === 'relay-a')?.contextWindow).toBe(32_000);
+    expect(models.find((model) => model.id === 'relay-b')?.contextWindow).toBe(200_000);
+    expect(models.find((model) => model.id === 'relay-c')?.contextWindow).toBeUndefined();
+  });
+});
+
 describe('ModelConfigService.setModels', () => {
   it('keeps capability flags, api and cache prices', () => {
     service.saveProvider({

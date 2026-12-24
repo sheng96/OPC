@@ -40,6 +40,8 @@ interface ListedModel {
   /** Some gateways report a capability flag instead. */
   capabilities?: { vision?: boolean };
   supports_vision?: boolean;
+  /** OpenRouter 系网关在 /models 里报的上下文长度（tokens）。 */
+  context_length?: unknown;
 }
 
 /** The subset of pi's built-in model definition we fall back to. */
@@ -346,14 +348,18 @@ export class ModelRuntime {
       const payload = (await response.json()) as { data?: ListedModel[] };
       const models = (payload.data ?? [])
         .filter((entry): entry is ListedModel & { id: string } => typeof entry.id === 'string')
-        .map<ModelOption>((entry) => ({
-          id: entry.id,
-          name: entry.id,
-          capability: 'chat',
-          // Capability hints are optional and provider-specific; only trust an
-          // explicit declaration, otherwise leave it unknown (undefined).
-          ...(declaresVision(entry) ? { vision: true } : {}),
-        }))
+        .map<ModelOption>((entry) => {
+          const contextWindow = readListedContextWindow(entry);
+          return {
+            id: entry.id,
+            name: entry.id,
+            capability: 'chat',
+            ...(contextWindow !== undefined ? { contextWindow } : {}),
+            // Capability hints are optional and provider-specific; only trust an
+            // explicit declaration, otherwise leave it unknown (undefined).
+            ...(declaresVision(entry) ? { vision: true } : {}),
+          };
+        })
         .sort((a, b) => a.id.localeCompare(b.id));
 
       return {
@@ -639,6 +645,13 @@ function declaresVision(entry: ListedModel): boolean {
     modalities?.includes('image') === true ||
     entry.architecture?.modality?.includes('image') === true
   );
+}
+
+/** 服务商在 /models 里自报的上下文长度；不报就留空，不按模型名猜。 */
+function readListedContextWindow(entry: ListedModel): number | undefined {
+  const value = entry.context_length;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.min(10_000_000, Math.max(1024, Math.round(value)));
 }
 
 /** Built-in definitions for a provider, or `[]` for custom/unknown providers. */

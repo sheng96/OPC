@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogModel, CatalogProvider, ModelOption, ProviderConfig } from '@opc/shared/domain';
-import { buildLlmProviders } from './llmProviders';
+import { buildLlmProviders, draftContextWindow } from './llmProviders';
 
 const chatModel = (over: Partial<CatalogModel> = {}): CatalogModel => ({
   id: 'gpt-5.5',
@@ -238,5 +238,16 @@ describe('buildLlmProviders', () => {
     expect(entries.find((entry) => entry.id === 'openai-codex')?.supportsOauth).toBe(true);
     expect(entries.find((entry) => entry.id === 'deepseek')?.supportsOauth).toBe(false);
     expect(entries.find((entry) => entry.id === 'custom-relay')?.supportsOauth).toBe(false);
+  });
+});
+
+describe('draftContextWindow', () => {
+  it('takes a positive token count from the draft and ignores half-typed values', () => {
+    expect(draftContextWindow('128000', 64_000)).toBe(128_000);
+    expect(draftContextWindow(' 200000 ', undefined)).toBe(200_000);
+    expect(draftContextWindow('', 64_000)).toBe(64_000);
+    expect(draftContextWindow('abc', 64_000)).toBe(64_000);
+    expect(draftContextWindow('0', 64_000)).toBe(64_000);
+    expect(draftContextWindow(undefined, 64_000)).toBe(64_000);
   });
 });

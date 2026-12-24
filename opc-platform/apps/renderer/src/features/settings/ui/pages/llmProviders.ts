@@ -179,3 +179,14 @@ export function buildLlmProviders(
 
   return [...fromCatalog, ...custom];
 }
+
+/** 草稿里填了合法 token 数就按草稿显示，否则回落到已保存/目录的值。 */
+export function draftContextWindow(
+  draft: string | undefined,
+  fallback: number | undefined,
+): number | undefined {
+  if (draft === undefined) return fallback;
+  const tokens = Math.round(Number(draft.trim()));
+  if (draft.trim() === '' || !Number.isFinite(tokens) || tokens <= 0) return fallback;
+  return tokens;
+}
