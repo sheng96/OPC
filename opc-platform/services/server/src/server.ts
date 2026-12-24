@@ -32,6 +32,7 @@ import { configureMcpAuth } from '@opc/core/mcp/connection';
 import { configureMcpSecrets } from '@opc/core/mcp/secrets';
 import { readMcpConfig } from '@opc/core/mcp/config';
 import { pathsFor } from '@opc/core/appPaths';
+import { createLogger, initLogging } from '@opc/core/logging/logger';
 import { connectAssistant, createMemoryReflector, openWorkerLine, seedExecutor } from '@opc/core/assistantRuntime';
 
 import { ChatService } from '@opc/core/chat/chatService';
@@ -111,6 +112,12 @@ async function start() {
   for (const dir of [appPaths.userData, appPaths.workspaceDir, appPaths.agentsDir, appPaths.artifactsDir, appPaths.logsDir]) {
     mkdirSync(dir, { recursive: true });
   }
+  const logging = initLogging({ dir: appPaths.logsDir, fileName: 'server.log' });
+  const log = createLogger('server');
+  log.info('服务启动', { version, dataDir: config.dir, port: config.port, logFile: logging.filePath });
+  process.on('unhandledRejection', (reason) => {
+    log.error('未处理的 Promise 拒绝', { error: reason });
+  });
   const db = openCompanyDatabase(appPaths.database);
   const check = db.prepare("SELECT value FROM app_setting WHERE key = 'server.key_check'").get() as { value: string } | undefined;
   if (check) {
@@ -622,6 +629,7 @@ async function start() {
   async function shutdown() {
     if (closing) return;
     closing = true;
+    log.info('收到退出信号，开始收尾');
     setTimeout(() => process.exit(1), 12_000).unref();
     clearTimeout(retry);
     if (watchdogIdleTimer) { clearTimeout(watchdogIdleTimer); watchdogIdleTimer = null; }

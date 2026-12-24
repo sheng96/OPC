@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createLogger } from '@opc/core/logging/logger';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,8 @@ const REF_RE = /^e\d+$/;
 const MAX_URL_LENGTH = 2048;
 const MAX_TEXT_INPUT = 4000;
 const MAX_TRANSFER_BYTES = 12 * 1024 * 1024;
+
+const log = createLogger('browser');
 
 export function normalizeBrowserUrl(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('请提供要打开的网址');
@@ -436,6 +439,7 @@ export function createServerBrowserCapability(options: ServerBrowserCapabilityOp
 
   const doLaunch = async (): Promise<BrowserSession> => {
     const executable = resolveExecutable();
+    log.info('启动服务端无头浏览器', { executable, userDataDir });
     fs.mkdirSync(userDataDir, { recursive: true });
     const args = [
       '--headless=new',

@@ -7,6 +7,7 @@ const { createMainWindowTray } = require('./tray.cjs');
 const { createFaviconService } = require('./favicon.cjs');
 const { createFileService } = require('./files.cjs');
 const { createLocalCapabilityService } = require('./localCapabilities.cjs');
+const desktopLogging = require('./logging.cjs');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
 app.setName('Buddy Remote');
@@ -15,6 +16,10 @@ const smoke = process.argv.includes('--remote-smoke');
 const userData = smoke ? mkdtempSync(path.join(app.getPath('temp'), 'buddy-check-')) : path.join(app.getPath('appData'), 'Buddy Remote');
 mkdirSync(userData, { recursive: true });
 app.setPath('userData', userData);
+const logFile = desktopLogging.init({ dir: path.join(userData, 'logs'), fileName: 'desktop.log' });
+const log = desktopLogging.createLogger('desktop');
+process.on('uncaughtException', (error) => log.error('主进程未捕获异常', { error }));
+process.on('unhandledRejection', (reason) => log.error('主进程未处理 Promise 拒绝', { error: reason }));
 registerWallpaperScheme();
 
 const assetPath = name => path.join(__dirname, 'assets', name);
@@ -58,8 +63,20 @@ function openWindow() {
   mainWindow = win;
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.on('console-message', (_event, details) => {
+    if (smoke) {
+      console.log('renderer:', details.message);
+      return;
+    }
+    const level = details.level;
+    const isError = level === 'error' || level === 3;
+    const isWarning = level === 'warning' || level === 2;
+    if (!isError && !isWarning) return;
+    const text = `${details.message} (${details.sourceId ?? ''}:${details.lineNumber ?? 0})`;
+    if (isError) log.error(text);
+    else log.warn(text);
+  });
   if (smoke) {
-    win.webContents.on('console-message', (_event, details) => console.log('renderer:', details.message));
     win.webContents.on('did-fail-load', (_event, code, description) => console.error('load failed:', code, description));
     win.webContents.on('render-process-gone', (_event, details) => console.error('renderer gone:', details));
     const timer = setTimeout(() => app.exit(1), 20000);
@@ -100,6 +117,7 @@ function attachWindowState(win) {
 }
 
 app.whenReady().then(() => {
+  log.info('桌面客户端启动', { version: app.getVersion(), userData, logFile: logFile.filePath });
   const ownWindow = event => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || event.senderFrame !== event.sender.mainFrame) throw new Error('Unauthorized local window request');

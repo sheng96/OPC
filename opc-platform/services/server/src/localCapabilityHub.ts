@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { encodeDesktopValue } from '@opc/shared/desktopTransport';
+import { createLogger } from '@opc/core/logging/logger';
 import type { LocalCapabilityBrowserApprovalCategory } from '@opc/shared/localCapabilities';
 import {
   LocalCapabilityApprovalRequiredError,
@@ -16,6 +17,8 @@ export interface LocalCapabilityGateway {
   sendDeviceEvent(deviceId: string, topic: 'server:event', payload: unknown): void;
   listConnectedDevices(): LocalCapabilityDevice[];
 }
+
+const log = createLogger('capability');
 
 interface PendingCall {
   resolve: (value: unknown) => void;
@@ -50,15 +53,32 @@ export class LocalCapabilityHub {
     const target = desktopDevices.at(-1);
     if (target) {
       try {
+        log.info('本机能力交由桌面客户端执行', {
+          capability: input.capability,
+          action: input.action,
+          deviceId: target.deviceId,
+          deviceName: target.deviceName,
+        });
         return await this.invokeDesktop(target.deviceId, input);
       } catch (error) {
         if (this.options.fallback && shouldFallbackToServer(error)) {
+          log.info('客户端未开启该能力，改由服务端执行', {
+            capability: input.capability,
+            action: input.action,
+            reason: error instanceof Error ? error.message : String(error),
+          });
           return this.options.fallback.invoke(input);
         }
         throw error;
       }
     }
-    if (this.options.fallback) return this.options.fallback.invoke(input);
+    if (this.options.fallback) {
+      log.info('没有在线桌面客户端，改由服务端执行', {
+        capability: input.capability,
+        action: input.action,
+      });
+      return this.options.fallback.invoke(input);
+    }
     throw new Error('没有已连接的桌面客户端，无法调用本机能力');
   }
 

@@ -147,3 +147,9 @@ pnpm mobile:apk:android
 本机测试服务器后端时可用 `npm rebuild better-sqlite3` 为 Node 构建 SQLite，再运行 `pnpm server:check`、`pnpm server:test` 和 `pnpm server:smoke`。测试使用临时目录、回环地址和模拟模型，覆盖配对审批、加密 RPC、附件上传、模型响应、重启重连、计划及历史恢复和设备撤销。SQLite 属于服务器 Node 后端，客户端不需要 Electron SQLite ABI 或离线 OCR 资源。
 
 服务面向个人多设备共用同一工作区。只有上传的文件会发送到服务器。各设备没有独立的数据空间。
+
+## 6. 运行日志
+
+服务端启动后会把 `console.warn` / `console.error` 以及自身运行信息写入数据卷的 `logs/server.log`，单文件 5 MB、保留 3 份（`server.log`、`server.log.1`、`server.log.2`），可用 `docker compose exec buddy tail -n 200 /data/logs/server.log` 查看，容器 stdout 只保留启动横幅与告警。日志级别通过 `.env` 的 `BUDDY_LOG_LEVEL` 调整：`debug`、`info`（默认，含本机能力路由、服务端无头浏览器启动等）、`warn`、`error` 或 `silent`。日志会自动脱敏常见的 `sk-` 密钥、`Bearer` 令牌与 `apiKey/token/secret/password` 字段。
+
+Buddy Remote 桌面客户端把主进程告警、渲染进程 `console.warn/error` 与启动信息写到用户数据目录下的 `logs/desktop.log`（同样 5 MB × 3 份）：Linux 为 `~/.config/Buddy Remote/logs/`，macOS 为 `~/Library/Application Support/Buddy Remote/logs/`，Windows 为 `%APPDATA%\Buddy Remote\logs\`。任务步骤、模型调用与任务运行轨迹仍保存在 SQLite 的 `task_step`、`task_trace`、`ai_call` 等表，不在文本日志里。
