@@ -65,7 +65,9 @@ Docker 引擎拉取基础镜像 `node:22-bookworm` 和 `node:22-bookworm-slim` �
 
 ### Agent 在容器内安装依赖与访问宿主机
 
-服务容器本身就是隔离边界。`compose.yaml` 以 `root` 运行 Buddy，设置 `OPC_SANDBOX=off` 并保留 Docker 默认能力，因此 Agent 可在容器内自行执行 `apt-get update && apt-get install -y ...`、`pip install ...` 或 `npm install -g ...`，不再需要从宿主机执行 `docker exec -u0` 补装依赖。这也关闭了 Buddy 自身的 bash 与文件路径内层沙箱，只保留 Docker 容器隔离；请勿把 Docker socket 或宿主机敏感目录挂载进该容器。
+服务容器本身就是隔离边界。`compose.yaml` 以 `root` 运行 Buddy，设置 `OPC_SANDBOX=off` 并保留 Docker 默认能力，因此 Agent 可在容器内自行执行 `apt-get update && apt-get install -y ...`、`python3 -m venv` 后 `pip install ...` 或 `npm install -g ...`，不再需要从宿主机执行 `docker exec -u0` 补装依赖。这也关闭了 Buddy 自身的 bash 与文件路径内层沙箱，只保留 Docker 容器隔离；请勿把 Docker socket 或宿主机敏感目录挂载进该容器。
+
+镜像已内置 `python3`（含 `python3-venv`）、系统根证书 `ca-certificates` 与 `tzdata`，因此容器内 Python 脚本可以直接跑 https 请求，`TZ=Asia/Shanghai` 对 Node 与 Python 同时生效；未装 `pip`，安装第三方包请先建虚拟环境（Debian 12 的系统 Python 默认拒绝直接 `pip install`）。
 
 容器内安装的包会保留在容器可写层，普通 `docker compose restart` 不会丢失；执行 `docker compose up -d --build` 或重建容器后需要重新安装。需要长期固定在镜像中的依赖，请写入 `services/server/Dockerfile` 或维护自己的派生镜像。
 

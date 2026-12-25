@@ -33,10 +33,13 @@ RUN node services/server/build-mobile.mjs
 FROM node:22-bookworm-slim AS server
 WORKDIR /app
 ENV NODE_ENV=production BUDDY_DATA_DIR=/data
-# bubblewrap 用于兼容 sandbox 自检；curl 便于 Agent 排查网络。
+# bubblewrap 用于兼容 sandbox 自检；curl 便于 Agent 排查网络；
+# ca-certificates 是容器内所有 https 工具的根证书（slim 基础镜像不带）；
+# python3 供 Agent 定时脚本使用，python3-venv 用于隔离安装依赖；
+# tzdata 保证 TZ=Asia/Shanghai 在 Node 与 Python 里都生效。
 # 最终镜像以 root 运行，让 Agent 能在容器内自行安装缺失依赖。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bubblewrap curl chromium \
+    && apt-get install -y --no-install-recommends bubblewrap curl chromium ca-certificates python3 python3-venv tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data \
     && chown node:node /data
