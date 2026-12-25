@@ -36,6 +36,7 @@ await copyFile(resolve(here, 'browserDetect.cjs'), resolve(stage, 'browserDetect
 await copyFile(resolve(here, 'managedBrowserCapability.cjs'), resolve(stage, 'managedBrowserCapability.cjs'));
 await copyFile(resolve(here, 'localCapabilities.cjs'), resolve(stage, 'localCapabilities.cjs'));
 await copyFile(resolve(here, 'logging.cjs'), resolve(stage, 'logging.cjs'));
+await copyFile(resolve(here, 'singleInstance.cjs'), resolve(stage, 'singleInstance.cjs'));
 await cp(resolve(here, '../../build'), resolve(stage, 'assets'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/cmaps'), resolve(stage, 'ui/pdfjs/cmaps'), { recursive: true });
 await cp(resolve(here, '../../node_modules/pdfjs-dist/standard_fonts'), resolve(stage, 'ui/pdfjs/standard_fonts'), { recursive: true });

@@ -7,6 +7,7 @@ const { createMainWindowTray } = require('./tray.cjs');
 const { createFaviconService } = require('./favicon.cjs');
 const { createFileService } = require('./files.cjs');
 const { createLocalCapabilityService } = require('./localCapabilities.cjs');
+const { acquirePrimaryInstance } = require('./singleInstance.cjs');
 const desktopLogging = require('./logging.cjs');
 
 const { mkdirSync, mkdtempSync } = require('node:fs');
@@ -18,6 +19,16 @@ mkdirSync(userData, { recursive: true });
 app.setPath('userData', userData);
 const logFile = desktopLogging.init({ dir: path.join(userData, 'logs'), fileName: 'desktop.log' });
 const log = desktopLogging.createLogger('desktop');
+const primary = acquirePrimaryInstance({
+  app,
+  skip: smoke,
+  onSecondInstance: () => {
+    log.info('收到二次激活，聚焦已有窗口');
+    if (app.isReady()) showMainWindow();
+    else void app.whenReady().then(showMainWindow);
+  },
+});
+if (!primary) return;
 process.on('uncaughtException', (error) => log.error('主进程未捕获异常', { error }));
 process.on('unhandledRejection', (reason) => log.error('主进程未处理 Promise 拒绝', { error: reason }));
 registerWallpaperScheme();
@@ -44,6 +55,7 @@ function broadcastLocal(channel, payload) {
 
 function showMainWindow() {
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : openWindow();
+  if (process.platform === 'darwin') app.focus({ steal: true });
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
   win.focus();
@@ -256,10 +268,7 @@ app.whenReady().then(() => {
     const release = () => activeNotifications.delete(notification);
     notification.on('click', () => {
       release();
-      const target = win.isDestroyed() ? openWindow() : win;
-      if (target.isMinimized()) target.restore();
-      target.show();
-      target.focus();
+      const target = showMainWindow();
       if (conversationId) {
         if (target.webContents.isLoading()) target.webContents.once('did-finish-load', () => target.webContents.send('remote-local:notification-click', { conversationId }));
         else target.webContents.send('remote-local:notification-click', { conversationId });

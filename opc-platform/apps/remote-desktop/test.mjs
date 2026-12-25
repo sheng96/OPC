@@ -13,6 +13,7 @@ import files from './files.cjs';
 import browserCapability from './browserCapability.cjs';
 import cdpBrowserCapability from './cdpBrowserCapability.cjs';
 import localCapabilities from './localCapabilities.cjs';
+import singleInstance from './singleInstance.cjs';
 const here = import.meta.dirname;
 const out = resolve(here, '.checks');
 const root = resolve(here, '../..');
@@ -40,6 +41,46 @@ await build({ configFile: false, resolve: { preserveSymlinks: true }, build: { s
 const { runDesktopTransportChecks } = await import(pathToFileURL(resolve(out, 'checks.mjs')).href);
 console.log(await runDesktopTransportChecks());
 console.log('Remote-only entry/build/package checks passed.');
+
+const primaryEvents = [];
+const primaryApp = {
+  requestSingleInstanceLock: () => true,
+  on: (event, listener) => primaryEvents.push([event, listener]),
+  exit: (code) => assert.fail(`首实例不应退出: ${code}`),
+};
+let secondActivations = 0;
+assert.equal(singleInstance.acquirePrimaryInstance({ app: primaryApp, onSecondInstance: () => { secondActivations += 1; } }), true);
+assert.equal(primaryEvents.length, 1);
+assert.equal(primaryEvents[0][0], 'second-instance');
+primaryEvents[0][1]();
+assert.equal(secondActivations, 1);
+const secondaryExitCodes = [];
+let secondaryListenerCount = 0;
+const secondaryApp = {
+  requestSingleInstanceLock: () => false,
+  on: () => { secondaryListenerCount += 1; },
+  exit: (code) => secondaryExitCodes.push(code),
+};
+assert.equal(singleInstance.acquirePrimaryInstance({ app: secondaryApp, onSecondInstance: () => assert.fail('次实例不应接管激活') }), false);
+assert.deepEqual(secondaryExitCodes, [0]);
+assert.equal(secondaryListenerCount, 0);
+let smokeLockRequests = 0;
+assert.equal(singleInstance.acquirePrimaryInstance({
+  app: {
+    requestSingleInstanceLock: () => { smokeLockRequests += 1; return true; },
+    on: () => assert.fail('冒烟模式不应注册二次激活'),
+    exit: () => assert.fail('冒烟模式不应退出'),
+  },
+  skip: true,
+  onSecondInstance: () => assert.fail('冒烟模式不应收到二次激活'),
+}), true);
+assert.equal(smokeLockRequests, 0);
+const mainSource = await readFile(resolve(here, 'main.cjs'), 'utf8');
+assert.ok(mainSource.includes('acquirePrimaryInstance({'));
+assert.ok(mainSource.includes('if (!primary) return;'));
+const builtMain = await readFile(resolve(here, 'dist/main.cjs'), 'utf8');
+assert.ok(builtMain.includes('singleInstance.cjs'));
+console.log('Desktop single-instance checks passed.');
 
 assert.equal(policy.isDesktopReleaseTag('v0.1.2'), true);
 assert.equal(policy.isDesktopReleaseTag('android-v0.1.2'), false);
