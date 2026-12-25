@@ -68,11 +68,17 @@ export function AuthLoginPanel({
       setNotice({ text: event.text, url: event.url });
     });
 
-    void bridge.status().then((items) => {
-      if (alive) {
-        setLoggedIn(items.some((entry) => entry.providerId === providerId));
-      }
-    });
+    void bridge.status().then(
+      (items) => {
+        if (alive) {
+          setLoggedIn(items.some((entry) => entry.providerId === providerId));
+        }
+      },
+      () => {
+        // 远程模式下 auth 通道明确不支持，按未登录展示避免未处理的拒绝。
+        if (alive) setLoggedIn(false);
+      },
+    );
 
     return () => {
       alive = false;
@@ -98,6 +104,8 @@ export function AuthLoginPanel({
         setNotice(null);
         await onAuthChanged?.();
       }
+    } catch (error) {
+      setFeedback({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
       setBusy(false);
       setPromptRequest(null);
@@ -121,6 +129,8 @@ export function AuthLoginPanel({
       setNotice(null);
       setFeedback({ ok: result.ok, text: result.ok ? t('settings.auth.loggedOut') : result.message });
       await onAuthChanged?.();
+    } catch (error) {
+      setFeedback({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
       setBusy(false);
     }

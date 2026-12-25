@@ -111,9 +111,21 @@ export function StepModel() {
   }, [selected?.id, oauthSupport]);
 
   useEffect(() => {
-    void window.opc?.auth.status().then((items) => {
-      setLoggedIn(new Set(items.map((item) => item.providerId)));
-    });
+    let alive = true;
+    void window.opc?.auth
+      .status()
+      .then(
+        (items) => {
+          if (alive) setLoggedIn(new Set(items.map((item) => item.providerId)));
+        },
+        () => {
+          // 远程模式下 auth 通道明确不支持，按未登录展示避免未处理的拒绝。
+          if (alive) setLoggedIn(new Set());
+        },
+      );
+    return () => {
+      alive = false;
+    };
   }, [selected?.id]);
 
   useEffect(() => {
