@@ -8,6 +8,7 @@ import type { ThreadRepository } from '@opc/core/data/threadRepository';
 import type { RouterScheduleRepository } from '@opc/core/data/routerScheduleRepository';
 import type { TriagePolicyStore } from '@opc/core/router/triagePolicy';
 import type { ModelConfigService } from '@opc/core/models/modelConfigService';
+import type { DecisionService } from '@opc/core/models/decisionService';
 import type { BillingSettingsService } from '@opc/core/work/billingSettings';
 import type { UsageRepository } from '@opc/core/data/usageRepository';
 import type { MarkdownMemoryStore } from '@opc/core/memory/markdownMemoryStore';
@@ -33,6 +34,7 @@ export interface DesktopApiDeps {
   schedules?: Partial<RouterScheduleRepository>;
   triage?: Partial<TriagePolicyStore>;
   models?: Partial<ModelConfigService>;
+  decisions?: Partial<DecisionService>;
   billingSettings?: Partial<BillingSettingsService>;
   usage?: Partial<UsageRepository>;
   memoryStore?: Partial<MarkdownMemoryStore>;
@@ -146,6 +148,7 @@ const routes = {
   'models:setThinking': ['models', 'setThinking', 's'],
   'models:getRouterThinking': ['models', 'getRouterThinking', ''],
   'models:setRouterThinking': ['models', 'setRouterThinking', 's'],
+  'decisions:classify': ['decisions', 'classify', 'o'],
   'billing:get': ['billingSettings', 'get', ''],
   'billing:update': ['billingSettings', 'update', 'o'],
   'usage:report': ['usage', 'report', 'o'],

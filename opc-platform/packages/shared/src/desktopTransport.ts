@@ -71,6 +71,7 @@ export const DESKTOP_BUSINESS_CHANNELS = [
   'models:setThinking',
   'models:getRouterThinking',
   'models:setRouterThinking',
+  'decisions:classify',
   'billing:get',
   'billing:update',
   'usage:report',

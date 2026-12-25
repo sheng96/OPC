@@ -525,7 +525,7 @@ async function start() {
   };
   const usageExport = createUsageCsvExport((filter) => usageRepository.rowsForExport(filter as UsageFilter));
   const desktopApi = createDesktopApi({
-    chat, company, work, threads, schedules, triage, models: modelConfig, billingSettings, usage: usageRepository,
+    chat, company, work, threads, schedules, triage, models: modelConfig, decisions: shared.decisions, billingSettings, usage: usageRepository,
     artifactSave, docPreviewSave, usageExport,
     memoryStore, memoryIndex, memoryReflector, assistantTools: shared.assistantTools, runtime, realtimeFlows,
     piSkills, piExtensions, channels, observatory, watchdog: watchdogAdapter, getModelCatalog: getCatalog,

@@ -68,6 +68,23 @@ describe('desktop service forwarding', () => {
     expect(invalidateAllHarnesses).toHaveBeenCalledOnce(); expect(onModelsChanged).toHaveBeenCalledOnce();
     await expect(api.invoke({channel:'models:setModelApi',args:['provider','model',42]},'desktop')).rejects.toMatchObject({code:'INVALID_PARAMS'});
   });
+  it('registers a route for every whitelisted channel', async () => {
+    const api = createDesktopApi({});
+    for (const channel of DESKTOP_BUSINESS_CHANNELS) {
+      const outcome = await api.invoke({ channel, args: [] }, 'desktop').then(() => 'ok', (error: unknown) => (error as { code?: string }).code);
+      expect(['INVALID_PARAMS', 'SERVICE_UNAVAILABLE'], channel).toContain(outcome);
+    }
+  });
+  it('forwards decision classification for trusted desktop devices only', async () => {
+    const classify = vi.fn(async (input: unknown) => ({ ok: true, model: 'jev-1.14', answers: {}, echo: input }));
+    const api = createDesktopApi({ decisions: { classify } });
+    const input = { state: '今天下雨', questions: { rain: { type: 'bool', instructions: '是否下雨' } } };
+    expect(await api.invoke({ channel: 'decisions:classify', args: [input] }, 'desktop')).toEqual({ ok: true, model: 'jev-1.14', answers: {}, echo: input });
+    expect(classify).toHaveBeenCalledWith(input);
+    await expect(api.invoke({ channel: 'decisions:classify', args: [input] }, 'standard')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(api.invoke({ channel: 'decisions:classify', args: ['text'] }, 'desktop')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    await expect(createDesktopApi({}).invoke({ channel: 'decisions:classify', args: [input] }, 'desktop')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  });
   it('blocks filesystem attachment bypass', async () => {
     const sendMessage = vi.fn(); const api = createDesktopApi({chat:{sendMessage}});
     await expect(api.invoke({channel:'chat:sendMessage',args:[{conversationId:'c',text:'t',attachments:[{path:'/etc/passwd'}]}]},'desktop')).rejects.toMatchObject({code:'SERVICE_UNAVAILABLE'}); expect(sendMessage).not.toHaveBeenCalled();
