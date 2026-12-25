@@ -3432,14 +3432,16 @@
       "daily": "Daily",
       "weekdays": "Weekdays",
       "weekly": "Weekly",
-      "monthly": "Monthly"
+      "monthly": "Monthly",
+      "cron": "Custom"
     },
     "ruleSummary": {
       "once": "Once · {{time}}",
       "daily": "Daily · {{time}}",
       "weekdays": "Weekdays · {{time}}",
       "weekly": "Weekly ({{days}}) · {{time}}",
-      "monthly": "Monthly (Day {{day}}) · {{time}}"
+      "monthly": "Monthly (Day {{day}}) · {{time}}",
+      "cron": "Custom cron · {{expression}}"
     },
     "weekdaysShort": {
       "1": "Mon",
@@ -3488,10 +3490,11 @@
       "namePlaceholder": "e.g. Daily morning briefing, Friday wrap-up",
       "instruction": "What should happen when due",
       "instructionPlaceholder": "Describe the check-in, summary or reminder the assistant should perform…",
-      "frequency": "Repeat",
+      "frequency": "Frequency",
+      "frequencyOnce": "Once",
+      "frequencyRepeat": "Repeat",
+      "repeatMode": "Repeat mode",
       "date": "Date",
-      "today": "Today",
-      "tomorrow": "Tomorrow",
       "time": "Time",
       "dayOfMonth": "Day of month (1–31)",
       "weekdays": "Days of week",
@@ -3499,6 +3502,9 @@
       "nextPreview": "Next trigger",
       "pastWarning": "Selected date & time is in the past; pick a future time.",
       "invalidRule": "Complete the schedule date, time and repeat rule.",
+      "cronExpression": "Cron expression",
+      "cronHint": "Five fields: minute hour day month weekday; quarterly 0 9 1 1,4,7,10 *, month end 0 9 L * *.",
+      "cronNextRuns": "Next runs",
       "saveEdit": "Save changes",
       "createSubmit": "Create schedule"
     },

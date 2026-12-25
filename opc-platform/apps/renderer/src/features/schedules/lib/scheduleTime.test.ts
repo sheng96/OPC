@@ -29,19 +29,22 @@ describe('scheduleTime helpers', () => {
       now + 60_000,
     );
 
-    expect(computePreviewNextRun({ kind: 'daily', time: '09:00' }, 'UTC', now)).toBe(
+    expect(computePreviewNextRun({ kind: 'cron', expression: '0 9 * * *' }, 'UTC', now)).toBe(
       Date.UTC(2026, 1, 1, 9, 0),
     );
-    expect(computePreviewNextRun({ kind: 'weekdays', time: '09:00' }, 'UTC', now)).toBe(
+    expect(computePreviewNextRun({ kind: 'cron', expression: '0 9 * * 1-5' }, 'UTC', now)).toBe(
       Date.UTC(2026, 1, 2, 9, 0),
     );
     expect(
-      computePreviewNextRun({ kind: 'weekly', time: '17:00', daysOfWeek: [5] }, 'UTC', now),
+      computePreviewNextRun({ kind: 'cron', expression: '0 17 * * 5' }, 'UTC', now),
     ).toBe(Date.UTC(2026, 1, 6, 17, 0));
 
-    // Feb 2026 has 28 days, so dayOfMonth=31 clamps cleanly to Feb 28.
+    // 31 日在短月直接跳过；月末用 L 表示，2 月落到 28 日。
     expect(
-      computePreviewNextRun({ kind: 'monthly', time: '08:00', dayOfMonth: 31 }, 'UTC', now),
+      computePreviewNextRun({ kind: 'cron', expression: '0 8 31 * *' }, 'UTC', now),
+    ).toBe(Date.UTC(2026, 2, 31, 8, 0));
+    expect(
+      computePreviewNextRun({ kind: 'cron', expression: '0 8 L * *' }, 'UTC', now),
     ).toBe(Date.UTC(2026, 1, 28, 8, 0));
   });
 
@@ -89,7 +92,7 @@ describe('scheduleTime helpers', () => {
       id: 's1',
       title: 'Daily brief',
       instruction: 'Check daily brief',
-      rule: { kind: 'daily', time: '09:00' },
+      rule: { kind: 'cron', expression: '0 9 * * *' },
       timezone: 'UTC',
       status: 'active',
       nextRunAt: Date.UTC(2026, 5, 10, 9, 0),

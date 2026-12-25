@@ -7,14 +7,19 @@ import { Select } from '@/shared/ui/Select';
 import {
   buildTimezoneOptions,
   computePreviewNextRun,
+  cronNextRuns,
   datePartsInZone,
   defaultOnceDateAndTime,
   defaultScheduleTimeZone,
   formatRelativeCountdown,
   formatScheduleDateTime,
-  offsetDateInput,
+  parseCronExpression,
   SCHEDULE_TEMPLATES,
+  scheduleShortcutOf,
+  shortcutToCronExpression,
   wallTimeToEpoch,
+  type ScheduleShortcut,
+  type ScheduleShortcutKind,
   type ScheduleTemplatePreset,
 } from '../lib/scheduleTime';
 
@@ -25,26 +30,77 @@ export interface ScheduleDraftSource {
   timezone: string;
 }
 
+type FormKind = 'once' | ScheduleShortcutKind | 'cron';
+
 interface FormState {
   title: string;
   instruction: string;
-  kind: RouterScheduleRule['kind'];
+  kind: FormKind;
   date: string;
   time: string;
   dayOfMonth: number;
   days: number[];
+  cron: string;
   timezone: string;
 }
 
-const RULE_KINDS: readonly RouterScheduleRule['kind'][] = [
-  'once',
-  'daily',
-  'weekdays',
-  'weekly',
-  'monthly',
-];
+const REPEAT_KINDS: readonly FormKind[] = ['daily', 'weekdays', 'weekly', 'monthly', 'cron'];
 
-const QUICK_TIMES = ['08:30', '09:00', '18:00', '21:00'] as const;
+const DEFAULT_CRON_EXPRESSION = '0 9 1 1,4,7,10 *';
+
+function formFromRule(
+  rule: RouterScheduleRule,
+  base: Pick<FormState, 'title' | 'instruction' | 'timezone'>,
+): FormState {
+  const defaultOnce = defaultOnceDateAndTime(base.timezone);
+  if (rule.kind === 'once') {
+    const parts = datePartsInZone(rule.at, base.timezone);
+    return {
+      ...base,
+      kind: 'once',
+      date: `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`,
+      time: `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`,
+      dayOfMonth: 1,
+      days: [1],
+      cron: DEFAULT_CRON_EXPRESSION,
+    };
+  }
+  const shortcut = scheduleShortcutOf(rule);
+  if (!shortcut) {
+    return {
+      ...base,
+      kind: 'cron',
+      date: defaultOnce.date,
+      time: defaultOnce.time,
+      dayOfMonth: 1,
+      days: [1],
+      cron: rule.expression,
+    };
+  }
+  return {
+    ...base,
+    kind: shortcut.kind,
+    date: defaultOnce.date,
+    time: shortcut.time,
+    dayOfMonth: shortcut.kind === 'monthly' ? shortcut.dayOfMonth : 1,
+    days: shortcut.kind === 'weekly' ? shortcut.daysOfWeek : [1],
+    cron: DEFAULT_CRON_EXPRESSION,
+  };
+}
+
+function ruleFromForm(form: FormState): RouterScheduleRule {
+  if (form.kind === 'once') {
+    return { kind: 'once', at: wallTimeToEpoch(form.date, form.time, form.timezone) };
+  }
+  if (form.kind === 'cron') return { kind: 'cron', expression: form.cron.trim() };
+  const shortcut: ScheduleShortcut =
+    form.kind === 'weekly'
+      ? { kind: 'weekly', time: form.time, daysOfWeek: form.days }
+      : form.kind === 'monthly'
+        ? { kind: 'monthly', time: form.time, dayOfMonth: form.dayOfMonth }
+        : { kind: form.kind, time: form.time };
+  return { kind: 'cron', expression: shortcutToCronExpression(shortcut) };
+}
 
 function buildInitialForm(
   editing: RouterSchedule | null,
@@ -52,44 +108,20 @@ function buildInitialForm(
 ): FormState {
   const defaultZone = defaultScheduleTimeZone();
   if (editing) {
-    const rule = editing.rule;
-    const onceParts =
-      rule.kind === 'once'
-        ? datePartsInZone(rule.at, editing.timezone)
-        : datePartsInZone(Date.now(), editing.timezone);
-    const defaultOnce = defaultOnceDateAndTime(editing.timezone);
-    return {
+    return formFromRule(editing.rule, {
       title: editing.title,
       instruction: editing.instruction,
-      kind: rule.kind,
-      date:
-        rule.kind === 'once'
-          ? `${onceParts.year}-${String(onceParts.month).padStart(2, '0')}-${String(onceParts.day).padStart(2, '0')}`
-          : defaultOnce.date,
-      time:
-        rule.kind === 'once'
-          ? `${String(onceParts.hour).padStart(2, '0')}:${String(onceParts.minute).padStart(2, '0')}`
-          : rule.time,
-      dayOfMonth: rule.kind === 'monthly' ? rule.dayOfMonth : 1,
-      days: rule.kind === 'weekly' ? rule.daysOfWeek : [1],
       timezone: editing.timezone,
-    };
+    });
   }
 
   if (seed && 'rule' in seed) {
-    const tz = seed.timezone || defaultZone;
-    const defaultOnce = defaultOnceDateAndTime(tz);
-    const rule = seed.rule;
-    return {
+    const timezone = seed.timezone || defaultZone;
+    return formFromRule(seed.rule, {
       title: seed.title,
       instruction: seed.instruction,
-      kind: rule.kind,
-      date: defaultOnce.date,
-      time: rule.kind === 'once' ? defaultOnce.time : rule.time,
-      dayOfMonth: rule.kind === 'monthly' ? rule.dayOfMonth : 1,
-      days: rule.kind === 'weekly' ? rule.daysOfWeek : [1],
-      timezone: tz,
-    };
+      timezone,
+    });
   }
 
   const defaultOnce = defaultOnceDateAndTime(defaultZone);
@@ -101,6 +133,7 @@ function buildInitialForm(
     time: seed?.time ?? defaultOnce.time,
     dayOfMonth: seed?.dayOfMonth ?? 1,
     days: seed?.days ?? [1],
+    cron: DEFAULT_CRON_EXPRESSION,
     timezone: defaultZone,
   };
 }
@@ -176,18 +209,29 @@ export function ScheduleDialog({
     [t],
   );
 
+  const cronProblem = useMemo(() => {
+    if (form.kind !== 'cron') return null;
+    try {
+      parseCronExpression(form.cron);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }, [form.kind, form.cron]);
+
+  const cronRuns = useMemo(() => {
+    if (form.kind !== 'cron' || cronProblem) return [];
+    try {
+      return cronNextRuns(form.cron, form.timezone, 3);
+    } catch {
+      return [];
+    }
+  }, [cronProblem, form.kind, form.cron, form.timezone]);
+
   const preview = useMemo(() => {
     try {
       if (form.kind === 'once' && (!form.date || !form.time)) return { nextAt: null, pastOnce: true };
-      const rule: RouterScheduleRule =
-        form.kind === 'once'
-          ? { kind: 'once', at: wallTimeToEpoch(form.date, form.time, form.timezone) }
-          : form.kind === 'weekly'
-            ? { kind: 'weekly', time: form.time, daysOfWeek: form.days }
-            : form.kind === 'monthly'
-              ? { kind: 'monthly', time: form.time, dayOfMonth: form.dayOfMonth }
-              : { kind: form.kind, time: form.time };
-      const nextAt = computePreviewNextRun(rule, form.timezone);
+      const nextAt = computePreviewNextRun(ruleFromForm(form), form.timezone);
       return {
         nextAt,
         pastOnce: form.kind === 'once' && nextAt === null,
@@ -208,18 +252,10 @@ export function ScheduleDialog({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const rule: RouterScheduleRule =
-      form.kind === 'once'
-        ? { kind: 'once', at: wallTimeToEpoch(form.date, form.time, form.timezone) }
-        : form.kind === 'weekly'
-          ? { kind: 'weekly', time: form.time, daysOfWeek: form.days }
-          : form.kind === 'monthly'
-            ? { kind: 'monthly', time: form.time, dayOfMonth: form.dayOfMonth }
-            : { kind: form.kind, time: form.time };
     await onSave({
       title: form.title,
       instruction: form.instruction,
-      rule,
+      rule: ruleFromForm(form),
       timezone: form.timezone,
     });
   };
@@ -313,17 +349,19 @@ export function ScheduleDialog({
             <div
               role="radiogroup"
               aria-label={t('schedules.dialog.frequency')}
-              className="mt-1.5 grid grid-cols-5 gap-1 rounded-xl border border-line bg-surface-muted/60 p-1"
+              className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-muted/60 p-1"
             >
-              {RULE_KINDS.map((kind) => {
-                const active = form.kind === kind;
+              {(['once', 'repeat'] as const).map((option) => {
+                const active = (form.kind === 'once') === (option === 'once');
                 return (
                   <button
-                    key={kind}
+                    key={option}
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    onClick={() => patchForm({ kind })}
+                    onClick={() =>
+                      patchForm({ kind: option === 'once' ? 'once' : form.kind === 'once' ? 'daily' : form.kind })
+                    }
                     className={cn(
                       'h-8 rounded-lg text-xs font-medium transition-all',
                       active
@@ -331,37 +369,82 @@ export function ScheduleDialog({
                         : 'text-ink-tertiary hover:text-ink',
                     )}
                   >
-                    {t(`schedules.ruleKinds.${kind}`)}
+                    {t(option === 'once' ? 'schedules.dialog.frequencyOnce' : 'schedules.dialog.frequencyRepeat')}
                   </button>
                 );
               })}
             </div>
           </div>
 
+          {form.kind === 'once' ? null : (
+            <div>
+              <span className="block text-xs font-medium text-ink-secondary">
+                {t('schedules.dialog.repeatMode')}
+              </span>
+              <div
+                role="radiogroup"
+                aria-label={t('schedules.dialog.repeatMode')}
+                className="mt-1.5 flex flex-wrap gap-1.5"
+              >
+                {REPEAT_KINDS.map((kind) => {
+                  const active = form.kind === kind;
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => patchForm({ kind })}
+                      className={cn(
+                        'h-8 rounded-lg border px-3 text-xs font-medium transition',
+                        active
+                          ? 'border-accent bg-accent-soft text-accent-ink'
+                          : 'border-line bg-surface text-ink-tertiary hover:border-line-strong hover:text-ink',
+                      )}
+                    >
+                      {t(`schedules.ruleKinds.${kind}`)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {form.kind === 'cron' ? (
+            <div>
+              <span className="block text-xs font-medium text-ink-secondary">
+                {t('schedules.dialog.cronExpression')}
+              </span>
+              <input
+                required
+                aria-label={t('schedules.dialog.cronExpression')}
+                value={form.cron}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="0 9 1 1,4,7,10 *"
+                onChange={(event) => patchForm({ cron: event.target.value })}
+                className="mt-1.5 h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 font-mono text-sm text-ink outline-none transition placeholder:text-ink-quaternary focus:border-accent focus:ring-2 focus:ring-accent/15"
+              />
+              <p className="mt-1 text-3xs text-ink-quaternary">
+                {t('schedules.dialog.cronHint')}
+              </p>
+              {cronRuns.length > 0 ? (
+                <div className="mt-2 text-3xs text-ink-tertiary">
+                  <span>{t('schedules.dialog.cronNextRuns')}</span>
+                  <ul className="mt-0.5 space-y-0.5 font-mono tabular-nums">
+                    {cronRuns.map((run) => (
+                      <li key={run}>{formatScheduleDateTime(run, form.timezone, locale)}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {form.kind === 'once' ? (
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-ink-secondary">
-                    {t('schedules.dialog.date')}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => patchForm({ date: offsetDateInput(form.timezone, 0) })}
-                      className="rounded px-1.5 py-0.5 text-3xs text-accent-ink hover:bg-accent-soft"
-                    >
-                      {t('schedules.dialog.today')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => patchForm({ date: offsetDateInput(form.timezone, 1) })}
-                      className="rounded px-1.5 py-0.5 text-3xs text-accent-ink hover:bg-accent-soft"
-                    >
-                      {t('schedules.dialog.tomorrow')}
-                    </button>
-                  </div>
-                </div>
+              <label className="block text-xs font-medium text-ink-secondary">
+                {t('schedules.dialog.date')}
                 <input
                   required
                   type="date"
@@ -370,11 +453,11 @@ export function ScheduleDialog({
                   onChange={(event) => patchForm({ date: event.target.value })}
                   className="mt-1.5 h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
                 />
-              </div>
+              </label>
             ) : null}
 
             {form.kind === 'monthly' ? (
-              <label className="text-xs font-medium text-ink-secondary">
+              <label className="block text-xs font-medium text-ink-secondary">
                 {t('schedules.dialog.dayOfMonth')}
                 <input
                   required
@@ -392,36 +475,19 @@ export function ScheduleDialog({
               </label>
             ) : null}
 
-            <div>
-              <span className="text-xs font-medium text-ink-secondary">
+            {form.kind === 'cron' ? null : (
+              <label className="block text-xs font-medium text-ink-secondary">
                 {t('schedules.dialog.time')}
-              </span>
-              <input
-                required
-                type="time"
-                aria-label={t('schedules.dialog.time')}
-                value={form.time}
-                onChange={(event) => patchForm({ time: event.target.value })}
-                className="mt-1.5 h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 font-mono text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
-              />
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {QUICK_TIMES.map((presetTime) => (
-                  <button
-                    key={presetTime}
-                    type="button"
-                    onClick={() => patchForm({ time: presetTime })}
-                    className={cn(
-                      'rounded border px-1.5 py-0.5 font-mono text-3xs transition',
-                      form.time === presetTime
-                        ? 'border-accent/40 bg-accent-soft text-accent-ink'
-                        : 'border-line text-ink-quaternary hover:border-line-strong hover:text-ink-secondary',
-                    )}
-                  >
-                    {presetTime}
-                  </button>
-                ))}
-              </div>
-            </div>
+                <input
+                  required
+                  type="time"
+                  aria-label={t('schedules.dialog.time')}
+                  value={form.time}
+                  onChange={(event) => patchForm({ time: event.target.value })}
+                  className="mt-1.5 h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 font-mono text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
+                />
+              </label>
+            )}
 
             <div className="min-w-0">
               <span className="block text-xs font-medium text-ink-secondary">
@@ -499,7 +565,7 @@ export function ScheduleDialog({
                 <AlertTriangle size={14} className="shrink-0" />
                 {preview.pastOnce
                   ? t('schedules.dialog.pastWarning')
-                  : t('schedules.dialog.invalidRule')}
+                  : (cronProblem ?? t('schedules.dialog.invalidRule'))}
               </span>
             )}
           </div>

@@ -5,7 +5,7 @@ import type {
   RouterScheduleRule,
   RouterScheduleStatus,
 } from '@opc/shared/domain';
-import { occurrenceTriageMeta } from '@opc/shared/schedules';
+import { occurrenceTriageMeta, scheduleShortcutOf } from '@opc/shared/schedules';
 import { cn } from '@/shared/lib/cn';
 import { formatScheduleDateTime } from '../lib/scheduleTime';
 
@@ -161,17 +161,21 @@ export function formatDesktopRuleLabel(
       time: formatScheduleDateTime(rule.at, timezone, locale, nowMs),
     });
   }
-  if (rule.kind === 'weekly') {
-    const days = rule.daysOfWeek
+  const shortcut = scheduleShortcutOf(rule);
+  if (!shortcut) {
+    return t('schedules.ruleSummary.cron', { expression: rule.expression });
+  }
+  if (shortcut.kind === 'weekly') {
+    const days = shortcut.daysOfWeek
       .map((day) => t(`schedules.weekdaysShort.${day}`))
       .join(locale.startsWith('zh') ? '、' : ', ');
-    return t('schedules.ruleSummary.weekly', { days, time: rule.time });
+    return t('schedules.ruleSummary.weekly', { days, time: shortcut.time });
   }
-  if (rule.kind === 'monthly') {
-    return t('schedules.ruleSummary.monthly', { day: rule.dayOfMonth, time: rule.time });
+  if (shortcut.kind === 'monthly') {
+    return t('schedules.ruleSummary.monthly', { day: shortcut.dayOfMonth, time: shortcut.time });
   }
-  if (rule.kind === 'weekdays') {
-    return t('schedules.ruleSummary.weekdays', { time: rule.time });
+  if (shortcut.kind === 'weekdays') {
+    return t('schedules.ruleSummary.weekdays', { time: shortcut.time });
   }
-  return t('schedules.ruleSummary.daily', { time: rule.time });
+  return t('schedules.ruleSummary.daily', { time: shortcut.time });
 }

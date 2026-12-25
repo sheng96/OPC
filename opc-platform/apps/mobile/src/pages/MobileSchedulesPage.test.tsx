@@ -45,7 +45,7 @@ describe('MobileSchedules serene journal UI & parity components', () => {
       id: 'sched-1',
       title: '月度财务汇总',
       instruction: '导出本月报销单并核对预算执行率。',
-      rule: { kind: 'monthly', time: '09:30', dayOfMonth: 15 },
+      rule: { kind: 'cron', expression: '30 9 15 * *' },
       timezone: 'Asia/Shanghai',
       status: 'active',
       nextRunAt: nowMs + 90 * 60_000,
@@ -88,7 +88,7 @@ describe('MobileSchedules serene journal UI & parity components', () => {
       id: 'sched-detail',
       title: '每日行业早报',
       instruction: '检索近 24 小时行业动态并总结三条核心趋势。',
-      rule: { kind: 'daily', time: '08:30' },
+      rule: { kind: 'cron', expression: '30 8 * * *' },
       timezone: 'Asia/Shanghai',
       status: 'active',
       nextRunAt: nowMs + 3_600_000,
@@ -139,7 +139,7 @@ describe('MobileSchedules serene journal UI & parity components', () => {
           id: 'sched-2',
           title: '每月盘点',
           instruction: '梳理库存状态',
-          rule: { kind: 'monthly', time: '10:00', dayOfMonth: 30 },
+          rule: { kind: 'cron', expression: '0 10 30 * *' },
           timezone: 'Asia/Shanghai',
           status: 'active',
           nextRunAt: Date.now() + 3_600_000,
@@ -208,34 +208,34 @@ describe('MobileSchedules serene journal UI & parity components', () => {
 
   it('localizes schedule rules and entire Schedules views in en-US', () => {
     const nowMs = Date.UTC(2026, 5, 10, 8, 0);
-    expect(describeScheduleRule({ kind: 'daily', time: '08:30' }, 'UTC', 'en-US', nowMs)).toBe(
+    expect(describeScheduleRule({ kind: 'cron', expression: '30 8 * * *' }, 'UTC', 'en-US', nowMs)).toBe(
       'Daily 08:30',
     );
-    expect(describeScheduleRule({ kind: 'weekdays', time: '18:00' }, 'UTC', 'en-US', nowMs)).toBe(
+    expect(describeScheduleRule({ kind: 'cron', expression: '0 18 * * 1-5' }, 'UTC', 'en-US', nowMs)).toBe(
       'Weekdays 18:00',
     );
     expect(
       describeScheduleRule(
-        { kind: 'weekly', time: '09:00', daysOfWeek: [1, 3, 5] },
+        { kind: 'cron', expression: '0 9 * * 1,3,5' },
         'UTC',
         'en-US',
         nowMs,
       ),
     ).toBe('Weekly Mon, Wed, Fri 09:00');
     expect(
-      describeScheduleRule({ kind: 'monthly', time: '09:00', dayOfMonth: 1 }, 'UTC', 'en-US', nowMs),
+      describeScheduleRule({ kind: 'cron', expression: '0 9 1 * *' }, 'UTC', 'en-US', nowMs),
     ).toBe('Monthly 1st 09:00');
     expect(
-      describeScheduleRule({ kind: 'monthly', time: '09:00', dayOfMonth: 2 }, 'UTC', 'en-US', nowMs),
+      describeScheduleRule({ kind: 'cron', expression: '0 9 2 * *' }, 'UTC', 'en-US', nowMs),
     ).toBe('Monthly 2nd 09:00');
     expect(
-      describeScheduleRule({ kind: 'monthly', time: '09:00', dayOfMonth: 3 }, 'UTC', 'en-US', nowMs),
+      describeScheduleRule({ kind: 'cron', expression: '0 9 3 * *' }, 'UTC', 'en-US', nowMs),
     ).toBe('Monthly 3rd 09:00');
     expect(
-      describeScheduleRule({ kind: 'monthly', time: '09:00', dayOfMonth: 11 }, 'UTC', 'en-US', nowMs),
+      describeScheduleRule({ kind: 'cron', expression: '0 9 11 * *' }, 'UTC', 'en-US', nowMs),
     ).toBe('Monthly 11th 09:00');
     expect(
-      describeScheduleRule({ kind: 'monthly', time: '09:30', dayOfMonth: 15 }, 'UTC', 'en-US', nowMs),
+      describeScheduleRule({ kind: 'cron', expression: '30 9 15 * *' }, 'UTC', 'en-US', nowMs),
     ).toBe('Monthly 15th 09:30');
     expect(
       describeScheduleRule({ kind: 'once', at: nowMs + 60 * 60_000 }, 'UTC', 'en-US', nowMs),
@@ -257,7 +257,7 @@ describe('MobileSchedules serene journal UI & parity components', () => {
         id: 'sched-en',
         title: 'Monthly Budget Check',
         instruction: 'Review monthly expenses.',
-        rule: { kind: 'monthly', time: '09:30', dayOfMonth: 15 },
+        rule: { kind: 'cron', expression: '30 9 15 * *' },
         timezone: 'UTC',
         status: 'active',
         nextRunAt: nowMs + 90 * 60_000,

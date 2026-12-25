@@ -15,7 +15,7 @@ function makeSchedule(
     id,
     title: `Schedule ${id}`,
     instruction: `Instruction for ${id}`,
-    rule: { kind: 'daily', time: '09:00' },
+    rule: { kind: 'cron', expression: '0 9 * * *' },
     timezone: 'Asia/Shanghai',
     status,
     nextRunAt: status === 'active' ? 1_800_000_000_000 : null,

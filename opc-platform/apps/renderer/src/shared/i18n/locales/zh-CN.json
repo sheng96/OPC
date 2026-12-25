@@ -3432,14 +3432,16 @@
       "daily": "每天",
       "weekdays": "工作日",
       "weekly": "每周",
-      "monthly": "每月"
+      "monthly": "每月",
+      "cron": "自定义"
     },
     "ruleSummary": {
       "once": "单次 · {{time}}",
       "daily": "每天 · {{time}}",
       "weekdays": "每个工作日 · {{time}}",
       "weekly": "每周 {{days}} · {{time}}",
-      "monthly": "每月 {{day}} 日 · {{time}}"
+      "monthly": "每月 {{day}} 日 · {{time}}",
+      "cron": "自定义 Cron · {{expression}}"
     },
     "weekdaysShort": {
       "1": "一",
@@ -3489,9 +3491,10 @@
       "instruction": "到期时需要执行的内容",
       "instructionPlaceholder": "告诉助手到点后需要做什么，比如总结昨天待办、检查指定项目状态或发送提醒…",
       "frequency": "执行频率",
+      "frequencyOnce": "单次",
+      "frequencyRepeat": "重复",
+      "repeatMode": "重复方式",
       "date": "触发日期",
-      "today": "今天",
-      "tomorrow": "明天",
       "time": "触发时间",
       "dayOfMonth": "每月日期（1–31）",
       "weekdays": "选择星期",
@@ -3499,6 +3502,9 @@
       "nextPreview": "预计下次触发",
       "pastWarning": "所选时间已早于当前时间，请调整到未来的时间点。",
       "invalidRule": "请填写完整的日期、时间与重复规则。",
+      "cronExpression": "Cron 表达式",
+      "cronHint": "5 个字段：分 时 日 月 周；季度 0 9 1 1,4,7,10 *，月末 0 9 L * *。",
+      "cronNextRuns": "接下来的执行时间",
       "saveEdit": "保存修改",
       "createSubmit": "创建计划"
     },

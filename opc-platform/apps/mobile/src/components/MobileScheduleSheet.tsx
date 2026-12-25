@@ -8,12 +8,17 @@ import type {
 import {
   buildTimezoneList,
   computePreviewNextRun,
+  cronNextRuns,
   datePartsInZone,
   defaultOnceDateAndTime,
   formatRelativeCountdown,
   formatScheduleDateTime,
-  offsetDateInput,
+  parseCronExpression,
+  scheduleShortcutOf,
+  shortcutToCronExpression,
   wallTimeToEpoch,
+  type ScheduleShortcut,
+  type ScheduleShortcutKind,
   type ScheduleTemplatePreset,
 } from '@opc/shared/schedules';
 import { useRemote } from '../app/RemoteContext';
@@ -31,19 +36,24 @@ export interface MobileScheduleSeedSource {
   timezone: string;
 }
 
+type FormKind = 'once' | ScheduleShortcutKind | 'cron';
+
 interface FormState {
   title: string;
   instruction: string;
-  kind: RouterScheduleRule['kind'];
+  kind: FormKind;
   date: string;
   time: string;
   dayOfMonth: number;
   days: number[];
+  cron: string;
   timezone: string;
 }
 
-const RULE_KIND_ITEMS: readonly {
-  id: RouterScheduleRule['kind'];
+const DEFAULT_CRON_EXPRESSION = '0 9 1 1,4,7,10 *';
+
+const REPEAT_KIND_ITEMS: readonly {
+  id: FormKind;
   labelZh: string;
   labelEn: string;
 }[] = [
@@ -51,7 +61,7 @@ const RULE_KIND_ITEMS: readonly {
   { id: 'weekdays', labelZh: '工作日', labelEn: 'Weekdays' },
   { id: 'weekly', labelZh: '每周', labelEn: 'Weekly' },
   { id: 'monthly', labelZh: '每月', labelEn: 'Monthly' },
-  { id: 'once', labelZh: '单次', labelEn: 'Once' },
+  { id: 'cron', labelZh: '自定义', labelEn: 'Custom' },
 ];
 
 const WEEKDAY_ITEMS: readonly {
@@ -70,14 +80,66 @@ const WEEKDAY_ITEMS: readonly {
   { day: 7, labelZh: '日', labelEn: 'S', ariaZh: '周日', ariaEn: 'Sunday' },
 ];
 
-const QUICK_TIMES = ['08:30', '09:00', '18:00', '21:00'] as const;
-
 function resolveDeviceTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
   } catch {
     return 'Asia/Shanghai';
   }
+}
+
+function formFromRule(
+  rule: RouterScheduleRule,
+  base: Pick<FormState, 'title' | 'instruction' | 'timezone'>,
+): FormState {
+  const defaultOnce = defaultOnceDateAndTime(base.timezone);
+  if (rule.kind === 'once') {
+    const parts = datePartsInZone(rule.at, base.timezone);
+    return {
+      ...base,
+      kind: 'once',
+      date: `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`,
+      time: `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`,
+      dayOfMonth: 1,
+      days: [1, 3, 5],
+      cron: DEFAULT_CRON_EXPRESSION,
+    };
+  }
+  const shortcut = scheduleShortcutOf(rule);
+  if (!shortcut) {
+    return {
+      ...base,
+      kind: 'cron',
+      date: defaultOnce.date,
+      time: defaultOnce.time,
+      dayOfMonth: 1,
+      days: [1, 3, 5],
+      cron: rule.expression,
+    };
+  }
+  return {
+    ...base,
+    kind: shortcut.kind,
+    date: defaultOnce.date,
+    time: shortcut.time,
+    dayOfMonth: shortcut.kind === 'monthly' ? shortcut.dayOfMonth : 1,
+    days: shortcut.kind === 'weekly' ? shortcut.daysOfWeek : [1, 3, 5],
+    cron: DEFAULT_CRON_EXPRESSION,
+  };
+}
+
+function ruleFromForm(form: FormState): RouterScheduleRule {
+  if (form.kind === 'once') {
+    return { kind: 'once', at: wallTimeToEpoch(form.date, form.time, form.timezone) };
+  }
+  if (form.kind === 'cron') return { kind: 'cron', expression: form.cron.trim() };
+  const shortcut: ScheduleShortcut =
+    form.kind === 'weekly'
+      ? { kind: 'weekly', time: form.time, daysOfWeek: form.days }
+      : form.kind === 'monthly'
+        ? { kind: 'monthly', time: form.time, dayOfMonth: form.dayOfMonth }
+        : { kind: form.kind, time: form.time };
+  return { kind: 'cron', expression: shortcutToCronExpression(shortcut) };
 }
 
 function buildInitialForm(
@@ -87,44 +149,20 @@ function buildInitialForm(
 ): FormState {
   const defaultZone = resolveDeviceTimeZone();
   if (editing) {
-    const rule = editing.rule;
-    const defaultOnce = defaultOnceDateAndTime(editing.timezone);
-    const onceParts =
-      rule.kind === 'once'
-        ? datePartsInZone(rule.at, editing.timezone)
-        : datePartsInZone(Date.now(), editing.timezone);
-    return {
+    return formFromRule(editing.rule, {
       title: editing.title,
       instruction: editing.instruction,
-      kind: rule.kind,
-      date:
-        rule.kind === 'once'
-          ? `${onceParts.year}-${String(onceParts.month).padStart(2, '0')}-${String(onceParts.day).padStart(2, '0')}`
-          : defaultOnce.date,
-      time:
-        rule.kind === 'once'
-          ? `${String(onceParts.hour).padStart(2, '0')}:${String(onceParts.minute).padStart(2, '0')}`
-          : rule.time,
-      dayOfMonth: rule.kind === 'monthly' ? rule.dayOfMonth : 1,
-      days: rule.kind === 'weekly' ? rule.daysOfWeek : [1, 3, 5],
       timezone: editing.timezone,
-    };
+    });
   }
 
   if (seed && 'rule' in seed) {
-    const tz = seed.timezone || defaultZone;
-    const defaultOnce = defaultOnceDateAndTime(tz);
-    const rule = seed.rule;
-    return {
+    const timezone = seed.timezone || defaultZone;
+    return formFromRule(seed.rule, {
       title: isEn ? `${seed.title} (Copy)` : `${seed.title}（副本）`,
       instruction: seed.instruction,
-      kind: rule.kind,
-      date: defaultOnce.date,
-      time: rule.kind === 'once' ? defaultOnce.time : rule.time,
-      dayOfMonth: rule.kind === 'monthly' ? rule.dayOfMonth : 1,
-      days: rule.kind === 'weekly' ? rule.daysOfWeek : [1, 3, 5],
-      timezone: tz,
-    };
+      timezone,
+    });
   }
 
   const defaultOnce = defaultOnceDateAndTime(defaultZone);
@@ -137,6 +175,7 @@ function buildInitialForm(
     time: seed?.time ?? (seed?.kind === 'once' ? defaultOnce.time : '09:00'),
     dayOfMonth: seed?.dayOfMonth ?? 1,
     days: seed?.days ?? [1, 3, 5],
+    cron: DEFAULT_CRON_EXPRESSION,
     timezone: defaultZone,
   };
 }
@@ -151,7 +190,7 @@ interface MobileScheduleSheetProps {
   onSave: (draft: RouterScheduleDraft) => Promise<void>;
 }
 
-/** Mobile bottom sheet for creating, editing, and templating all 5 schedule cadence types. */
+/** Mobile bottom sheet for creating, editing, and templating all schedule cadences. */
 export function MobileScheduleSheet({
   open,
   editing,
@@ -188,20 +227,31 @@ export function MobileScheduleSheet({
     [form.timezone],
   );
 
+  const cronProblem = useMemo(() => {
+    if (form.kind !== 'cron') return null;
+    try {
+      parseCronExpression(form.cron);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }, [form.kind, form.cron]);
+
+  const cronRuns = useMemo(() => {
+    if (form.kind !== 'cron' || cronProblem) return [];
+    try {
+      return cronNextRuns(form.cron, form.timezone, 3);
+    } catch {
+      return [];
+    }
+  }, [cronProblem, form.kind, form.cron, form.timezone]);
+
   const preview = useMemo(() => {
     try {
       if (form.kind === 'once' && (!form.date || !form.time)) {
         return { nextAt: null, pastOnce: true };
       }
-      const rule: RouterScheduleRule =
-        form.kind === 'once'
-          ? { kind: 'once', at: wallTimeToEpoch(form.date, form.time, form.timezone) }
-          : form.kind === 'weekly'
-            ? { kind: 'weekly', time: form.time, daysOfWeek: form.days }
-            : form.kind === 'monthly'
-              ? { kind: 'monthly', time: form.time, dayOfMonth: form.dayOfMonth }
-              : { kind: form.kind, time: form.time };
-      const nextAt = computePreviewNextRun(rule, form.timezone);
+      const nextAt = computePreviewNextRun(ruleFromForm(form), form.timezone);
       return {
         nextAt,
         pastOnce: form.kind === 'once' && nextAt === null,
@@ -248,18 +298,10 @@ export function MobileScheduleSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    const rule: RouterScheduleRule =
-      form.kind === 'once'
-        ? { kind: 'once', at: wallTimeToEpoch(form.date, form.time, form.timezone) }
-        : form.kind === 'weekly'
-          ? { kind: 'weekly', time: form.time, daysOfWeek: form.days }
-          : form.kind === 'monthly'
-            ? { kind: 'monthly', time: form.time, dayOfMonth: form.dayOfMonth }
-            : { kind: form.kind, time: form.time };
     await onSave({
       title: form.title.trim(),
       instruction: form.instruction.trim(),
-      rule,
+      rule: ruleFromForm(form),
       timezone: form.timezone,
     });
   };
@@ -362,30 +404,61 @@ export function MobileScheduleSheet({
           />
         </label>
 
-        {/* Cadence segmented selector supporting all 5 modes */}
+        {/* 先选单次或重复，再选具体重复方式 */}
         <div className="space-y-2">
           <span className="text-xs font-medium text-[var(--m-ink-secondary)]">
-            {t('重复周期', 'Cadence')}
+            {t('执行频率', 'Frequency')}
           </span>
-          <div className="grid grid-cols-5 gap-1 rounded-xl bg-[var(--m-surface-muted)] p-1">
-            {RULE_KIND_ITEMS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  void hapticTap('light');
-                  patchForm({ kind: opt.id });
-                }}
-                className={`min-h-[38px] whitespace-nowrap rounded-lg px-1 text-[11.5px] transition ${
-                  form.kind === opt.id
-                    ? 'bg-[var(--m-surface)] font-semibold text-[var(--m-ink)] shadow-xs'
-                    : 'text-[var(--m-ink-secondary)]'
-                }`}
-              >
-                {isEn ? opt.labelEn : opt.labelZh}
-              </button>
-            ))}
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--m-surface-muted)] p-1">
+            {[
+              { id: 'once' as const, labelZh: '单次', labelEn: 'Once' },
+              { id: 'repeat' as const, labelZh: '重复', labelEn: 'Repeat' },
+            ].map((opt) => {
+              const active = (form.kind === 'once') === (opt.id === 'once');
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    void hapticTap('light');
+                    patchForm({
+                      kind: opt.id === 'once' ? 'once' : form.kind === 'once' ? 'daily' : form.kind,
+                    });
+                  }}
+                  className={`min-h-[38px] rounded-lg text-xs transition ${
+                    active
+                      ? 'bg-[var(--m-surface)] font-semibold text-[var(--m-ink)] shadow-xs'
+                      : 'text-[var(--m-ink-secondary)]'
+                  }`}
+                >
+                  {isEn ? opt.labelEn : opt.labelZh}
+                </button>
+              );
+            })}
           </div>
+          {form.kind === 'once' ? null : (
+            <div className="flex flex-wrap gap-1.5">
+              {REPEAT_KIND_ITEMS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={form.kind === opt.id}
+                  onClick={() => {
+                    void hapticTap('light');
+                    patchForm({ kind: opt.id });
+                  }}
+                  className={`rounded-full border px-3 py-1 text-[11.5px] transition ${
+                    form.kind === opt.id
+                      ? 'border-[var(--m-accent)] bg-[var(--m-accent-soft)] font-semibold text-[var(--m-accent-text)]'
+                      : 'border-[var(--m-border)] bg-[var(--m-bg)] text-[var(--m-ink-secondary)]'
+                  }`}
+                >
+                  {isEn ? opt.labelEn : opt.labelZh}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {form.kind === 'weekly' ? (
@@ -440,8 +513,8 @@ export function MobileScheduleSheet({
             {form.dayOfMonth > 28 ? (
               <p className="text-[11px] text-[var(--m-ink-tertiary)]">
                 {t(
-                  `当月不足 ${form.dayOfMonth} 天时（如 2 月或小月），自动顺延至当月最后一天触发。`,
-                  `In months with fewer than ${form.dayOfMonth} days, runs on the last day of the month.`,
+                  `当月不足 ${form.dayOfMonth} 天时（如 2 月或小月）该月不触发；需要月末请选「自定义」写 0 9 L * *。`,
+                  `Months with fewer than ${form.dayOfMonth} days are skipped; use Custom with 0 9 L * * for the month end.`,
                 )}
               </p>
             ) : null}
@@ -450,30 +523,9 @@ export function MobileScheduleSheet({
 
         {form.kind === 'once' ? (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--m-ink-secondary)]">
-                {t('执行日期', 'Date')}
-              </span>
-              <div className="flex gap-1.5">
-                {[
-                  { offset: 0, labelZh: '今天', labelEn: 'Today' },
-                  { offset: 1, labelZh: '明天', labelEn: 'Tomorrow' },
-                  { offset: 2, labelZh: '后天', labelEn: 'In 2d' },
-                ].map((q) => (
-                  <button
-                    key={q.offset}
-                    type="button"
-                    onClick={() => {
-                      void hapticTap('light');
-                      patchForm({ date: offsetDateInput(form.timezone, q.offset) });
-                    }}
-                    className="rounded-full border border-[var(--m-border)] bg-[var(--m-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--m-ink-secondary)]"
-                  >
-                    {isEn ? q.labelEn : q.labelZh}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <span className="text-xs font-medium text-[var(--m-ink-secondary)]">
+              {t('执行日期', 'Date')}
+            </span>
             <input
               required
               type="date"
@@ -484,32 +536,43 @@ export function MobileScheduleSheet({
           </div>
         ) : null}
 
-        {/* Trigger time + Quick presets */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
+        {form.kind === 'cron' ? (
+          <div className="space-y-1.5">
             <span className="text-xs font-medium text-[var(--m-ink-secondary)]">
-              {t('触发时间', 'Time')}
+              {t('Cron 表达式（分 时 日 月 周）', 'Cron expression (min hour day month weekday)')}
             </span>
-            <div className="flex gap-1.5">
-              {QUICK_TIMES.map((qt) => (
-                <button
-                  key={qt}
-                  type="button"
-                  onClick={() => {
-                    void hapticTap('light');
-                    patchForm({ time: qt });
-                  }}
-                  className={`rounded-full px-2 py-0.5 font-mono text-[11px] transition ${
-                    form.time === qt
-                      ? 'bg-[var(--m-accent-soft)] font-semibold text-[var(--m-accent-text)]'
-                      : 'border border-[var(--m-border)] bg-[var(--m-bg)] text-[var(--m-ink-tertiary)]'
-                  }`}
-                >
-                  {qt}
-                </button>
-              ))}
-            </div>
+            <input
+              required
+              type="text"
+              value={form.cron}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="0 9 1 1,4,7,10 *"
+              onChange={(e) => patchForm({ cron: e.target.value })}
+              className="mobile-touch-target w-full rounded-xl border border-[var(--m-border)] bg-[var(--m-bg)] px-3 font-mono text-sm text-[var(--m-ink)] outline-none focus:border-[var(--m-border-strong)]"
+            />
+            <p className="text-[11px] text-[var(--m-ink-tertiary)]">
+              {t(
+                '5 个字段：分 时 日 月 周；季度 0 9 1 1,4,7,10 *，月末 0 9 L * *。',
+                'Five fields: minute hour day month weekday; quarterly 0 9 1 1,4,7,10 *, month end 0 9 L * *.',
+              )}
+            </p>
+            {cronRuns.length > 0 ? (
+              <ul className="space-y-0.5 font-mono text-[11px] tabular-nums text-[var(--m-ink-tertiary)]">
+                {cronRuns.map((run) => (
+                  <li key={run}>{formatScheduleDateTime(run, form.timezone, lang)}</li>
+                ))}
+              </ul>
+            ) : null}
           </div>
+        ) : null}
+
+        {/* Trigger time */}
+        {form.kind === 'cron' ? null : (
+        <div className="space-y-2">
+          <span className="text-xs font-medium text-[var(--m-ink-secondary)]">
+            {t('触发时间', 'Time')}
+          </span>
           <input
             required
             type="time"
@@ -518,6 +581,7 @@ export function MobileScheduleSheet({
             className="mobile-touch-target w-full rounded-xl border border-[var(--m-border)] bg-[var(--m-bg)] px-3 text-sm font-mono text-[var(--m-ink)] outline-none focus:border-[var(--m-border-strong)]"
           />
         </div>
+        )}
 
         {/* Timezone picker */}
         <label className="block space-y-1">
@@ -563,6 +627,10 @@ export function MobileScheduleSheet({
               '单次计划时间必须晚于当前时间，请重新选择日期或时间。',
               'One-time schedules must be in the future. Pick a later date or time.',
             )}
+          </div>
+        ) : cronProblem ? (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-[var(--m-danger)]">
+            {cronProblem}
           </div>
         ) : null}
 
