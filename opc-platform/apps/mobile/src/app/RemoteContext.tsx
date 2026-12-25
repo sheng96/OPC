@@ -43,6 +43,7 @@ import {
   subscribeApkDownloadProgress,
 } from '../native/androidBridge';
 import { invalidateHttpMediaUrls } from '../shared/mediaUrlCache';
+import { isSameCompanyProfile, needsHostDataRefresh } from './connectionSyncPolicy';
 import {
   clearCachedChatSnapshot,
   loadCachedChatSnapshot,
@@ -251,6 +252,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const hostProfileRef = useRef(hostProfile);
+  hostProfileRef.current = hostProfile;
   const chatSnapshotRef = useRef<ChatSnapshot | null>(null);
   chatSnapshotRef.current = chatSnapshot;
   const chatRevRef = useRef<number>(0);
@@ -627,7 +630,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       current.phase === 'connected' &&
       current.host?.hostId === host.hostId
     ) {
-      setHostProfile({ hostId: host.hostId, profile });
+      setHostProfile((prev) =>
+        isSameCompanyProfile(prev, { hostId: host.hostId, profile }) ? prev : { hostId: host.hostId, profile },
+      );
     }
   }, [bridge]);
 
@@ -811,7 +816,13 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     if (!(isSeamless && revMatches)) {
       void syncChatFromHost();
     }
-    if (!isSeamless || !hostProfile) {
+    if (
+      needsHostDataRefresh({
+        isSeamless,
+        profileHostId: hostProfileRef.current?.hostId,
+        currentHostId,
+      })
+    ) {
       void refreshCompanyProfile();
       void refreshTasks();
     }
@@ -823,7 +834,6 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     connection.lastReconnectMode,
     connection.phase,
     flushOutbox,
-    hostProfile,
     refreshCompanyProfile,
     refreshTasks,
     syncChatFromHost,
