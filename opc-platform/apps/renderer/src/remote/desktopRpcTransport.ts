@@ -51,6 +51,8 @@ export type LocalDesktopBridge = Pick<OpcBridge, 'platform' | 'app' | 'window'> 
 };
 declare global { interface Window { opcRemoteLocal?: LocalDesktopBridge } }
 type EventHandler<T> = (event: undefined, payload: T) => void;
+/** 通道归属：本机执行、本机能力但远程明确拒绍、客户端重映射的标准 RPC、直送 server.invoke 的业务通道。 */
+export type ChannelRoute = 'local' | 'unsupported' | 'standard' | 'business';
 
 // Native host operations cannot accidentally act on the server filesystem or desktop.
 const nativeGroups = new Set(['buddy', 'wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
@@ -62,7 +64,15 @@ const nativeChannels = new Set<string>([
   IPC.models.getKey, IPC.memory.openFolder,
   IPC.observatory.openWorkspace, IPC.observatory.revealArtifact,
   IPC.speech.startStream, IPC.speech.pushAudio, IPC.speech.stopStream, IPC.speech.cancelStream,
- ]);
+  IPC.chat.registerDroppedAttachments, IPC.chat.materializeClipboardAttachment,
+]);
+// 仅存在于 Electron 主进程（OAuth 登录、全文翻译），服务端尚无对应能力。
+const nativeOnlyGroups = new Set(['auth', 'translation']);
+// 由 createRemoteDesktopBridge 的本机桥直接实现，从不经过 transport 路由。
+const localBridgeChannels = new Set<string>([
+  IPC.app.getInfo, IPC.app.openExternal,
+  IPC.window.minimize, IPC.window.toggleMaximize, IPC.window.close,
+]);
 interface RemoteFileSavePayload {
   ok: boolean;
   fileName?: string;
@@ -75,6 +85,68 @@ interface RemoteFileSavePayload {
 export class DesktopRpcTransport {
   private readonly subscriptions = new Map<object, Map<string, () => void>>();
   private readonly docBlobs = new Map<string, string>();
+  // 重映射通道的唯一定义处：路由归属与处理逻辑同源，漏写分支不会静默落到 server.invoke。
+  private readonly standardInvokers = new Map<string, (args: unknown[]) => Promise<unknown>>([
+    [IPC.artifacts.saveAs, async (args) => this.saveRemoteFile(await this.invokeDesktop<RemoteFileSavePayload>(IPC.artifacts.saveAs, args), 'artifact.bin')],
+    [IPC.docPreview.saveAs, async (args) => this.saveRemoteFile(await this.invokeDesktop<RemoteFileSavePayload>(IPC.docPreview.saveAs, args), 'document.bin')],
+    [IPC.docPreview.openExternal, async (args) => {
+      const payload = await this.invokeDesktop<RemoteFileSavePayload>(IPC.docPreview.saveAs, args);
+      if (!payload.ok) return { ok: false, error: payload.error ?? '打开失败' };
+      return this.localInvoke<{ ok: boolean; error?: string }>('file:openTemp', {
+        defaultName: payload.fileName || 'document.bin',
+        ...(typeof payload.dataBase64 === 'string' ? { dataBase64: payload.dataBase64 } : {}),
+      });
+    }],
+    [IPC.usage.exportCsv, async (args) => {
+      const payload = await this.invokeDesktop<RemoteFileSavePayload>(IPC.usage.exportCsv, args);
+      const saved = await this.saveRemoteFile(payload, 'buddy-usage.csv', { bom: true });
+      if (saved.ok) return true;
+      if (saved.error === '已取消') return false;
+      throw new Error(saved.error ?? '导出失败');
+    }],
+    [IPC.speech.transcribe, async (args) => {
+      const input = args[0] as SpeechTranscribeInput;
+      if (!(input?.audio instanceof Uint8Array)) throw new Error('语音转写需要音频字节。');
+      let binary = ''; for (const byte of input.audio) binary += String.fromCharCode(byte);
+      const { audio: _audio, ...options } = input;
+      return this.remote.call('speech.transcribe', { ...options, audioBase64: btoa(binary) }, 60_000);
+    }],
+    [IPC.speech.synthesize, async (args) => {
+      const result = await this.remote.call<Omit<SpeechSynthesizeResult, 'bytes'> & { audioBase64?: string }>('speech.synthesize', args[0], 60_000);
+      const { audioBase64, ...metadata } = result;
+      return { ...metadata, ...(audioBase64 ? { bytes: Uint8Array.from(atob(audioBase64), char => char.charCodeAt(0)) } : {}) };
+    }],
+    [IPC.chat.sendMessage, (args) => this.remote.call('chat.sendMessage', args[0])],
+    [IPC.chatMedia.register, async (args) => {
+      const result = await this.remote.call<{ ok: boolean; token?: string; url?: string; error?: string }>('chatMedia.register', args[0]);
+      if (!result.ok) return result;
+      if (result.url && this.remote.getState().activeEndpoint?.httpBaseUrl) return { ...result, url: this.remote.resolveAssetUrl(result.url) };
+      const data = await this.remote.call<{ ok: boolean; dataUrl?: string; error?: string }>('chatMedia.read', { token: result.token });
+      return { ok: data.ok, url: data.dataUrl, error: data.error };
+    }],
+    [IPC.docPreview.openSession, async (args) => {
+      const result = await this.remote.call<Awaited<ReturnType<OpcBridge['docPreview']['openSession']>>>('docPreview.openSession', args[0]);
+      if (!result.ok || !result.docUrl) return result;
+      if (this.remote.getState().activeEndpoint?.httpBaseUrl) return { ...result, docUrl: this.remote.resolveAssetUrl(result.docUrl) };
+      if (!result.sessionId) throw new Error('文档预览缺少会话标识。');
+      const data = await this.remote.call<{ ok: boolean; base64?: string; mimeType?: string; error?: string }>('docPreview.readAsset', { sessionId: result.sessionId }, 60_000);
+      if (!data.ok || !data.base64) throw new Error(data.error || '中继文档预览不可用。');
+      const bytes = Uint8Array.from(atob(data.base64), char => char.charCodeAt(0));
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type: data.mimeType || 'application/octet-stream' }));
+      const old = this.docBlobs.get(result.sessionId); if (old) URL.revokeObjectURL(old);
+      this.docBlobs.set(result.sessionId, blobUrl);
+      return { ...result, docUrl: blobUrl };
+    }],
+    [IPC.docPreview.closeSession, async (args) => {
+      const sessionId = String(args[0]); const url = this.docBlobs.get(sessionId);
+      if (url) URL.revokeObjectURL(url); this.docBlobs.delete(sessionId);
+      await this.remote.call('docPreview.closeSession', { sessionId });
+    }],
+    [IPC.docPreview.readSpreadsheetPage, (args) => this.remote.call('docPreview.readSpreadsheetPage', args[0])],
+    [IPC.artifacts.read, (args) => this.remote.call('artifacts.read', { taskId: args[0], relPath: args[1] })],
+    [IPC.artifacts.delete, (args) => this.remote.call('artifacts.delete', { taskId: args[0], relPath: args[1] })],
+    [IPC.artifacts.deleteBatch, (args) => this.remote.call('artifacts.deleteBatch', { items: args[0] })],
+  ]);
   constructor(readonly remote: RemoteOpcBridge, readonly local?: LocalDesktopBridge) {}
   unsupported<T>(channel: string): Promise<T> {
     return Promise.reject(new Error(`当前版本不支持本机能力：${channel}。客户端仅提供窗口控制、外链与文件上传。`));
@@ -83,17 +155,23 @@ export class DesktopRpcTransport {
     if (!this.local?.ipc) return this.unsupported(channel);
     return this.local.ipc.invoke(channel, ...args) as Promise<T>;
   }
-  async invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  /** 通道归属判定；新增 IPC 通道必须落进四类之一，由 desktopChannelRegistry.test.ts 强制。 */
+  routeOf(channel: string): ChannelRoute {
     const group = channel.split(':')[0] ?? '';
-    if (nativeGroups.has(group)) {
-      if (localGroups.has(group) && this.local?.ipc) return this.localInvoke<T>(channel, ...args);
-      return this.unsupported(channel);
+    if (localBridgeChannels.has(channel) || localGroups.has(group) || localChannels.has(channel) || channel === IPC.chat.chooseAttachments) return 'local';
+    if (nativeOnlyGroups.has(group) || nativeGroups.has(group) || nativeChannels.has(channel)) return 'unsupported';
+    if (this.standardInvokers.has(channel)) return 'standard';
+    return 'business';
+  }
+  async invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+    const route = this.routeOf(channel);
+    if (route === 'local') {
+      if (channel === IPC.chat.chooseAttachments) return this.chooseFiles() as Promise<T>;
+      return this.local?.ipc ? this.localInvoke<T>(channel, ...args) : this.unsupported(channel);
     }
-    if (localChannels.has(channel)) return this.localInvoke<T>(channel, ...args);
-    if (nativeChannels.has(channel)) return this.unsupported(channel);
-    if (channel === IPC.chat.chooseAttachments) return this.chooseFiles() as Promise<T>;
-    const special = await this.invokeStandard(channel, args);
-    if (special.handled) return special.value as T;
+    if (route === 'unsupported') return this.unsupported(channel);
+    const handler = route === 'standard' ? this.standardInvokers.get(channel) : undefined;
+    if (handler) return (await handler(args)) as T;
     // This is the single trust boundary; all public methods have explicit OpcBridge signatures.
     const result = await this.remote.call<unknown>('server.invoke', { channel, args: encodeDesktopValue(args) }, { timeoutMs: 60_000 });
     return this.resolveUrls(decodeDesktopValue(result)) as T;
@@ -211,81 +289,5 @@ export class DesktopRpcTransport {
       ...(typeof payload.text === 'string' ? { text: payload.text, bom: options.bom === true } : {}),
     });
   }
-  private async invokeStandard(channel: string, args: unknown[]): Promise<{ handled: boolean; value?: unknown }> {
-    switch (channel) {
-      case IPC.artifacts.saveAs: {
-        const payload = await this.invokeDesktop<RemoteFileSavePayload>(channel, args);
-        return { handled: true, value: await this.saveRemoteFile(payload, 'artifact.bin') };
-      }
-      case IPC.docPreview.saveAs: {
-        const payload = await this.invokeDesktop<RemoteFileSavePayload>(channel, args);
-        return { handled: true, value: await this.saveRemoteFile(payload, 'document.bin') };
-      }
-      case IPC.docPreview.openExternal: {
-        const payload = await this.invokeDesktop<RemoteFileSavePayload>(IPC.docPreview.saveAs, args);
-        if (!payload.ok) return { handled: true, value: { ok: false, error: payload.error ?? '打开失败' } };
-        const opened = await this.localInvoke<{ ok: boolean; error?: string }>('file:openTemp', {
-          defaultName: payload.fileName || 'document.bin',
-          ...(typeof payload.dataBase64 === 'string' ? { dataBase64: payload.dataBase64 } : {}),
-        });
-        return { handled: true, value: opened };
-      }
-      case IPC.usage.exportCsv: {
-        const payload = await this.invokeDesktop<RemoteFileSavePayload>(channel, args);
-        const saved = await this.saveRemoteFile(payload, 'buddy-usage.csv', { bom: true });
-        if (saved.ok) return { handled: true, value: true };
-        if (saved.error === '已取消') return { handled: true, value: false };
-        throw new Error(saved.error ?? '导出失败');
-      }
-      case IPC.speech.transcribe: {
-        const input = args[0] as SpeechTranscribeInput;
-        if (!(input?.audio instanceof Uint8Array)) throw new Error('语音转写需要音频字节。');
-        let binary = ''; for (const byte of input.audio) binary += String.fromCharCode(byte);
-        const { audio: _audio, ...options } = input;
-        return { handled: true, value: await this.remote.call('speech.transcribe', { ...options, audioBase64: btoa(binary) }, 60_000) };
-      }
-      case IPC.speech.synthesize: {
-        const result = await this.remote.call<Omit<SpeechSynthesizeResult, 'bytes'> & { audioBase64?: string }>('speech.synthesize', args[0], 60_000);
-        const { audioBase64, ...metadata } = result;
-        return { handled: true, value: { ...metadata, ...(audioBase64 ? { bytes: Uint8Array.from(atob(audioBase64), char => char.charCodeAt(0)) } : {}) } };
-      }
-      case IPC.chat.sendMessage:
-        return { handled: true, value: await this.remote.call('chat.sendMessage', args[0]) };
-      case IPC.chatMedia.register: {
-        const result = await this.remote.call<{ ok: boolean; token?: string; url?: string; error?: string }>('chatMedia.register', args[0]);
-        if (!result.ok) return { handled: true, value: result };
-        if (result.url && this.remote.getState().activeEndpoint?.httpBaseUrl) return { handled: true, value: { ...result, url: this.remote.resolveAssetUrl(result.url) } };
-        const data = await this.remote.call<{ ok: boolean; dataUrl?: string; error?: string }>('chatMedia.read', { token: result.token });
-        return { handled: true, value: { ok: data.ok, url: data.dataUrl, error: data.error } };
-      }
-      case IPC.docPreview.openSession: {
-        const result = await this.remote.call<Awaited<ReturnType<OpcBridge['docPreview']['openSession']>>>('docPreview.openSession', args[0]);
-        if (!result.ok || !result.docUrl) return { handled: true, value: result };
-        if (this.remote.getState().activeEndpoint?.httpBaseUrl) return { handled: true, value: { ...result, docUrl: this.remote.resolveAssetUrl(result.docUrl) } };
-        if (!result.sessionId) throw new Error('文档预览缺少会话标识。');
-        const data = await this.remote.call<{ ok: boolean; base64?: string; mimeType?: string; error?: string }>('docPreview.readAsset', { sessionId: result.sessionId }, 60_000);
-        if (!data.ok || !data.base64) throw new Error(data.error || '中继文档预览不可用。');
-        const bytes = Uint8Array.from(atob(data.base64), char => char.charCodeAt(0));
-        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: data.mimeType || 'application/octet-stream' }));
-        const old = this.docBlobs.get(result.sessionId); if (old) URL.revokeObjectURL(old);
-        this.docBlobs.set(result.sessionId, blobUrl);
-        return { handled: true, value: { ...result, docUrl: blobUrl } };
-      }
-      case IPC.docPreview.closeSession: {
-        const sessionId = String(args[0]); const url = this.docBlobs.get(sessionId);
-        if (url) URL.revokeObjectURL(url); this.docBlobs.delete(sessionId);
-        await this.remote.call('docPreview.closeSession', { sessionId });
-        return { handled: true };
-      }
-      case IPC.docPreview.readSpreadsheetPage:
-        return { handled: true, value: await this.remote.call('docPreview.readSpreadsheetPage', args[0]) };
-      case IPC.artifacts.read:
-        return { handled: true, value: await this.remote.call('artifacts.read', { taskId: args[0], relPath: args[1] }) };
-      case IPC.artifacts.delete:
-        return { handled: true, value: await this.remote.call('artifacts.delete', { taskId: args[0], relPath: args[1] }) };
-      case IPC.artifacts.deleteBatch:
-        return { handled: true, value: await this.remote.call('artifacts.deleteBatch', { items: args[0] }) };
-      default: return { handled: false };
-    }
-  }
+
 }
