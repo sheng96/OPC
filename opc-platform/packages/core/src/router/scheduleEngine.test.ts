@@ -211,7 +211,7 @@ describe('ScheduleEngine', () => {
       title: '每日晨报',
       instruction: '整理新闻',
       timezone: 'UTC',
-      rule: { kind: 'daily', time: '09:00' },
+      rule: { kind: 'cron', expression: '0 9 * * *' },
     });
     expect(engine.getStatus().armedNextRunAt).toBe(Date.parse('2026-06-01T09:00:00Z'));
 

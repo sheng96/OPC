@@ -1,4 +1,5 @@
 import type { RouterSchedule, RouterScheduleOccurrence, RouterScheduleRule } from './domain';
+import { nextCronAt, parseCronExpression } from './cron';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -20,13 +21,22 @@ export const COMMON_TIMEZONES: readonly string[] = [
   'UTC',
 ];
 
+/** 表单里的快捷方式：不单独存盘，统一落成 cron 表达式。 */
+export type ScheduleShortcutKind = 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+export type ScheduleShortcut =
+  | { kind: 'daily'; time: string }
+  | { kind: 'weekdays'; time: string }
+  | { kind: 'weekly'; time: string; daysOfWeek: number[] }
+  | { kind: 'monthly'; time: string; dayOfMonth: number };
+
 export interface ScheduleTemplatePreset {
   id: 'morningBrief' | 'weekdayWrap' | 'weeklyDigest' | 'oneTimeReminder';
   titleKey: string;
   instructionKey: string;
   defaultTitle: string;
   defaultInstruction: string;
-  kind: RouterScheduleRule['kind'];
+  kind: 'once' | ScheduleShortcutKind;
   time?: string;
   dayOfMonth?: number;
   days?: number[];
@@ -170,40 +180,97 @@ export function wallTimeToEpoch(date: string, time: string, timeZone: string): n
   return candidate;
 }
 
-function fromZonedParts(
-  parts: { year: number; month: number; day: number; hour: number; minute: number },
-  timezone: string,
-): number | null {
-  const target = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
-  const offsets = new Set<number>();
-  for (const delta of [-36, -12, 0, 12, 36]) {
-    const sample = target + delta * 60 * MINUTE_MS;
-    const local = datePartsInZone(sample, timezone);
-    offsets.add(
-      Date.UTC(Number(local.year), local.month - 1, local.day, local.hour, local.minute) - sample,
+/** 把快捷方式（每天/工作日/每周/每月）转成规范化的 5 段 cron 表达式。 */
+export function shortcutToCronExpression(shortcut: ScheduleShortcut): string {
+  if (!TIME_PATTERN.test(shortcut.time)) throw new Error('计划时间必须使用 HH:mm 格式');
+  const [hour = 0, minute = 0] = shortcut.time.split(':').map(Number);
+  const head = `${minute} ${hour}`;
+  if (shortcut.kind === 'daily') return `${head} * * *`;
+  if (shortcut.kind === 'weekdays') return `${head} * * 1-5`;
+  if (shortcut.kind === 'weekly') {
+    if (!Array.isArray(shortcut.daysOfWeek) || shortcut.daysOfWeek.length === 0) {
+      throw new Error('每周计划必须选择星期一到星期日中的至少一天');
+    }
+    const days = [...new Set(shortcut.daysOfWeek.map((day) => (day === 7 ? 0 : day)))].sort(
+      (a, b) => a - b,
     );
+    if (days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+      throw new Error('每周计划必须选择星期一到星期日中的至少一天');
+    }
+    return `${head} * * ${days.join(',')}`;
   }
-  const candidates = [...offsets]
-    .map((offset) => target - offset)
-    .filter((epoch) => {
-      const check = datePartsInZone(epoch, timezone);
-      return (
-        Number(check.year) === parts.year &&
-        check.month === parts.month &&
-        check.day === parts.day &&
-        check.hour === parts.hour &&
-        check.minute === parts.minute
-      );
-    })
-    .sort((a, b) => a - b);
-  return candidates[0] ?? null;
+  if (!Number.isInteger(shortcut.dayOfMonth) || shortcut.dayOfMonth < 1 || shortcut.dayOfMonth > 31) {
+    throw new Error('每月计划日期必须在 1 到 31 之间');
+  }
+  return `${head} ${shortcut.dayOfMonth} * *`;
 }
 
-function daysInMonth(year: number, month: number): number {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+/** 把旧版的 daily/weekdays/weekly/monthly 规则转成 cron，新数据只存 once 与 cron。 */
+export function normalizeScheduleRule(raw: unknown): RouterScheduleRule {
+  if (!raw || typeof raw !== 'object') throw new Error('计划规则无效');
+  const rule = raw as Record<string, unknown>;
+  if (rule.kind === 'once') return { kind: 'once', at: Number(rule.at) };
+  if (rule.kind === 'cron') return { kind: 'cron', expression: String(rule.expression ?? '') };
+  if (rule.kind === 'daily' || rule.kind === 'weekdays') {
+    return { kind: 'cron', expression: shortcutToCronExpression({ kind: rule.kind, time: String(rule.time ?? '') }) };
+  }
+  if (rule.kind === 'weekly') {
+    return {
+      kind: 'cron',
+      expression: shortcutToCronExpression({
+        kind: 'weekly',
+        time: String(rule.time ?? ''),
+        daysOfWeek: Array.isArray(rule.daysOfWeek) ? (rule.daysOfWeek as number[]) : [],
+      }),
+    };
+  }
+  if (rule.kind === 'monthly') {
+    return {
+      kind: 'cron',
+      expression: shortcutToCronExpression({
+        kind: 'monthly',
+        time: String(rule.time ?? ''),
+        dayOfMonth: Number(rule.dayOfMonth),
+      }),
+    };
+  }
+  throw new Error('暂不支持此重复规则');
 }
 
-/** Client-side mirror of `nextScheduleAt` for live form preview. */
+/** 识别条 cron 是否等价于某个快捷方式，供表单回填与摘要文案使用。 */
+export function scheduleShortcutOf(rule: RouterScheduleRule): ScheduleShortcut | null {
+  if (rule.kind !== 'cron') return null;
+  let parsed;
+  try {
+    parsed = parseCronExpression(rule.expression);
+  } catch {
+    return null;
+  }
+  if (parsed.lastDayOfMonth) return null;
+  if (parsed.minutes.length !== 1 || parsed.hours.length !== 1) return null;
+  if (parsed.months.size !== 12) return null;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const time = `${pad(parsed.hours[0]!)}:${pad(parsed.minutes[0]!)}`;
+  const allDom = parsed.daysOfMonth.size === 31;
+  const allDow = parsed.daysOfWeek.size === 7;
+  const weekdays = [...parsed.daysOfWeek].sort((a, b) => a - b);
+  if (allDom && allDow) return { kind: 'daily', time };
+  if (allDom && weekdays.join(',') === '1,2,3,4,5') return { kind: 'weekdays', time };
+  if (allDom && parsed.daysOfWeek.size > 0) {
+    return {
+      kind: 'weekly',
+      time,
+      daysOfWeek: weekdays.map((day) => (day === 0 ? 7 : day)).sort((a, b) => a - b),
+    };
+  }
+  if (!allDom && allDow && parsed.daysOfMonth.size === 1) {
+    const [day] = [...parsed.daysOfMonth];
+    return { kind: 'monthly', time, dayOfMonth: day! };
+  }
+  return null;
+}
+
+/** 表单实时预览：与 core 的 nextScheduleAt 共用同一份 cron 求解。 */
 export function computePreviewNextRun(
   rule: RouterScheduleRule,
   timezone: string,
@@ -218,35 +285,11 @@ export function computePreviewNextRun(
   if (rule.kind === 'once') {
     return Number.isSafeInteger(rule.at) && rule.at > after ? rule.at : null;
   }
-  if (!TIME_PATTERN.test(rule.time)) return null;
-  if (rule.kind === 'weekly' && rule.daysOfWeek.length === 0) return null;
-  if (
-    rule.kind === 'monthly' &&
-    (!Number.isInteger(rule.dayOfMonth) || rule.dayOfMonth < 1 || rule.dayOfMonth > 31)
-  ) {
+  try {
+    return nextCronAt(rule.expression, after, timezone);
+  } catch {
     return null;
   }
-
-  const current = datePartsInZone(after, timezone);
-  const startDay = Date.UTC(Number(current.year), current.month - 1, current.day);
-  const [hour = 0, minute = 0] = rule.time.split(':').map(Number);
-
-  for (let offset = 0; offset <= 400; offset += 1) {
-    const date = new Date(startDay + offset * DAY_MS);
-    const year = date.getUTCFullYear();
-    const month = date.getUTCMonth() + 1;
-    const day = date.getUTCDate();
-    const weekday = date.getUTCDay() || 7;
-    if (rule.kind === 'weekdays' && weekday > 5) continue;
-    if (rule.kind === 'weekly' && !rule.daysOfWeek.includes(weekday)) continue;
-    if (rule.kind === 'monthly' && day !== Math.min(rule.dayOfMonth, daysInMonth(year, month))) {
-      continue;
-    }
-
-    const candidate = fromZonedParts({ year, month, day, hour, minute }, timezone);
-    if (candidate !== null && candidate > after) return candidate;
-  }
-  return null;
 }
 
 export function defaultOnceDateAndTime(
@@ -382,33 +425,32 @@ export function describeScheduleRule(
   nowMs = Date.now(),
 ): string {
   const isZh = locale.startsWith('zh');
-  if (!isZh) {
-    switch (rule.kind) {
-      case 'once':
-        return `Once · ${formatScheduleDateTime(rule.at, timezone, locale, nowMs)}`;
-      case 'daily':
-        return `Daily ${rule.time}`;
-      case 'weekdays':
-        return `Weekdays ${rule.time}`;
-      case 'weekly':
-        return `Weekly ${rule.daysOfWeek.map((d) => WEEKDAY_SHORT_EN[d] ?? d).join(', ')} ${rule.time}`;
-      case 'monthly':
-        return `Monthly ${formatEnglishOrdinal(rule.dayOfMonth)} ${rule.time}`;
-    }
+  if (rule.kind === 'once') {
+    return isZh
+      ? `单次 · ${formatScheduleDateTime(rule.at, timezone, locale, nowMs)}`
+      : `Once · ${formatScheduleDateTime(rule.at, timezone, locale, nowMs)}`;
   }
-  switch (rule.kind) {
-    case 'once':
-      return `单次 · ${formatScheduleDateTime(rule.at, timezone, locale, nowMs)}`;
+  const shortcut = scheduleShortcutOf(rule);
+  if (!shortcut) {
+    return isZh ? `自定义 Cron · ${rule.expression}` : `Custom cron · ${rule.expression}`;
+  }
+  switch (shortcut.kind) {
     case 'daily':
-      return `每天 ${rule.time}`;
+      return isZh ? `每天 ${shortcut.time}` : `Daily ${shortcut.time}`;
     case 'weekdays':
-      return `工作日 ${rule.time}`;
+      return isZh ? `工作日 ${shortcut.time}` : `Weekdays ${shortcut.time}`;
     case 'weekly':
-      return `每周${rule.daysOfWeek.map((d) => WEEKDAY_SHORT_ZH[d] ?? d).join('、')} ${rule.time}`;
+      return isZh
+        ? `每周${shortcut.daysOfWeek.map((d) => WEEKDAY_SHORT_ZH[d] ?? d).join('、')} ${shortcut.time}`
+        : `Weekly ${shortcut.daysOfWeek.map((d) => WEEKDAY_SHORT_EN[d] ?? d).join(', ')} ${shortcut.time}`;
     case 'monthly':
-      return `每月 ${rule.dayOfMonth} 日 ${rule.time}`;
+      return isZh
+        ? `每月 ${shortcut.dayOfMonth} 日 ${shortcut.time}`
+        : `Monthly ${formatEnglishOrdinal(shortcut.dayOfMonth)} ${shortcut.time}`;
   }
 }
+
+export { cronNextRuns, nextCronAt, parseCronExpression } from './cron';
 
 export type ScheduleFilter = 'all' | 'active' | 'paused' | 'finished';
 

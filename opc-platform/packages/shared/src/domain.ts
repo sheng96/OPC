@@ -1727,9 +1727,8 @@ export type WorkerTemplate = 'research' | 'code' | 'ops';
 
 export type RouterScheduleRule =
   | { kind: 'once'; at: number }
-  | { kind: 'daily' | 'weekdays'; time: string }
-  | { kind: 'weekly'; time: string; daysOfWeek: number[] }
-  | { kind: 'monthly'; time: string; dayOfMonth: number };
+  /** 标准 5 段 cron（分 时 日 月 周），日字段可用 `L` 表示当月最后一天；每天/每周等快捷方式也落成它。 */
+  | { kind: 'cron'; expression: string };
 
 export type RouterScheduleStatus = 'active' | 'paused' | 'cancelled' | 'completed';
 

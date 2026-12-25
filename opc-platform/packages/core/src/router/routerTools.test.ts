@@ -204,7 +204,7 @@ describe('Router 的工具带', () => {
       },
     });
     await run(registry, 'create_schedule', {
-      title: '看邮件', instruction: '检查 Gmail 新邮件', rule: { kind: 'daily', time: '09:00' }, timezone: 'Asia/Shanghai',
+      title: '看邮件', instruction: '检查 Gmail 新邮件', rule: { kind: 'cron', expression: '0 9 * * *' }, timezone: 'Asia/Shanghai',
     });
     expect(created).toEqual(['检查 Gmail 新邮件']);
   });

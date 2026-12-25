@@ -6,6 +6,7 @@ import type {
   RouterSchedulePatch,
   RouterScheduleRule,
 } from '@opc/shared/domain';
+import { normalizeScheduleRule } from '@opc/shared/schedules';
 import type { CompanyDatabase } from './companyDatabase';
 import { latestMissedScheduleAt, nextScheduleAt, validateScheduleRule, validateTimezone } from '../router/scheduleRule';
 
@@ -58,13 +59,14 @@ export class RouterScheduleRepository {
     const title = required(draft.title, '计划名称');
     const instruction = required(draft.instruction, '计划内容');
     const timezone = draft.timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    validateScheduleRule(draft.rule);
+    const rule = normalizeScheduleRule(draft.rule);
+    validateScheduleRule(rule);
     validateTimezone(timezone);
     const now = this.now();
-    const nextRunAt = nextScheduleAt(draft.rule, now, timezone);
+    const nextRunAt = nextScheduleAt(rule, now, timezone);
     if (nextRunAt === null) throw new Error('计划时间必须晚于当前时间');
     const row: ScheduleRow = {
-      id: this.id(), title, instruction, rule_json: JSON.stringify(draft.rule), timezone,
+      id: this.id(), title, instruction, rule_json: JSON.stringify(rule), timezone,
       status: 'active', next_run_at: nextRunAt, last_run_at: null, created_at: now, updated_at: now,
     };
     this.db.prepare(`INSERT INTO router_schedule
@@ -79,7 +81,7 @@ export class RouterScheduleRepository {
     if (!current) throw new Error(`未知定时计划：${id}`);
     const title = patch.title === undefined ? current.title : required(patch.title, '计划名称');
     const instruction = patch.instruction === undefined ? current.instruction : required(patch.instruction, '计划内容');
-    const rule = patch.rule ?? current.rule;
+    const rule = normalizeScheduleRule(patch.rule ?? current.rule);
     const timezone = patch.timezone?.trim() || current.timezone;
     validateScheduleRule(rule);
     validateTimezone(timezone);
@@ -239,8 +241,9 @@ function required(value: string, label: string): string {
   return normalized;
 }
 
+// 旧数据（daily/weekdays/weekly/monthly）在此就地升级为 cron，下次写入即落成新格式。
 function parseRule(value: string): RouterScheduleRule {
-  const rule = JSON.parse(value) as RouterScheduleRule;
+  const rule = normalizeScheduleRule(JSON.parse(value));
   validateScheduleRule(rule);
   return rule;
 }

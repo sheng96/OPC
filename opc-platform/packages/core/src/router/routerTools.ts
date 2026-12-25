@@ -873,10 +873,15 @@ export function createRouterTools(deps: RouterToolDeps) {
 function scheduleTools(service: NonNullable<RouterToolDeps['schedules']>) {
   const rule = Type.Union([
     Type.Object({ kind: Type.Literal('once'), at: Type.String({ description: 'ISO 8601 日期时间，必须包含 UTC 偏移，如 2026-06-20T09:00:00+08:00。' }) }),
-    Type.Object({ kind: Type.Literal('daily'), time: Type.String({ description: '24 小时制 HH:mm。' }) }),
-    Type.Object({ kind: Type.Literal('weekdays'), time: Type.String({ description: '24 小时制 HH:mm。' }) }),
-    Type.Object({ kind: Type.Literal('weekly'), time: Type.String(), daysOfWeek: Type.Array(Type.Number(), { minItems: 1 }) }),
-    Type.Object({ kind: Type.Literal('monthly'), time: Type.String(), dayOfMonth: Type.Number() }),
+    Type.Object({
+      kind: Type.Literal('cron'),
+      expression: Type.String({
+        description:
+          '标准 5 段 cron（分 时 日 月 周），按计划时区的墙上时间求值；日字段可用 L 表示当月最后一天。' +
+          '每天 09:00 = 0 9 * * *；工作日 = 0 9 * * 1-5；每周一 = 0 9 * * 1；每月 15 日 = 0 9 15 * *；' +
+          '每月最后一天 = 0 9 L * *；每季度首日 = 0 9 1 1,4,7,10 *；每两个月 1 日 = 0 9 1 */2 *；每年 3 月与 6 月的 15 日 = 0 9 15 3,6 *。',
+      }),
+    }),
   ]);
   const normalizeRule = (value: unknown): RouterScheduleDraft['rule'] => {
     const candidate = value as Record<string, unknown>;
@@ -891,7 +896,7 @@ function scheduleTools(service: NonNullable<RouterToolDeps['schedules']>) {
   return [
     defineTool({
       name: 'create_schedule',
-      description: '创建用户授权的定时请求。使用用户时区，时间不明确时先询问；不得凭空猜测时间。到期后 Router 会再次判断并决定是否派发。',
+      description: '创建用户授权的定时请求。使用用户时区，时间不明确时先询问；不得凭空猜测时间。除一次性提醒外，所有循环计划都用 cron 规则（含每天/每周/每月、季度、年度多日期）。到期后 Router 会再次判断并决定是否派发。',
       parameters: Type.Object({
         title: Type.String({ description: '计划列表中显示的简短名称。' }),
         instruction: Type.String({ description: '到期时需要 Router 评估并处理的请求。' }),
