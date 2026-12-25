@@ -52,14 +52,13 @@ export async function withLocalStore<T>(
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(storeName, mode);
     const store = tx.objectStore(storeName);
-    let settled = false;
+    let result: T | undefined;
+    let hasResult = false;
     const done = (value: T) => {
-      settled = true;
-      resolve(value);
+      result = value;
+      hasResult = true;
     };
-    tx.oncomplete = () => {
-      if (!settled) resolve(undefined as T);
-    };
+    tx.oncomplete = () => resolve(hasResult ? result as T : (undefined as T));
     tx.onerror = () => reject(tx.error ?? new Error('本地数据库事务失败'));
     tx.onabort = () => reject(tx.error ?? new Error('本地数据库事务中止'));
     try {

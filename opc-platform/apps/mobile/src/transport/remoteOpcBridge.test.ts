@@ -591,6 +591,41 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
     bridge.disconnect();
   });
 
+  it('resolves an in-flight probe when its socket closes', async () => {
+    const hostKeys = await generateSigningKeyPair();
+    const deviceKeys = await generateSigningKeyPair();
+    const hostId = 'host-probe-close-1';
+    const server = createMockE2eeServerFactory(hostId, hostKeys, { respondToPing: false });
+    const bridge = new RemoteOpcBridge({
+      createWebSocket: server.factory,
+      foregroundHeartbeatMs: 60_000,
+      resolveEndpoint: async () => ({
+        endpoint: { kind: 'relay', url: 'ws://47.99.1.2:8787', roomId: hostId },
+        httpBaseUrl: null,
+        wsUrl: `ws://47.99.1.2:8787/client?hostId=${hostId}`,
+        latencyMs: 25,
+      }),
+    });
+    await bridge.connect(
+      {
+        hostId,
+        hostName: 'Test Mac',
+        hostSignPub: hostKeys.publicKeyB64,
+        tier: 'standard',
+        endpoints: [{ kind: 'relay', url: 'ws://47.99.1.2:8787', roomId: hostId }],
+        pairedAt: Date.now(),
+      },
+      { deviceId: 'android-probe-close-1', deviceName: 'Phone', signKeyPair: deviceKeys },
+    );
+    await vi.waitFor(() => expect(bridge.getState().phase).toBe('connected'));
+
+    const probe = bridge.probeConnection(5_000);
+    server.sockets[0]?.emitClose(4003);
+    await expect(probe).resolves.toBe(false);
+    expect(bridge.getState().phase).toBe('revoked');
+    bridge.disconnect();
+  });
+
   it('makes call() wait for an in-flight probe instead of writing RPC into a half-open socket', async () => {
     const hostKeys = await generateSigningKeyPair();
     const deviceKeys = await generateSigningKeyPair();

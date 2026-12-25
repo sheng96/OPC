@@ -1169,6 +1169,7 @@ export class RemoteOpcBridge {
     if (this.ws !== ws) return;
     this.ws = null;
     this.keys = null;
+    this.resolveProbe(false);
     this.clearSocketTimers();
     this.rejectAllPending(new Error('与Buddy 服务器 的连接已中断'));
     if (closeEvent.code === 4003) {

@@ -89,12 +89,16 @@ describe('localCapabilityTool', () => {
   });
 
   it('批量操作按顺序调用动作并返回汇总', async () => {
-    const invoke = vi.fn(async (input: { action: string }) => ({ action: input.action, ok: true }));
+    const invoke = vi.fn(async (input: { action: string; args?: Record<string, unknown> }) => ({ action: input.action, args: input.args, ok: true }));
     const extension = createLocalCapabilityToolExtension({
       invoker: { listDescriptors: () => LOCAL_CAPABILITY_CATALOG, invoke },
     });
     const output = await toolOf(extension, 'local_browser_batch').execute(
-      { actions: [{ action: 'open', args: { url: 'https://example.com' } }, { action: 'wait', args: { ms: 10 } }] },
+      { actions: [
+        { action: 'open', args: { url: 'https://example.com' } },
+        { action: 'click', args: { ref: '@e1' } },
+        { action: 'wait', args: { ms: 10 } },
+      ] },
       {},
       {},
     );
@@ -103,7 +107,8 @@ describe('localCapabilityTool', () => {
       action: 'open',
       args: { url: 'https://example.com' },
     });
-    expect(invoke).toHaveBeenNthCalledWith(2, { capability: 'browser', action: 'wait', args: { ms: 10 } });
+    expect(invoke).toHaveBeenNthCalledWith(2, { capability: 'browser', action: 'click', args: { ref: 'e1' } });
+    expect(invoke).toHaveBeenNthCalledWith(3, { capability: 'browser', action: 'wait', args: { ms: 10 } });
     expect(output.output?.[0]?.text).toContain('"action": "open"');
     const bad = await toolOf(extension, 'local_browser_batch').execute({ actions: [{ action: 'close' }] }, {}, {});
     expect(bad.isError).toBe(true);

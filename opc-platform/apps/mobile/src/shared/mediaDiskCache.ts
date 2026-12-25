@@ -73,18 +73,20 @@ export async function readDiskMedia(key: string): Promise<DiskMediaPayload | nul
         const request = store.get(key);
         request.onsuccess = () => {
           const record = request.result as MediaRecord | undefined;
+          const persistedAt = record?.savedAt ?? 0;
           const payload = toPayload(record);
           if (record && payload) {
             record.savedAt = Date.now();
             store.put(record);
           }
-          done(payload);
+          const fallback = memory.get(key);
+          done(fallback && fallback.savedAt > persistedAt ? toPayload(fallback) : payload);
         };
         request.onerror = () => done(null);
       },
     );
   } catch {
-    return null;
+    return toPayload(memory.get(key));
   }
 }
 
@@ -140,6 +142,7 @@ export async function writeDiskMedia(
         done(undefined);
       };
     });
+    memory.delete(key);
   } catch {
     // 写盘失败不能影响消息渲染，退回内存缓存。
     memory.delete(key);

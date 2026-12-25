@@ -47,6 +47,12 @@ describe('计划快捷方式与 cron 互转', () => {
     expect(scheduleShortcutOf({ kind: 'once', at: 1 })).toBeNull();
   });
 
+  it.each(['0 9 1-31 * 1-5', '0 9 15 * 0-6', '0 9 */2 * *', '0 9 15 * */2'])(
+    '保留无法等价回填的自定义规则 %s', (expression) => {
+      expect(scheduleShortcutOf({ kind: 'cron', expression })).toBeNull();
+    },
+  );
+
   it('旧版规则就地升级为 cron，其余不认识的规则报错', () => {
     expect(normalizeScheduleRule({ kind: 'daily', time: '09:00' })).toEqual({
       kind: 'cron',

@@ -115,9 +115,9 @@ jobs:
           run_verify rebuild-sqlite npm rebuild better-sqlite3
           run_verify typecheck pnpm typecheck
           run_verify vitest pnpm exec vitest run scripts/ services/server/src/ packages/remote-protocol/src/
+          run_verify build pnpm build
           run_verify remote-test pnpm remote:test
           run_verify server-smoke pnpm server:smoke
-          run_verify build pnpm build
 
   build-clients:
     needs: [prepare, verify]

@@ -57,6 +57,12 @@ function truncate(text: string): string {
   return text.length > MAX_OUTPUT_CHARS ? `${text.slice(0, MAX_OUTPUT_CHARS)}\n…（输出已截断）` : text;
 }
 
+function normalizeBatchArgs(action: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (!['click', 'hover', 'fill', 'type', 'select'].includes(action)) return args;
+  if (typeof args.ref !== 'string') return args;
+  return { ...args, ref: args.ref.replace(/^@/, '') };
+}
+
 async function succeed(action: string, result: unknown, deps: LocalCapabilityToolDeps): Promise<ToolExecutionResult> {
   const record = result && typeof result === 'object' && !Array.isArray(result)
     ? (result as Record<string, unknown>)
@@ -463,7 +469,11 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
               if (!BATCH_ACTIONS.has(action)) return fail(`批量操作不支持动作：${action || '（空）'}`);
               results.push({
                 action,
-                result: await invokeWithApproval({ capability: 'browser', action, args: item.args ?? {} }),
+                result: await invokeWithApproval({
+                  capability: 'browser',
+                  action,
+                  args: normalizeBatchArgs(action, item.args ?? {}),
+                }),
               });
             }
             return await succeed('batch', results, deps);

@@ -257,6 +257,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const chatSnapshotRef = useRef<ChatSnapshot | null>(null);
   chatSnapshotRef.current = chatSnapshot;
   const chatRevRef = useRef<number>(0);
+  const chatHydratedRef = useRef(false);
   const outboxRef = useRef<PendingOutboxItem[]>(outbox);
   outboxRef.current = outbox;
   const flushingOutboxRef = useRef(false);
@@ -361,7 +362,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       try {
         const supportsRev = Boolean(state.capabilities?.snapshotRevision);
         if (supportsRev) {
-          const knownRev = options.forceFull || !chatSnapshotRef.current ? 0 : chatRevRef.current;
+          const knownRev = options.forceFull || !chatHydratedRef.current ? 0 : chatRevRef.current;
           const res = await bridge.call<ChatSnapshotSyncResponse<ChatSnapshot, Message>>(
             'chat.getSnapshot',
             { knownRev },
@@ -369,6 +370,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           );
           if (res.mode === 'unchanged') {
             chatRevRef.current = res.rev;
+            chatHydratedRef.current = true;
             return;
           }
           if (res.mode === 'deltas' && chatSnapshotRef.current) {
@@ -380,6 +382,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
             }
             if (working) {
               chatRevRef.current = res.rev;
+              chatHydratedRef.current = true;
               setChatSnapshot((prev) => {
                 maybeNotifyBackgroundMessage(prev, working!);
                 chatSnapshotRef.current = working!;
@@ -395,12 +398,14 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
             );
             if (fallback.mode === 'full') {
               chatRevRef.current = fallback.rev;
+              chatHydratedRef.current = true;
               applySnapshot(fallback.snapshot);
             }
             return;
           }
           if (res.mode === 'full') {
             chatRevRef.current = res.rev;
+            chatHydratedRef.current = true;
             applySnapshot(res.snapshot);
             return;
           }
@@ -411,6 +416,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           timeoutMs: 20_000,
           waitForConnectionMs: 3_000,
         });
+        chatHydratedRef.current = true;
         applySnapshot(snap);
       } catch {
         // Best-effort sync; next delta/reconnect will reconcile.
@@ -660,7 +666,12 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       if (!delta || typeof delta.rev !== 'number') return;
       if (delta.fullSnapshot) {
         chatRevRef.current = delta.rev;
+        chatHydratedRef.current = true;
         applySnapshot(delta.fullSnapshot);
+        return;
+      }
+      if (!chatHydratedRef.current) {
+        void syncChatFromHost({ forceFull: true });
         return;
       }
       const current = chatSnapshotRef.current;
@@ -706,9 +717,10 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       void loadCachedChatSnapshot(saved.hostId).then((cached) => {
         if (!cached || chatSnapshotRef.current) return;
         const current = bridge.getState();
-        if (current.host && current.host.hostId !== saved.hostId) return;
+        if (current.host?.hostId !== saved.hostId) return;
         chatRevRef.current = cached.rev;
         lastSyncedHostIdRef.current = saved.hostId;
+        chatHydratedRef.current = false;
         chatSnapshotRef.current = cached.snapshot;
         setChatSnapshot(cached.snapshot);
       });
@@ -801,6 +813,10 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const currentHostId = connection.host?.hostId ?? null;
     if (lastSyncedHostIdRef.current !== currentHostId) {
       lastSyncedHostIdRef.current = currentHostId;
+      chatHydratedRef.current = false;
+      chatSnapshotRef.current = null;
+      setChatSnapshot(null);
+      void clearCachedChatSnapshot();
       prependedMessagesRef.current.clear();
       exhaustedOlderRef.current.clear();
       chatRevRef.current = 0;
@@ -809,6 +825,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const isSeamless = connection.lastReconnectMode === 'seamless';
     const revMatches =
       connection.initialChatRev !== null &&
+      chatHydratedRef.current &&
       chatRevRef.current > 0 &&
       connection.initialChatRev === chatRevRef.current &&
       Boolean(chatSnapshotRef.current);
@@ -864,8 +881,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   }, [chatSnapshot, connection.host?.hostId, connection.phase]);
 
   useEffect(() => {
-    if (connection.phase !== 'revoked') return;
+    if (connection.phase !== 'revoked' && connection.phase !== 'unpaired') return;
     chatRevRef.current = 0;
+    chatHydratedRef.current = false;
     chatSnapshotRef.current = null;
     setChatSnapshot(null);
     void clearCachedChatSnapshot();

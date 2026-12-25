@@ -251,19 +251,21 @@ export function scheduleShortcutOf(rule: RouterScheduleRule): ScheduleShortcut |
   if (parsed.months.size !== 12) return null;
   const pad = (value: number) => String(value).padStart(2, '0');
   const time = `${pad(parsed.hours[0]!)}:${pad(parsed.minutes[0]!)}`;
+  // 两侧都限定时按或匹配；带步长的星号也不一定覆盖全部日期。
+  if (!parsed.domWildcard && !parsed.dowWildcard) return null;
   const allDom = parsed.daysOfMonth.size === 31;
   const allDow = parsed.daysOfWeek.size === 7;
   const weekdays = [...parsed.daysOfWeek].sort((a, b) => a - b);
   if (allDom && allDow) return { kind: 'daily', time };
   if (allDom && weekdays.join(',') === '1,2,3,4,5') return { kind: 'weekdays', time };
-  if (allDom && parsed.daysOfWeek.size > 0) {
+  if (allDom) {
     return {
       kind: 'weekly',
       time,
       daysOfWeek: weekdays.map((day) => (day === 0 ? 7 : day)).sort((a, b) => a - b),
     };
   }
-  if (!allDom && allDow && parsed.daysOfMonth.size === 1) {
+  if (allDow && parsed.daysOfMonth.size === 1) {
     const [day] = [...parsed.daysOfMonth];
     return { kind: 'monthly', time, dayOfMonth: day! };
   }

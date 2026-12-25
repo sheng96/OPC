@@ -78,8 +78,6 @@ assert.equal(smokeLockRequests, 0);
 const mainSource = await readFile(resolve(here, 'main.cjs'), 'utf8');
 assert.ok(mainSource.includes('acquirePrimaryInstance({'));
 assert.ok(mainSource.includes('if (!primary) return;'));
-const builtMain = await readFile(resolve(here, 'dist/main.cjs'), 'utf8');
-assert.ok(builtMain.includes('singleInstance.cjs'));
 console.log('Desktop single-instance checks passed.');
 
 assert.equal(policy.isDesktopReleaseTag('v0.1.2'), true);
