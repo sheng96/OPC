@@ -19,6 +19,7 @@ import { useAppUpdatesSync } from '@/features/updates/model/useAppUpdates';
 import { AppUpdateModal } from '@/features/updates/ui/AppUpdateModal';
 import { useAppShortcuts } from '@/shared/shortcuts/useAppShortcuts';
 import { useShortcutsSync } from '@/shared/shortcuts/useShortcuts';
+import { TaskWorkbench } from '@/widgets/task-workbench/TaskWorkbench';
 
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
@@ -74,10 +75,7 @@ export function AppShell() {
 
   return (
     <div className="buddy-viewport relative isolate flex h-full w-full overflow-hidden">
-      <BackgroundLayer
-        background={background}
-        isOpaqueRoute={!isChat && !isSettings}
-      />
+      <BackgroundLayer background={background} isOpaqueRoute={!isChat && !isSettings} />
       <div className="buddy-desktop relative z-10 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
         <div className="buddy-layout relative flex min-h-0 flex-1 overflow-hidden">
           <FestivalAmbientLayer
@@ -112,6 +110,7 @@ export function AppShell() {
                   </div>
                 ) : null}
               </div>
+              {isChat ? <TaskWorkbench /> : null}
             </div>
           </div>
         </div>
