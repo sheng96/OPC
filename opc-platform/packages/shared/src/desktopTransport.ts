@@ -2,6 +2,11 @@
 export const SYSTEM_NOTIFICATION_EVENT = 'system:notification' as const;
 export const DESKTOP_INVOKE_METHOD = 'server.invoke' as const;
 export const DESKTOP_EVENT_TOPIC = 'server:event' as const;
+export const AVATAR_DESCRIPTION_LIMIT = 500;
+export const AVATAR_IMAGE_LIMIT = 10 * 1024 * 1024;
+export type AvatarGenerationResult =
+  | { ok: true; base64: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' }
+  | { ok: false; error: 'unconfigured' | 'invalid' | 'failed' };
 export const DESKTOP_BUSINESS_CHANNELS = [
   'company:get',
   'company:update',

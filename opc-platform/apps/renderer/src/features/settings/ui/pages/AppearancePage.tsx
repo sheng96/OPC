@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { WallpaperAsset } from '@opc/shared/domain';
 import { LOCALES, type Locale } from '@/shared/i18n/types';
 import { useUiPrefs } from '@/shared/prefs/useUiPrefs';
+import { resetBuddyAvatar } from '@/shared/prefs/buddyAvatar';
 import {
   FESTIVAL_THEME_PRESETS,
   FONT_FAMILIES,
@@ -173,8 +174,19 @@ function FestivalThemePreview({
             fill="none"
           >
             <rect x="0" y="5" width="110" height="2" rx="1" fill="#f59e0b" />
-            <rect x="34" y="3.5" width="42" height="3" fill="#1e3a8a" stroke="#fde68a" strokeWidth="0.6" />
-            <path d="M55 0.5 L56.8 4.2 L60.5 5.5 L56.8 6.8 L55 10.5 L53.2 6.8 L49.5 5.5 L53.2 4.2 Z" fill="#fef08a" />
+            <rect
+              x="34"
+              y="3.5"
+              width="42"
+              height="3"
+              fill="#1e3a8a"
+              stroke="#fde68a"
+              strokeWidth="0.6"
+            />
+            <path
+              d="M55 0.5 L56.8 4.2 L60.5 5.5 L56.8 6.8 L55 10.5 L53.2 6.8 L49.5 5.5 L53.2 4.2 Z"
+              fill="#fef08a"
+            />
           </svg>
         ) : effectiveId === 'spring-festival' ? (
           <svg
@@ -183,10 +195,27 @@ function FestivalThemePreview({
             className="pointer-events-none absolute -top-[5px] inset-x-[3px] h-[14px] w-[calc(100%-6px)]"
             fill="none"
           >
-            <rect x="0" y="4" width="110" height="2.6" rx="1" fill="#b91c1c" stroke="#fbbf24" strokeWidth="0.7" />
+            <rect
+              x="0"
+              y="4"
+              width="110"
+              height="2.6"
+              rx="1"
+              fill="#b91c1c"
+              stroke="#fbbf24"
+              strokeWidth="0.7"
+            />
             <circle cx="20" cy="4.5" r="2.2" fill="#ef4444" />
             <circle cx="20" cy="4.5" r="0.8" fill="#fef08a" />
-            <ellipse cx="94" cy="10" rx="3.4" ry="3" fill="#dc2626" stroke="#fbbf24" strokeWidth="0.7" />
+            <ellipse
+              cx="94"
+              cy="10"
+              rx="3.4"
+              ry="3"
+              fill="#dc2626"
+              stroke="#fbbf24"
+              strokeWidth="0.7"
+            />
             <line x1="94" y1="13" x2="94" y2="16" stroke="#dc2626" strokeWidth="1" />
           </svg>
         ) : effectiveId === 'dragon-boat' ? (
@@ -196,10 +225,20 @@ function FestivalThemePreview({
             className="pointer-events-none absolute -top-[6px] inset-x-[2px] h-[14px] w-[calc(100%-4px)]"
             fill="none"
           >
-            <path d="M2 7 C36 5, 74 8, 108 6" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" />
+            <path
+              d="M2 7 C36 5, 74 8, 108 6"
+              stroke="#16a34a"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
             <path d="M4 8 C14 2, 28 2, 40 6 C28 9, 14 9, 4 8 Z" fill="#22c55e" />
             <path d="M58 6 C68 2, 80 2, 92 6 C80 9, 68 9, 58 6 Z" fill="#10b981" />
-            <path d="M96 7 L100 11 L96 14.5 L92 11 Z" fill="#15803d" stroke="#fde047" strokeWidth="0.7" />
+            <path
+              d="M96 7 L100 11 L96 14.5 L92 11 Z"
+              fill="#15803d"
+              stroke="#fde047"
+              strokeWidth="0.7"
+            />
           </svg>
         ) : effectiveId === 'world-cup' ? (
           <svg
@@ -220,11 +259,19 @@ function FestivalThemePreview({
             className="pointer-events-none absolute -top-[6px] inset-x-[2px] h-[14px] w-[calc(100%-4px)]"
             fill="none"
           >
-            <path d="M2 7 C36 5, 74 8, 108 6" stroke="#db4d7b" strokeWidth="1.8" strokeLinecap="round" />
+            <path
+              d="M2 7 C36 5, 74 8, 108 6"
+              stroke="#db4d7b"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
             <path d="M8 7 C18 3, 28 3, 36 6 C26 9, 16 9, 8 7 Z" fill="#84cc16" />
             <circle cx="24" cy="5.5" r="2.4" fill="#f472b6" />
             <circle cx="24" cy="5.5" r="0.8" fill="#fef08a" />
-            <path d="M46 6 C51 2, 55 3, 56 5 C58 3, 62 2, 66 6 C61 7, 51 7, 46 6 Z" fill="#334155" />
+            <path
+              d="M46 6 C51 2, 55 3, 56 5 C58 3, 62 2, 66 6 C61 7, 51 7, 46 6 Z"
+              fill="#334155"
+            />
             <circle cx="92" cy="7.5" r="2.2" fill="#f472b6" />
           </svg>
         ) : effectiveId === 'summer-solstice' ? (
@@ -234,7 +281,12 @@ function FestivalThemePreview({
             className="pointer-events-none absolute -top-[6px] inset-x-[2px] h-[14px] w-[calc(100%-4px)]"
             fill="none"
           >
-            <path d="M2 7 Q28 4.5 55 7 T108 7" stroke="#0891b2" strokeWidth="2" strokeLinecap="round" />
+            <path
+              d="M2 7 Q28 4.5 55 7 T108 7"
+              stroke="#0891b2"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
             <path d="M16 7 C12 3, 18 1, 22 3 C26 1, 32 3, 28 7 Z" fill="#fb7185" />
             <path d="M46 6 L64 6" stroke="#67e8f9" strokeWidth="2" strokeLinecap="round" />
             <circle cx="55" cy="5" r="1.5" fill="#fb7185" />
@@ -249,7 +301,12 @@ function FestivalThemePreview({
           >
             <rect x="0" y="5" width="110" height="2.4" rx="1.2" fill="#4338ca" />
             <circle cx="55" cy="6" r="4.2" fill="#fde047" stroke="#fef9c3" strokeWidth="0.6" />
-            <path d="M12 6 C18 3, 26 3, 30 6" stroke="#fde68a" strokeWidth="1" strokeLinecap="round" />
+            <path
+              d="M12 6 C18 3, 26 3, 30 6"
+              stroke="#fde68a"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
             <circle cx="94" cy="10.5" r="2.6" fill="#facc15" stroke="#4338ca" strokeWidth="0.6" />
           </svg>
         ) : effectiveId === 'autumn-equinox' ? (
@@ -259,7 +316,12 @@ function FestivalThemePreview({
             className="pointer-events-none absolute -top-[6px] inset-x-[2px] h-[14px] w-[calc(100%-4px)]"
             fill="none"
           >
-            <path d="M2 7 C36 5, 74 8, 108 6" stroke="#c2410c" strokeWidth="1.9" strokeLinecap="round" />
+            <path
+              d="M2 7 C36 5, 74 8, 108 6"
+              stroke="#c2410c"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
             <path d="M12 8 C12 3, 20 2, 24 6 C28 3, 34 5, 28 8 Z" fill="#eab308" />
             <circle cx="55" cy="6" r="2.8" fill="#ea580c" stroke="#fef08a" strokeWidth="0.7" />
             <ellipse cx="94" cy="9.5" rx="3" ry="2.4" fill="#ea580c" />
@@ -271,7 +333,12 @@ function FestivalThemePreview({
             className="pointer-events-none absolute -top-[6px] inset-x-[2px] h-[14px] w-[calc(100%-4px)]"
             fill="none"
           >
-            <path d="M2 7 L36 5.5 L72 7.5 L108 6" stroke="#475569" strokeWidth="1.9" strokeLinecap="round" />
+            <path
+              d="M2 7 L36 5.5 L72 7.5 L108 6"
+              stroke="#475569"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
             <circle cx="22" cy="6" r="2.4" fill="#be123c" />
             <circle cx="55" cy="6" r="3" fill="#be123c" stroke="#fde047" strokeWidth="0.7" />
             <circle cx="94" cy="8.5" r="2.2" fill="#9f1239" stroke="#fde047" strokeWidth="0.6" />
@@ -318,9 +385,7 @@ export function AppearancePage() {
       setImportError(null);
     } catch (error) {
       await bridge?.clear().catch(() => undefined);
-      setImportError(
-        error instanceof Error ? error.message : t('settings.backgroundImportFailed'),
-      );
+      setImportError(error instanceof Error ? error.message : t('settings.backgroundImportFailed'));
     }
   };
 
@@ -378,6 +443,7 @@ export function AppearancePage() {
     setImportError(null);
     void window.opc?.wallpaper.clear().catch(() => undefined);
     prefs.resetAppearance();
+    resetBuddyAvatar();
   };
 
   const previewUrl = activeAsset
@@ -461,10 +527,7 @@ export function AppearancePage() {
           </Row>
         </Section>
 
-        <Section
-          title={t('settings.festival')}
-          description={t('settings.festivalDesc')}
-        >
+        <Section title={t('settings.festival')} description={t('settings.festivalDesc')}>
           <div className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {(
               [
@@ -629,7 +692,9 @@ export function AppearancePage() {
                     >
                       <RefreshCw className={cn('size-3.5', importing && 'animate-spin')} />
                       <span>
-                        {importing ? t('settings.backgroundImporting') : t('settings.backgroundReplace')}
+                        {importing
+                          ? t('settings.backgroundImporting')
+                          : t('settings.backgroundReplace')}
                       </span>
                     </button>
                     <button
@@ -668,7 +733,9 @@ export function AppearancePage() {
                   </div>
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-ink">
-                      {importing ? t('settings.backgroundImporting') : t('settings.backgroundDropTitle')}
+                      {importing
+                        ? t('settings.backgroundImporting')
+                        : t('settings.backgroundDropTitle')}
                     </div>
                     <div className="mt-0.5 truncate text-xs text-ink-tertiary">
                       {t('settings.backgroundFormats', {

@@ -173,7 +173,7 @@ export class DesktopRpcTransport {
     const handler = route === 'standard' ? this.standardInvokers.get(channel) : undefined;
     if (handler) return (await handler(args)) as T;
     // This is the single trust boundary; all public methods have explicit OpcBridge signatures.
-    const result = await this.remote.call<unknown>('server.invoke', { channel, args: encodeDesktopValue(args) }, { timeoutMs: 60_000 });
+    const result = await this.remote.call<unknown>('server.invoke', { channel, args: encodeDesktopValue(args) });
     return this.resolveUrls(decodeDesktopValue(result)) as T;
   }
   on<T>(channel: string, handler: EventHandler<T>): void {

@@ -8,6 +8,8 @@ import {
   type BuddyCrossfadeSnapshot,
 } from '@opc/shared/buddyActions';
 import type { AssistantActivityPhase } from '@opc/shared/ipc';
+import { useBuddyAvatar, type BuddyAvatar } from '@/shared/prefs/buddyAvatar';
+import { BuddyPet } from './BuddyPet';
 import codingClip from '@opc/shared/buddy/coding.webp';
 import completedClip from '@opc/shared/buddy/completed.webp';
 import errorClip from '@opc/shared/buddy/error.webp';
@@ -68,9 +70,10 @@ function resolveClip(phase: AssistantActivityPhase, poked: boolean): BuddyClipKe
 }
 
 function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() =>
-    typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
   );
 
   useEffect(() => {
@@ -151,11 +154,8 @@ const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'fill', st
   fill: 'size-full',
 };
 
-/**
- * Animated 3D polar-bear desktop companion ("Buddy") backed by matted
- * transparent WebP motion clips per activity phase & real-time tool action.
- */
 export const BuddyMark = memo(function BuddyMark({
+  avatar,
   size = 'md',
   phase = 'idle',
   actionKind,
@@ -167,6 +167,7 @@ export const BuddyMark = memo(function BuddyMark({
   showShadow = true,
   showAura,
 }: {
+  avatar?: BuddyAvatar;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'fill';
   phase?: AssistantActivityPhase;
   actionKind?: BuddyActionKind;
@@ -178,6 +179,8 @@ export const BuddyMark = memo(function BuddyMark({
   showShadow?: boolean;
   showAura?: boolean;
 }) {
+  const savedAvatar = useBuddyAvatar();
+  const { kind, image } = avatar ?? savedAvatar;
   const rootRef = useRef<HTMLSpanElement>(null);
   const [poked, setPoked] = useState(false);
   const [pokeCount, setPokeCount] = useState(0);
@@ -250,18 +253,14 @@ export const BuddyMark = memo(function BuddyMark({
 
   const desiredClip = clipOverride ?? resolveClip(phase, poked);
   const clip = resolveAvailableBuddyClip(desiredClip, LOADED_CLIP_KEYS);
-  const activeSrc = isAnimated ? (CLIP_SOURCES[clip] ?? staticBear) : staticBear;
-  const { displayedSrc, exitingLayer, transitionId, stage, fgImgRef, markLoaded } =
-    useCrossfadeClipMedia(activeSrc, isAnimated);
   const phaseClass = isAnimated ? `buddy-mark-${phase}` : 'buddy-mark-static';
   const actionClass = isAnimated && actionKind ? `buddy-mark-action-${actionKind}` : '';
-  const imgKey = isAnimated
-    ? `fg-${transitionId}-${poked ? pokeCount : 0}-${replayNonce}`
-    : 'static';
+  const replayKey = isAnimated ? [poked ? pokeCount : 0, replayNonce].join('-') : 'static';
 
   return (
     <span
       ref={rootRef}
+      data-buddy-avatar={kind}
       onClick={interactive ? handlePoke : undefined}
       className={[
         'buddy-mark',
@@ -280,38 +279,75 @@ export const BuddyMark = memo(function BuddyMark({
       {renderAura ? <span className="buddy-mark-aura" aria-hidden /> : null}
       {showShadow ? <span className="buddy-mark-shadow" aria-hidden /> : null}
       <span className="buddy-mark-stage relative z-10 flex size-full items-center justify-center">
-        <img
-          ref={fgImgRef}
-          key={imgKey}
-          src={displayedSrc}
-          alt=""
-          draggable={false}
-          decoding="sync"
-          onLoad={() => markLoaded(transitionId)}
-          onError={() => markLoaded(transitionId)}
-          className={[
-            'buddy-mark-media relative z-10 size-full object-contain',
-            stage === 'fading' ? 'buddy-mark-media-enter' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        />
-        {exitingLayer ? (
-          <img
-            key={`exit-${exitingLayer.id}`}
-            src={exitingLayer.src}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className={[
-              'buddy-mark-media pointer-events-none absolute inset-0 z-20 size-full object-contain',
-              stage === 'fading' ? 'buddy-mark-media-exit' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          />
-        ) : null}
+        {kind === 'cat' || kind === 'rabbit' || (kind === 'custom' && image) ? (
+          <span
+            key={replayKey}
+            data-clip={isAnimated ? clip : 'idle'}
+            className="buddy-mark-media buddy-pet size-full"
+          >
+            {kind === 'custom' ? (
+              <img
+                src={image!}
+                draggable={false}
+                alt=""
+                className="size-full rounded-full object-cover"
+              />
+            ) : (
+              <BuddyPet kind={kind} clip={isAnimated ? clip : 'idle'} />
+            )}
+          </span>
+        ) : (
+          <BearMedia clip={clip} animated={isAnimated} replayKey={replayKey} />
+        )}
       </span>
     </span>
   );
 });
+
+function BearMedia({
+  clip,
+  animated,
+  replayKey,
+}: {
+  clip: BuddyClipKey;
+  animated: boolean;
+  replayKey: string;
+}) {
+  const { displayedSrc, exitingLayer, transitionId, stage, fgImgRef, markLoaded } =
+    useCrossfadeClipMedia(animated ? CLIP_SOURCES[clip] : staticBear, animated);
+  return (
+    <>
+      <img
+        ref={fgImgRef}
+        key={transitionId + '-' + replayKey}
+        src={displayedSrc}
+        alt=""
+        draggable={false}
+        decoding="sync"
+        onLoad={() => markLoaded(transitionId)}
+        onError={() => markLoaded(transitionId)}
+        className={[
+          'buddy-mark-media relative z-10 size-full object-contain',
+          stage === 'fading' ? 'buddy-mark-media-enter' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      />
+      {exitingLayer ? (
+        <img
+          key={`exit-${exitingLayer.id}`}
+          src={exitingLayer.src}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className={[
+            'buddy-mark-media pointer-events-none absolute inset-0 z-20 size-full object-contain',
+            stage === 'fading' ? 'buddy-mark-media-exit' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        />
+      ) : null}
+    </>
+  );
+}

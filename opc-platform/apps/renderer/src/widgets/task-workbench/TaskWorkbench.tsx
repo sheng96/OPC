@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useChatRuntime } from '@/features/chat/model/useChatRuntime';
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Clock3, ListTodo, X } from 'lucide-react';
+import { BuddyMark } from '@/shared/ui/BuddyMark';
 import { useWorkRuntime } from '@/features/task/model/useWorkRuntime';
 import { Avatar } from '@/entities/agent/ui/Avatar';
 import { assistantName } from '@/entities/company/model/options';
@@ -191,12 +192,18 @@ function WorkbenchContent({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-2.5 border-b border-line/70 px-4 py-3">
-        <Avatar name={name} size="sm" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-ink">{name}</div>
-          <div className="text-2xs text-ink-tertiary">
-            {count ? running.length + ' 项进行中 · ' + waiting.length + ' 项待处理' : '任务工作台'}
-          </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft">
+            <BuddyMark size="sm" animated={false} showShadow={false} showAura={false} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-ink">{name}</span>
+            <span className="block text-2xs text-ink-tertiary">
+              {count
+                ? running.length + ' 项进行中 · ' + waiting.length + ' 项待处理'
+                : '任务工作台'}
+            </span>
+          </span>
         </div>
         <button
           type="button"

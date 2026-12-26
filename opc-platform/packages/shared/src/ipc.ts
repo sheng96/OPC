@@ -1,4 +1,5 @@
 import type { FestivalThemeId } from "./themePresets";
+import type { AvatarGenerationResult } from "./desktopTransport";
 import type { ShortcutSettingsPatch, ShortcutSnapshot } from "./shortcuts";
 import type { OcrSettings } from "./ocr";
 import type {
@@ -144,6 +145,7 @@ export const IPC = {
     getRouterThinking: "models:getRouterThinking",
     setRouterThinking: "models:setRouterThinking",
   },
+  avatar: { generatedEvent: "avatar:generated" },
   speech: {
     transcribe: "speech:transcribe",
     synthesize: "speech:synthesize",
@@ -665,7 +667,10 @@ export interface WorkBridge {
   ): Promise<WorkTask>;
   onTaskChanged(listener: (task: WorkTask) => void): () => void;
   /** Immediately aborts running/queued tasks on a thread. */
-  abortThread(threadId: string, reason?: string): Promise<{ ok: boolean; abortedTasks?: number; reason?: string }>;
+  abortThread(
+    threadId: string,
+    reason?: string,
+  ): Promise<{ ok: boolean; abortedTasks?: number; reason?: string }>;
   /** Real-time sideband Worker progress events for the chat UI. */
   onProgress(listener: (event: WorkerProgressEvent) => void): () => void;
 }
@@ -677,7 +682,11 @@ export interface ModelsBridge {
   saveProvider(draft: ProviderDraft): Promise<ProviderConfig[]>;
   removeProvider(providerId: string): Promise<ProviderConfig[]>;
   /** Replace (or clear with an empty string) the stored API key for a capability scope (defaults to `llm`). */
-  setKey(providerId: string, apiKey: string, scope?: ModelKeyScope): Promise<ProviderConfig[]>;
+  setKey(
+    providerId: string,
+    apiKey: string,
+    scope?: ModelKeyScope,
+  ): Promise<ProviderConfig[]>;
   /** The decrypted key for a capability scope, only so the settings page can show it masked with a reveal toggle. */
   getKey(providerId: string, scope?: ModelKeyScope): Promise<string>;
   test(providerId: string, scope?: ModelKeyScope): Promise<ProviderTestResult>;
@@ -786,7 +795,11 @@ export interface AuthBridge {
   onPrompt(listener: (request: AuthPromptRequest) => void): () => void;
   onPromptDismiss(listener: (promptId: string) => void): () => void;
   onNotify(
-    listener: (event: { providerId?: string; text: string; url?: string }) => void,
+    listener: (event: {
+      providerId?: string;
+      text: string;
+      url?: string;
+    }) => void,
   ): () => void;
 }
 
@@ -908,7 +921,8 @@ export interface ExtensionsBridge {
 }
 
 /** Where a skill folder was discovered: bundled with app, app-managed, user's home, or project. */
-export type PiSkillScope = "bundled" | "managed" | "custom" | "global" | "project";
+export type PiSkillScope =
+  "bundled" | "managed" | "custom" | "global" | "project";
 
 /** Top-level category displayed on the Skills page. */
 export type PiSkillCategory = "office" | "work" | "lifestyle" | "creative";
@@ -947,7 +961,8 @@ export interface SkillsBridge {
   onChanged(listener: (catalog: PiSkillCatalog) => void): () => void;
 }
 
-export type SkillPackEnvState = "uninstalled" | "installing" | "ready" | "error";
+export type SkillPackEnvState =
+  "uninstalled" | "installing" | "ready" | "error";
 
 export interface SkillPackEnvStatus {
   id: string;
@@ -1001,10 +1016,13 @@ export interface SkillPacksBridge {
   upgradeEnv(): Promise<SkillPackCatalogView>;
   uninstallEnv(): Promise<SkillPackCatalogView>;
   onChanged(listener: (catalog: SkillPackCatalogView) => void): () => void;
-  onProgress(listener: (progress: SkillPackProgress | null) => void): () => void;
+  onProgress(
+    listener: (progress: SkillPackProgress | null) => void,
+  ): () => void;
 }
 
-export type MemoryDocCategory = "user" | "rules" | "playbook" | "topic" | "daily" | "archive";
+export type MemoryDocCategory =
+  "user" | "rules" | "playbook" | "topic" | "daily" | "archive";
 
 export interface MemoryDocSummary {
   relPath: string;
@@ -1076,11 +1094,19 @@ export interface MemoryBridge {
   readDoc(relPath: string): Promise<MemoryDocDetail>;
   writeDoc(relPath: string, content: string): Promise<MemoryDocDetail>;
   deleteDoc(relPath: string): Promise<boolean>;
-  search(query: string, limit?: number, includeArchive?: boolean): Promise<MemorySearchHit[]>;
+  search(
+    query: string,
+    limit?: number,
+    includeArchive?: boolean,
+  ): Promise<MemorySearchHit[]>;
   reflectNow(): Promise<MemoryReflectionRunView>;
   listSnapshots(): Promise<MemorySnapshotView[]>;
-  rollbackSnapshot(snapshotId: string): Promise<{ ok: boolean; relPath?: string; reason?: string }>;
-  restoreArchive(relPath: string): Promise<{ ok: boolean; targetRelPath?: string; reason?: string }>;
+  rollbackSnapshot(
+    snapshotId: string,
+  ): Promise<{ ok: boolean; relPath?: string; reason?: string }>;
+  restoreArchive(
+    relPath: string,
+  ): Promise<{ ok: boolean; targetRelPath?: string; reason?: string }>;
   openFolder(): Promise<{ ok: boolean; path: string }>;
   status(): Promise<MemoryStatusView>;
 }
@@ -1095,18 +1121,30 @@ export interface RouterBridge {
   setTriage(patch: TriagePolicyPatch): Promise<TriagePolicy>;
   listSchedules(): Promise<RouterSchedule[]>;
   createSchedule(draft: RouterScheduleDraft): Promise<RouterSchedule>;
-  updateSchedule(id: string, patch: RouterSchedulePatch): Promise<RouterSchedule>;
+  updateSchedule(
+    id: string,
+    patch: RouterSchedulePatch,
+  ): Promise<RouterSchedule>;
   cancelSchedule(id: string): Promise<RouterSchedule>;
   onScheduleChanged(listener: () => void): () => void;
   listScheduleOccurrences(id: string): Promise<RouterScheduleOccurrence[]>;
   listRealtimeFlows(): Promise<RealtimeFlow[]>;
   createRealtimeFlow(draft: RealtimeFlowDraft): Promise<RealtimeFlow>;
-  updateRealtimeFlow(id: string, patch: RealtimeFlowPatch): Promise<RealtimeFlow>;
+  updateRealtimeFlow(
+    id: string,
+    patch: RealtimeFlowPatch,
+  ): Promise<RealtimeFlow>;
   pauseRealtimeFlow(id: string): Promise<RealtimeFlow>;
   deleteRealtimeFlow(id: string): Promise<void>;
   testRealtimeFlow(spec: RealtimeFlowSpec): Promise<RealtimeFlowDryRunResult>;
-  listRealtimeFlowTriggers(id: string, limit?: number): Promise<RealtimeFlowTriggerRecord[]>;
-  listRealtimeFlowChecks(id: string, limit?: number): Promise<RealtimeFlowCheckRecord[]>;
+  listRealtimeFlowTriggers(
+    id: string,
+    limit?: number,
+  ): Promise<RealtimeFlowTriggerRecord[]>;
+  listRealtimeFlowChecks(
+    id: string,
+    limit?: number,
+  ): Promise<RealtimeFlowCheckRecord[]>;
   getRealtimeWebhookBaseUrl(): Promise<string | null>;
   onRealtimeFlowChanged(listener: () => void): () => void;
 }
@@ -1148,7 +1186,10 @@ export interface DevicesBridge {
   status(): Promise<RemoteServerDevicesView>;
   createPairingSession(): Promise<RemotePairingCodeView>;
   /** 返回请求是否仍存在（已过期则为 false）。 */
-  approvePairing(requestId: string, tier: RemoteDeviceTierView): Promise<boolean>;
+  approvePairing(
+    requestId: string,
+    tier: RemoteDeviceTierView,
+  ): Promise<boolean>;
   rejectPairing(requestId: string): Promise<boolean>;
   revoke(deviceId: string): Promise<boolean>;
   setTier(deviceId: string, tier: RemoteDeviceTierView): Promise<boolean>;
@@ -1265,7 +1306,12 @@ export interface ChatMediaBridge {
 
 export type DocPreviewSource =
   | { kind: "artifact"; taskId: string; relPath: string }
-  | { kind: "attachment"; conversationId?: string; messageId: string; attachmentId: string }
+  | {
+      kind: "attachment";
+      conversationId?: string;
+      messageId: string;
+      attachmentId: string;
+    }
   | { kind: "staged"; attachmentId: string };
 
 export type DocPreviewKind =
@@ -1330,8 +1376,12 @@ export interface DocPreviewBridge {
     offset?: number;
     limit?: number;
   }): Promise<SpreadsheetPageResult>;
-  openExternal(source: DocPreviewSource): Promise<{ ok: boolean; error?: string }>;
-  saveAs(source: DocPreviewSource): Promise<{ ok: boolean; path?: string; error?: string }>;
+  openExternal(
+    source: DocPreviewSource,
+  ): Promise<{ ok: boolean; error?: string }>;
+  saveAs(
+    source: DocPreviewSource,
+  ): Promise<{ ok: boolean; path?: string; error?: string }>;
 }
 
 /**
@@ -1375,10 +1425,17 @@ export interface NetworkBridge {
   onChanged(listener: (config: ProxyConfig) => void): () => void;
 }
 
-export const ASSISTANT_SEARCH_PROVIDERS = ["exa", "tavily", "firecrawl"] as const;
-export type AssistantSearchProvider = (typeof ASSISTANT_SEARCH_PROVIDERS)[number];
+export const ASSISTANT_SEARCH_PROVIDERS = [
+  "exa",
+  "tavily",
+  "firecrawl",
+] as const;
+export type AssistantSearchProvider =
+  (typeof ASSISTANT_SEARCH_PROVIDERS)[number];
 
-export function isAssistantSearchProvider(value: unknown): value is AssistantSearchProvider {
+export function isAssistantSearchProvider(
+  value: unknown,
+): value is AssistantSearchProvider {
   return (
     typeof value === "string" &&
     (ASSISTANT_SEARCH_PROVIDERS as readonly string[]).includes(value)
@@ -1440,7 +1497,9 @@ export interface RuntimeBridge {
   setOcr(next: OcrSettings): Promise<OcrSettings>;
   /** Command execution policy (Windows approval/auto/disabled + host sandbox status). */
   shellExecution(): Promise<ShellExecutionStatus>;
-  setShellExecution(next: ShellExecutionSettings): Promise<ShellExecutionStatus>;
+  setShellExecution(
+    next: ShellExecutionSettings,
+  ): Promise<ShellExecutionStatus>;
 }
 
 /**
@@ -1553,7 +1612,10 @@ export interface ObservatoryBridge {
   snapshot(): Promise<ObservatorySnapshot>;
   taskDetail(taskId: string): Promise<ObservatoryTaskDetail | null>;
   openWorkspace(taskId: string): Promise<{ ok: boolean; error?: string }>;
-  revealArtifact(taskId: string, relPath: string): Promise<{ ok: boolean; error?: string }>;
+  revealArtifact(
+    taskId: string,
+    relPath: string,
+  ): Promise<{ ok: boolean; error?: string }>;
   onRouterEvent(listener: (event: ObservatoryRouterEvent) => void): () => void;
 }
 
@@ -1623,6 +1685,9 @@ export interface OpcBridge {
   chat: ChatBridge;
   work: WorkBridge;
   models: ModelsBridge;
+  avatar: {
+    onGenerated(listener: (result: AvatarGenerationResult) => void): () => void;
+  };
   speech: SpeechBridge;
   decisions: DecisionsBridge;
   translation: TranslationBridge;
@@ -1996,7 +2061,11 @@ export interface McpApprovalPolicyView {
 
 export interface McpBridge {
   /** 当前生效的服务器清单，以及它读自哪几个文件；`npxAvailable` 指示本机是否有 npx。 */
-  list(): Promise<{ servers: McpServerView[]; sources: string[]; npxAvailable?: boolean }>;
+  list(): Promise<{
+    servers: McpServerView[];
+    sources: string[];
+    npxAvailable?: boolean;
+  }>;
   /** 写入或改一台。返回写入后的清单。 */
   save(
     draft: McpServerDraft,
@@ -2036,7 +2105,10 @@ export interface McpBridge {
   /** Abort an in-flight OAuth sign-in waiting for browser callback. */
   cancelLogin(name: string): Promise<{ ok: boolean }>;
   /** Manually complete an in-flight OAuth sign-in by pasting the browser redirect URL. */
-  completeLoginWithUrl(name: string, redirectUrl: string): Promise<{ ok: boolean }>;
+  completeLoginWithUrl(
+    name: string,
+    redirectUrl: string,
+  ): Promise<{ ok: boolean }>;
   logout(
     name: string,
   ): Promise<{ servers: McpServerView[]; sources: string[] }>;
@@ -2120,7 +2192,10 @@ export interface BrowserBridge {
   setSettings(patch: Partial<BrowserSettings>): Promise<BrowserSettings>;
   show(taskId: string): Promise<void>;
   hide(taskId?: string): Promise<void>;
-  capturePreview(taskId: string, selector?: string): Promise<BrowserPreviewResult>;
+  capturePreview(
+    taskId: string,
+    selector?: string,
+  ): Promise<BrowserPreviewResult>;
   openWindow(url?: string): Promise<{ ok: boolean; error?: string }>;
   testConnection(): Promise<BrowserConnectionTestResult>;
   resetProfile(userId?: string): Promise<void>;
@@ -2142,13 +2217,9 @@ export interface DesktopPermissionStatus {
   screenRecording: "granted" | "denied" | "unknown" | "not_required";
   automation: "granted" | "denied" | "unknown" | "not_required";
 }
-export type DesktopControlMode = 'hybrid' | 'background';
+export type DesktopControlMode = "hybrid" | "background";
 export type DesktopApprovalCategory =
-  | 'send-message'
-  | 'destructive'
-  | 'payment'
-  | 'quit-app'
-  | 'system-settings';
+  "send-message" | "destructive" | "payment" | "quit-app" | "system-settings";
 export interface DesktopSettings {
   enabled: boolean;
   controlMode: DesktopControlMode;
@@ -2223,25 +2294,13 @@ export interface DesktopBridge {
 }
 
 export type DouyinInstallState =
-  | "uninstalled"
-  | "installing"
-  | "ready"
-  | "disabled"
-  | "error";
+  "uninstalled" | "installing" | "ready" | "disabled" | "error";
 
 export type DouyinAuthState =
-  | "unknown"
-  | "logged_out"
-  | "pending"
-  | "authenticated"
-  | "error";
+  "unknown" | "logged_out" | "pending" | "authenticated" | "error";
 
 export type DouyinInstallPhase =
-  | "version"
-  | "download"
-  | "verify"
-  | "extract"
-  | "finalizing";
+  "version" | "download" | "verify" | "extract" | "finalizing";
 
 export interface DouyinInstallProgress {
   phase: DouyinInstallPhase;

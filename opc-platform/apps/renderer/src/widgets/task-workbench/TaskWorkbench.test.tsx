@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
+import '@/shared/i18n';
 import { TaskWorkbench } from './TaskWorkbench';
 
 vi.mock('@/entities/company/model/useCompany', () => ({ useCompanyProfile: () => ({}) }));
@@ -46,6 +47,8 @@ it('links the pending request to its chat card and shows the completed result se
     </MemoryRouter>,
   );
   expect(html).toContain('0 项进行中 · 1 项待处理');
+  expect(html).not.toContain('切换形象');
+  expect(html).toContain('data-buddy-avatar="bear"');
   expect(html).toContain('href="/chat/main?message=msg%261"');
   expect(html).toContain('选择日期');
   expect(html).toContain('待回答');
