@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { useChatRuntime } from '@/features/chat/model/useChatRuntime';
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Clock3, ListTodo, X } from 'lucide-react';
 import { useWorkRuntime } from '@/features/task/model/useWorkRuntime';
@@ -5,14 +7,14 @@ import { Avatar } from '@/entities/agent/ui/Avatar';
 import { assistantName } from '@/entities/company/model/options';
 import { useCompanyProfile } from '@/entities/company/model/useCompany';
 import { openDocPreview } from '@/shared/model/docPreviewStore';
-import { groupWorkbenchTasks } from './taskWorkbenchModel';
+import { groupWorkbenchTasks, type WorkbenchAction } from './taskWorkbenchModel';
 import type { WorkTask } from '@opc/shared/domain';
 
 const STATUS: Record<WorkTask['status'], string> = {
   open: '待开始',
   running: '执行中',
-  review: '待你处理',
-  accepted: '待交付',
+  review: '审核中',
+  accepted: '已完成',
   delivered: '已交付',
   rejected: '已退回',
   failed: '执行失败',
@@ -21,16 +23,7 @@ const STATUS: Record<WorkTask['status'], string> = {
 
 function TaskRow({ task }: { task: WorkTask }) {
   const [expanded, setExpanded] = useState(false);
-  const [decisionError, setDecisionError] = useState<string | null>(null);
   const detail = task.error || task.steps.at(-1)?.text || task.deliverableSpec;
-  const decide = async (decision: 'approve' | 'reject') => {
-    try {
-      await window.opc?.work.userDecision(task.id, decision);
-      setDecisionError(null);
-    } catch (error) {
-      setDecisionError(error instanceof Error ? error.message : String(error));
-    }
-  };
   return (
     <li className="overflow-hidden rounded-xl border border-line/70 bg-surface/75">
       <button
@@ -65,25 +58,6 @@ function TaskRow({ task }: { task: WorkTask }) {
       {expanded ? (
         <div className="border-t border-line/60 px-3 py-2.5 text-2xs leading-relaxed text-ink-secondary">
           <p>{detail}</p>
-          {task.status === 'accepted' ? (
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                onClick={() => void decide('reject')}
-                className="rounded-md border border-line px-2 py-1 text-2xs hover:bg-surface-hover"
-              >
-                退回
-              </button>
-              <button
-                type="button"
-                onClick={() => void decide('approve')}
-                className="rounded-md bg-accent px-2 py-1 text-2xs text-white hover:opacity-90"
-              >
-                验收交付
-              </button>
-            </div>
-          ) : null}
-          {decisionError ? <p className="mt-1 text-danger">{decisionError}</p> : null}
           {task.childCount > 0 ? (
             <p className="mt-1 text-ink-tertiary">包含 {task.childCount} 个子任务</p>
           ) : null}
@@ -126,7 +100,8 @@ export function TaskWorkbench() {
   const { tasks } = useWorkRuntime();
   const profile = useCompanyProfile();
   const name = assistantName(profile);
-  const groups = useMemo(() => groupWorkbenchTasks(tasks), [tasks]);
+  const { conversations } = useChatRuntime();
+  const groups = useMemo(() => groupWorkbenchTasks(tasks, conversations), [tasks, conversations]);
   const count = groups.waiting.length + groups.running.length;
 
   return (
@@ -183,6 +158,7 @@ export function TaskWorkbench() {
               waiting={groups.waiting}
               running={groups.running}
               recent={groups.recent}
+              onOpenAction={() => setDrawerOpen(false)}
               onClose={() => {
                 setDrawerOpen(false);
                 setOpen(false);
@@ -201,11 +177,13 @@ function WorkbenchContent({
   waiting,
   running,
   recent,
+  onOpenAction,
   onClose,
 }: {
   name: string;
   count: number;
-  waiting: WorkTask[];
+  waiting: WorkbenchAction[];
+  onOpenAction?: () => void;
   running: WorkTask[];
   recent: WorkTask[];
   onClose: () => void;
@@ -238,7 +216,12 @@ function WorkbenchContent({
         </button>
       </header>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
-        <TaskGroup title="待你处理" tasks={waiting} empty="目前没有需要你处理的任务" />
+        <TaskGroup
+          title="待你处理"
+          tasks={waiting}
+          onOpenAction={onOpenAction}
+          empty="目前没有需要你处理的任务"
+        />
         <TaskGroup title="正在执行" tasks={running} empty="当前没有进行中的任务" />
         <TaskGroup title="最近任务" tasks={recent} empty="完成的任务会显示在这里" recent />
       </div>
@@ -254,10 +237,12 @@ function TaskGroup({
   title,
   tasks,
   empty,
+  onOpenAction,
   recent = false,
 }: {
   title: string;
-  tasks: WorkTask[];
+  tasks: (WorkTask | WorkbenchAction)[];
+  onOpenAction?: () => void;
   empty: string;
   recent?: boolean;
 }) {
@@ -269,9 +254,35 @@ function TaskGroup({
       </h2>
       {tasks.length ? (
         <ul className="space-y-2">
-          {tasks.map((task) => (
-            <TaskRow key={task.id} task={task} />
-          ))}
+          {tasks.map((task) =>
+            'reportId' in task ? (
+              <li key={task.reportId}>
+                <Link
+                  to={
+                    '/chat/' +
+                    encodeURIComponent(task.conversationId) +
+                    '?' +
+                    new URLSearchParams({ message: task.messageId })
+                  }
+                  onClick={onOpenAction}
+                  className="flex items-center gap-2.5 rounded-xl border border-line/70 bg-surface/75 px-3 py-2.5 hover:bg-surface-hover"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-ink">
+                      {task.title}
+                    </span>
+                    <span className="mt-0.5 block text-2xs text-accent">
+                      {{ approval: '待审批', question: '待回答', report: '待确认' }[task.kind]} ·
+                      前往对话
+                    </span>
+                  </span>
+                  <ChevronRight className="size-3.5 shrink-0 text-ink-quaternary" />
+                </Link>
+              </li>
+            ) : (
+              <TaskRow key={task.id} task={task} />
+            ),
+          )}
         </ul>
       ) : (
         <p className="rounded-lg border border-dashed border-line/80 px-3 py-3 text-2xs text-ink-quaternary">
