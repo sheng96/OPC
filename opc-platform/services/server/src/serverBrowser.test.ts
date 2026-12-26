@@ -35,6 +35,9 @@ describe('serverBrowser 参数校验', () => {
 });
 
 const executable = findBrowserExecutable();
+if (process.env.BUDDY_CHROMIUM_PATH?.trim() && !executable) {
+  throw new Error('BUDDY_CHROMIUM_PATH 指定的浏览器不存在，无法执行真实浏览器测试');
+}
 const describeWithBrowser = executable ? describe : describe.skip;
 
 describeWithBrowser('serverBrowser 真实无头浏览器', () => {
@@ -85,6 +88,8 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
     const browser = createServerBrowserCapability({
       executablePath: executable,
       userDataDir: dir,
+      // 共享运行器冷启动可能较慢，仅为测试增加启动时间，线上仍使用默认值。
+      launchTimeoutMs: 45_000,
       idleTimeoutMs: 0,
     });
     try {
@@ -303,5 +308,5 @@ describeWithBrowser('serverBrowser 真实无头浏览器', () => {
         // Chrome 子进程可能仍在退出，临时目录清理失败不应影响测试结论。
       }
     }
-  }, 30_000);
+  }, 90_000);
 });

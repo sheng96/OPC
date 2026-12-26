@@ -114,6 +114,9 @@ jobs:
           }
           run_verify rebuild-sqlite npm rebuild better-sqlite3
           run_verify typecheck pnpm typecheck
+          # Ubuntu 的 chromium 可能是 Snap 启动脚本，发布验证固定使用运行器预装的 Chrome。
+          export BUDDY_CHROMIUM_PATH=/usr/bin/google-chrome
+          run_verify chrome timeout 20s "$BUDDY_CHROMIUM_PATH" --version
           run_verify vitest pnpm exec vitest run scripts/ services/server/src/ packages/remote-protocol/src/
           run_verify build pnpm build
           run_verify remote-test pnpm remote:test
