@@ -52,6 +52,11 @@ vi.mock('../app/RemoteContext', () => ({
 }));
 
 describe('Mobile connection gate & dedicated Reconnecting view', () => {
+  it('shows previously cached chat during cold-start authentication and still gates revoked devices', () => {
+    const cached = { paired: true, forcePairing: false, hasConnectedOnce: false, hasCachedChat: true };
+    expect(resolveMobileGateView({ ...cached, phase: 'authenticating' })).toBe('app');
+    expect(resolveMobileGateView({ ...cached, phase: 'revoked' })).toBe('pairing');
+  });
   it('resolves gate views across unpaired, cold reconnect, mid-session blip, connected, and forced pairing', () => {
     expect(
       resolveMobileGateView({

@@ -1034,6 +1034,7 @@ export class RemoteGatewayServer {
                 endpoints: this.buildAdvertisedEndpoints(this.deps.repository.getSettings()),
                 capabilities,
                 chatRev: this.deps.eventHub.getChatRevision(),
+                chatRevisionEpoch: this.deps.eventHub.chatRevisionEpoch,
                 sessionGraceMs: this.deviceDisconnectGraceMs,
               } satisfies RemoteWireMessage),
             );

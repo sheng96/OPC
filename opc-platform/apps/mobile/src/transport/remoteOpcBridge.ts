@@ -57,6 +57,7 @@ export interface ConnectionSnapshot {
   networkType: MobileNetworkType;
   capabilities: RemoteNegotiatedCapabilities;
   initialChatRev: number | null;
+  chatRevisionEpoch?: string;
   sessionGraceMs: number;
   connectionEpoch: number;
   lastReconnectMode: ReconnectMode;
@@ -64,6 +65,8 @@ export interface ConnectionSnapshot {
 }
 
 export interface RemoteCallOptions {
+  connectionEpoch?: number;
+  onDispatch?: () => void;
   timeoutMs?: number;
   /** If currently connecting/reconnecting (and OS online), wait up to this many ms before failing. */
   waitForConnectionMs?: number;
@@ -145,6 +148,7 @@ export class RemoteOpcBridge {
   private lastError: string | null = null;
   private capabilities: RemoteNegotiatedCapabilities = {};
   private initialChatRev: number | null = null;
+  private chatRevisionEpoch: string | undefined;
   private sessionGraceMs = 10_000;
   private connectionEpoch = 0;
   private lastReconnectMode: ReconnectMode = 'initial';
@@ -166,10 +170,12 @@ export class RemoteOpcBridge {
   /** 正在进行的保活探测：发消息等写操作先等它出结果，避免写进半开 socket。 */
   private probePromise: Promise<boolean> | null = null;
   private probeResolver: ((alive: boolean) => void) | null = null;
+  private probeTimer: ReturnType<typeof setTimeout> | null = null;
   private networkDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private backgroundPauseTimer: ReturnType<typeof setTimeout> | null = null;
   private lastInboundAt = 0;
   private openGeneration = 0;
+  private resolvingGeneration: number | null = null;
   private upgradeInFlight = false;
   private rpcSeq = 0;
 
@@ -207,6 +213,7 @@ export class RemoteOpcBridge {
       networkType: this.networkType,
       capabilities: this.capabilities,
       initialChatRev: this.initialChatRev,
+      chatRevisionEpoch: this.chatRevisionEpoch,
       sessionGraceMs: this.sessionGraceMs,
       connectionEpoch: this.connectionEpoch,
       lastReconnectMode: this.lastReconnectMode,
@@ -310,6 +317,7 @@ export class RemoteOpcBridge {
 
   async reconnectNow(): Promise<void> {
     if (!this.host || this.stopped) return;
+    this.openGeneration += 1;
     this.pausedForBackground = false;
     this.clearReconnectTimer();
     this.clearSocketTimers();
@@ -332,6 +340,7 @@ export class RemoteOpcBridge {
   probeConnection(timeoutMs = 2_500): Promise<boolean> {
     const ws = this.ws;
     if (this.phase !== 'connected' || !ws || !this.keys || ws.readyState !== 1) {
+      if (this.phase === 'connected') this.ensureConnection();
       return Promise.resolve(false);
     }
     if (this.probePromise) return this.probePromise;
@@ -341,8 +350,7 @@ export class RemoteOpcBridge {
     });
     this.probePromise = promise;
     this.sendEncrypted({ type: 'ping', ts: Date.now() });
-    this.pongTimer = setTimeout(() => {
-      this.pongTimer = null;
+    this.probeTimer = setTimeout(() => {
       this.resolveProbe(false);
       if (this.ws === ws && this.phase === 'connected') {
         this.handleDeadSocket(ws, '连接已失效，正在快速重连...');
@@ -352,6 +360,8 @@ export class RemoteOpcBridge {
   }
 
   private resolveProbe(alive: boolean): void {
+    if (this.probeTimer !== null) clearTimeout(this.probeTimer);
+    this.probeTimer = null;
     const resolve = this.probeResolver;
     this.probeResolver = null;
     this.probePromise = null;
@@ -373,8 +383,12 @@ export class RemoteOpcBridge {
     if (!status.connected) {
       // Gate reconnect retries completely while offline: zero battery/CPU/radio drain.
       this.clearReconnectTimer();
-      if (this.phase === 'connecting' || this.phase === 'authenticating' || this.phase === 'reconnecting') {
-        this.lastError = '网络已断开，恢复后自动重连';
+      if (this.host && !this.stopped) {
+        this.openGeneration += 1;
+        this.clearSocketTimers();
+        this.closeSocketOnly();
+        this.setPhase('reconnecting', '网络已断开，恢复后自动重连');
+        return;
       }
       this.emitState();
       return;
@@ -387,9 +401,8 @@ export class RemoteOpcBridge {
       this.networkDebounceTimer = null;
       if (!this.host || this.stopped || this.pausedForBackground || this.networkOffline) return;
 
-      if (this.phase !== 'connected') {
-        this.reconnectAttempt = 0;
-        void this.reconnectNow();
+      if (!this.isSocketReady()) {
+        this.ensureConnection();
         return;
       }
 
@@ -401,7 +414,7 @@ export class RemoteOpcBridge {
       }
 
       // Returning home onto Wi-Fi while on Relay: try Make-before-Break LAN upgrade without dropping Relay.
-      if (activeKind === 'relay' && this.networkType === 'wifi' && this.appForeground) {
+      if (activeKind === 'relay' && this.networkType === 'wifi' && this.appForeground && (prevOffline || prevType !== this.networkType)) {
         void this.attemptSeamlessLanUpgrade();
         return;
       }
@@ -424,8 +437,10 @@ export class RemoteOpcBridge {
   /** Synchronizes Android foreground/background state & keepAlive preference to tune heartbeats and sleep. */
   setAppLifecycle(isActive: boolean, keepAliveEnabled = this.keepAliveEnabled): void {
     const wasForeground = this.appForeground;
+    const changedPreference = this.keepAliveEnabled !== keepAliveEnabled;
     this.appForeground = isActive;
     this.keepAliveEnabled = keepAliveEnabled;
+    if (wasForeground === isActive && !changedPreference) return;
 
     if (this.backgroundPauseTimer) {
       clearTimeout(this.backgroundPauseTimer);
@@ -438,10 +453,11 @@ export class RemoteOpcBridge {
           this.backgroundPauseTimer = null;
           if (!this.appForeground && !this.keepAliveEnabled && !this.stopped) {
             this.pausedForBackground = true;
+            this.openGeneration += 1;
             this.clearReconnectTimer();
             this.clearSocketTimers();
             this.closeSocketOnly();
-            this.rejectAllPending(new Error('应用已进入后台休眠'));
+            this.setPhase('reconnecting', null);
           }
         }, this.backgroundPauseDelayMs);
       } else if (this.phase === 'connected' && wasForeground) {
@@ -450,24 +466,25 @@ export class RemoteOpcBridge {
       return;
     }
 
-    // Returned to foreground
-    if (this.pausedForBackground) {
-      this.pausedForBackground = false;
-      if (this.host && !this.stopped && !this.networkOffline) {
-        void this.reconnectNow();
-      }
-      return;
+    if (wasForeground) return;
+    this.pausedForBackground = false;
+    if (this.networkOffline) return;
+    if (this.isSocketReady()) {
+      this.startHeartbeatLoop();
+      void this.probeConnection();
+    } else {
+      this.ensureConnection();
     }
+  }
 
-    if (this.phase === 'connected') {
-      if (!wasForeground) {
-        this.startHeartbeatLoop();
-        this.probeConnection(2_500);
-      }
-    } else if (!wasForeground && this.host && !this.stopped && !this.networkOffline) {
-      // 只有真实的「后台→前台」才重连；同状态重复调用不能打断进行中的握手。
-      void this.reconnectNow();
-    }
+  private isSocketReady(): boolean {
+    return this.phase === 'connected' && this.ws?.readyState === 1 && Boolean(this.keys);
+  }
+
+  ensureConnection(): void {
+    if (!this.host || this.stopped || this.networkOffline || this.pausedForBackground || this.isSocketReady()) return;
+    if (this.resolvingGeneration === this.openGeneration || this.handshakeTimer !== null) return;
+    void this.reconnectNow();
   }
 
   async changeServerAddress(value: string): Promise<void> {
@@ -490,7 +507,6 @@ export class RemoteOpcBridge {
     this.openGeneration += 1;
     this.clearTimers();
     this.closeSocketOnly();
-    this.rejectAllPending(new Error('远程连接已断开'));
     this.activeEndpoint = null;
     this.httpToken = null;
     if (nextPhase === 'unpaired') this.host = null;
@@ -511,18 +527,22 @@ export class RemoteOpcBridge {
     if (this.probePromise) await this.probePromise;
 
     if (
-      (this.phase !== 'connected' || !this.ws || !this.keys) &&
+      !this.isSocketReady() &&
       waitForConnectionMs > 0 &&
       !this.stopped &&
       !this.networkOffline &&
-      (this.phase === 'connecting' || this.phase === 'authenticating' || this.phase === 'reconnecting')
+      this.phase !== 'revoked' && this.phase !== 'unpaired'
     ) {
       await this.waitUntilConnected(waitForConnectionMs);
     }
 
-    if (this.phase !== 'connected' || !this.ws || !this.keys) {
+    if (!this.isSocketReady() || this.networkOffline) {
       throw new Error('尚未连接到Buddy 服务器，请检查网络或等待自动重连');
     }
+    if (opts.connectionEpoch !== undefined && opts.connectionEpoch !== this.connectionEpoch) {
+      throw new Error('连接已切换，旧请求已中断');
+    }
+    opts.onDispatch?.();
     const id = `m-${++this.rpcSeq}-${Date.now().toString(36)}`;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -557,16 +577,11 @@ export class RemoteOpcBridge {
 
   /** Waits briefly for the WebSocket session to reach `connected` (e.g. after returning from Android file picker). */
   async waitUntilConnected(timeoutMs = 8_000): Promise<void> {
-    if (this.phase === 'connected' && this.ws && this.keys) return;
-    if (
-      this.host &&
-      !this.stopped &&
-      !this.networkOffline &&
-      this.phase !== 'connecting' &&
-      this.phase !== 'authenticating'
-    ) {
-      void this.reconnectNow();
+    if (this.isSocketReady() && !this.networkOffline) return;
+    if (this.phase === 'unpaired' || this.phase === 'revoked') {
+      throw new Error(this.lastError || '设备未连接，请重新配对');
     }
+    this.ensureConnection();
     const deadline = Date.now() + timeoutMs;
     await new Promise<void>((resolve, reject) => {
       let done = false;
@@ -579,16 +594,19 @@ export class RemoteOpcBridge {
         if (err) reject(err);
         else resolve();
       };
-      const unsub = this.subscribeState((snap) => {
-        if (snap.phase === 'connected' && this.ws && this.keys) {
+      const listener = (snap: ConnectionSnapshot) => {
+        if (this.isSocketReady() && !snap.networkOffline) {
           finish();
         } else if (snap.phase === 'revoked' || snap.phase === 'unpaired') {
           finish(new Error(snap.lastError || '设备未连接，请重新配对'));
         }
-      });
+      };
+      this.stateListeners.add(listener);
+      const unsub = () => this.stateListeners.delete(listener);
       timer = setTimeout(() => {
         finish(new Error('与Buddy 服务器 连接尚未恢复，请稍后重试'));
       }, Math.max(200, deadline - Date.now()));
+      listener(this.getState());
     });
   }
 
@@ -714,6 +732,7 @@ export class RemoteOpcBridge {
         tier: RemoteCapabilityTier;
         capabilities: RemoteNegotiatedCapabilities;
         chatRev: number | null;
+        chatRevisionEpoch?: string;
         sessionGraceMs: number;
         endpoints?: RemoteEndpoint[];
       } | null>((resolve) => {
@@ -737,6 +756,7 @@ export class RemoteOpcBridge {
             tier: RemoteCapabilityTier;
             capabilities: RemoteNegotiatedCapabilities;
             chatRev: number | null;
+            chatRevisionEpoch?: string;
             sessionGraceMs: number;
             endpoints?: RemoteEndpoint[];
           } | null,
@@ -759,10 +779,11 @@ export class RemoteOpcBridge {
         const processEncrypted = async (raw: string) => {
           const wire = JSON.parse(raw) as RemoteWireMessage;
           if (wire.type === 'enc' && this.keys && this.ws === standbyWs) {
+            const frame = await decryptRemoteFrame(this.keys, 's2c', this.expectedRecvSeq, wire as EncryptedEnvelope);
+            if (this.ws !== standbyWs) return;
             this.lastInboundAt = Date.now();
             this.clearPongTimer();
             this.resolveProbe(true);
-            const frame = await decryptRemoteFrame(this.keys, 's2c', this.expectedRecvSeq, wire as EncryptedEnvelope);
             this.expectedRecvSeq = wire.seq + 1;
             this.handleDecryptedFrame(frame);
           }
@@ -856,6 +877,7 @@ export class RemoteOpcBridge {
                   tier: wire.tier,
                   capabilities: wire.capabilities ?? {},
                   chatRev: typeof wire.chatRev === 'number' ? wire.chatRev : null,
+                  chatRevisionEpoch: typeof wire.chatRevisionEpoch === 'string' ? wire.chatRevisionEpoch : undefined,
                   sessionGraceMs: typeof wire.sessionGraceMs === 'number' ? wire.sessionGraceMs : 10_000,
                   endpoints: wire.endpoints,
                 });
@@ -901,7 +923,7 @@ export class RemoteOpcBridge {
         }
       }
 
-      if (this.stopped || this.host?.hostId !== host.hostId) {
+      if (this.stopped || this.networkOffline || this.pausedForBackground || !this.isSocketReady() || this.activeEndpoint?.endpoint.kind !== 'relay' || this.host?.hostId !== host.hostId) {
         try {
           standbyWs.close();
         } catch {
@@ -911,12 +933,15 @@ export class RemoteOpcBridge {
       }
 
       const oldWs = this.ws;
+      this.resolveProbe(false);
+      this.rejectAllPending(new Error('连接已切换，旧请求已中断'));
       this.ws = standbyWs;
       this.keys = result.keys;
       this.httpToken = result.httpToken;
       this.tier = result.tier;
       this.capabilities = result.capabilities;
       this.initialChatRev = result.chatRev;
+      this.chatRevisionEpoch = result.chatRevisionEpoch;
       this.sessionGraceMs = result.sessionGraceMs;
       this.activeEndpoint = lanResolved;
       this.rttMs = lanResolved.latencyMs || this.rttMs;
@@ -963,16 +988,28 @@ export class RemoteOpcBridge {
       return;
     }
     const gen = ++this.openGeneration;
+    this.resolvingGeneration = gen;
     const host = this.host;
     const identity = this.identity;
     this.setPhase(this.reconnectAttempt > 0 || this.hasConnectedOnce ? 'reconnecting' : 'connecting', null);
 
     const resolveFn = this.options.resolveEndpoint ?? resolveBestEndpoint;
-    const resolved = await resolveFn(host.endpoints, host.hostId, {
-      preferredUrl: host.preferredUrl,
-      networkType: this.networkType,
-    });
+    let resolved: ResolvedEndpoint | null = null;
+    try {
+      resolved = await resolveFn(host.endpoints, host.hostId, {
+        preferredUrl: host.preferredUrl,
+        networkType: this.networkType,
+      });
+    } catch {
+      // 地址探测异常与地址不可达走同一重试流程。
+    } finally {
+      if (this.resolvingGeneration === gen) this.resolvingGeneration = null;
+    }
     if (this.stopped || this.pausedForBackground || this.openGeneration !== gen || this.host?.hostId !== host.hostId) {
+      return;
+    }
+    if (this.networkOffline) {
+      this.setPhase('reconnecting', '网络已断开，恢复后自动重连');
       return;
     }
     if (!resolved) {
@@ -1025,9 +1062,6 @@ export class RemoteOpcBridge {
 
     ws.addEventListener('message', (event) => {
       if (this.ws !== ws) return;
-      this.lastInboundAt = Date.now();
-      this.clearPongTimer();
-      this.resolveProbe(true);
       const raw = String(event.data ?? '');
       recvChain = recvChain
         .then(async () => {
@@ -1086,13 +1120,14 @@ export class RemoteOpcBridge {
               }),
               wire.hostSignatureB64,
             );
+            if (this.ws !== ws) return;
             if (!hostValid) {
               ws.close(4001, 'bad_host_signature');
               this.setPhase('offline', '服务器双向签名验证失败');
               return;
             }
 
-            this.keys = await deriveDirectionalSessionKeys({
+            const keys = await deriveDirectionalSessionKeys({
               ownPrivateKey: challengeState.clientPrivateKey,
               peerPublicKeyB64: challengeState.hostEcdhPub,
               saltText: buildSessionSalt({
@@ -1103,6 +1138,8 @@ export class RemoteOpcBridge {
                 hostEcdhPub: challengeState.hostEcdhPub,
               }),
             });
+            if (this.ws !== ws) return;
+            this.keys = keys;
             if (this.handshakeTimer) {
               clearTimeout(this.handshakeTimer);
               this.handshakeTimer = null;
@@ -1111,6 +1148,7 @@ export class RemoteOpcBridge {
             this.tier = normalizeCapabilityTier(wire.tier);
             this.capabilities = wire.capabilities ?? {};
             this.initialChatRev = typeof wire.chatRev === 'number' ? wire.chatRev : null;
+            this.chatRevisionEpoch = typeof wire.chatRevisionEpoch === 'string' ? wire.chatRevisionEpoch : undefined;
             this.sessionGraceMs = typeof wire.sessionGraceMs === 'number' ? wire.sessionGraceMs : 10_000;
             this.reconnectAttempt = 0;
             this.rttMs = resolved.latencyMs || this.rttMs;
@@ -1146,6 +1184,10 @@ export class RemoteOpcBridge {
 
           if (wire.type === 'enc' && this.keys) {
             const frame = await decryptRemoteFrame(this.keys, 's2c', this.expectedRecvSeq, wire as EncryptedEnvelope);
+            if (this.ws !== ws) return;
+            this.lastInboundAt = Date.now();
+            this.clearPongTimer();
+            this.resolveProbe(true);
             this.expectedRecvSeq = wire.seq + 1;
             this.handleDecryptedFrame(frame);
           }
@@ -1268,7 +1310,7 @@ export class RemoteOpcBridge {
     this.heartbeatTimer = setInterval(() => {
       const ws = this.ws;
       if (this.phase !== 'connected' || !ws || !this.keys || ws.readyState !== 1) return;
-      if (this.pongTimer) return;
+      if (this.pongTimer || this.probePromise) return;
       const idleMs = Date.now() - this.lastInboundAt;
       const threshold = this.appForeground ? this.fgHeartbeatMs : this.bgHeartbeatMs;
       if (idleMs < threshold) return;
@@ -1346,6 +1388,7 @@ export class RemoteOpcBridge {
     const ws = this.ws;
     this.ws = null;
     this.keys = null;
+    this.rejectAllPending(new Error('与 Buddy 服务器的连接已断开'));
     if (ws) {
       try {
         ws.close();

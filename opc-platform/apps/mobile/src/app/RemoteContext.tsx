@@ -43,7 +43,8 @@ import {
   subscribeApkDownloadProgress,
 } from '../native/androidBridge';
 import { invalidateHttpMediaUrls } from '../shared/mediaUrlCache';
-import { isSameCompanyProfile, needsHostDataRefresh } from './connectionSyncPolicy';
+import { isSameCompanyProfile, needsHostDataRefresh, reusableChatRevision } from './connectionSyncPolicy';
+import { canRetryUnconfirmedSend, type SendAttempt } from './outboxRetryPolicy';
 import {
   clearCachedChatSnapshot,
   loadCachedChatSnapshot,
@@ -72,6 +73,8 @@ export interface IncomingSharePayload {
 
 export interface PendingOutboxItem {
   clientMessageId: string;
+  hostId: string;
+  sent?: SendAttempt;
   conversationId?: string;
   text: string;
   attachments?: ChatAttachmentRef[];
@@ -156,6 +159,7 @@ function createClientMessageId(): string {
 
 function loadPersistedOutbox(): PendingOutboxItem[] {
   try {
+    const hostId = loadPairedHost()?.hostId;
     const raw = globalThis.localStorage?.getItem(OUTBOX_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
@@ -173,6 +177,7 @@ function loadPersistedOutbox(): PendingOutboxItem[] {
       .slice(-MAX_OUTBOX_ITEMS)
       .map((item) => ({
         ...item,
+        hostId: item.hostId || hostId || '',
         status: item.status === 'failed' ? 'failed' : 'queued',
       }));
   } catch {
@@ -188,6 +193,8 @@ function persistOutbox(items: readonly PendingOutboxItem[]): void {
       .slice(-MAX_OUTBOX_ITEMS)
       .map((item) => ({
         clientMessageId: item.clientMessageId,
+        hostId: item.hostId,
+        ...(item.sent ? { sent: item.sent } : {}),
         ...(item.conversationId ? { conversationId: item.conversationId } : {}),
         text: item.text,
         createdAt: item.createdAt,
@@ -211,6 +218,7 @@ function isTransientSendError(error: unknown): boolean {
 
 const RemoteContext = createContext<RemoteContextValue | null>(null);
 const BuddyListeningContext = createContext(false);
+const OUTBOX_SESSION_STARTED_AT = Date.now();
 
 export function RemoteProvider({ children }: { children: ReactNode }) {
   const bridge = useMemo(() => new RemoteOpcBridge(), []);
@@ -255,13 +263,17 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const hostProfileRef = useRef(hostProfile);
   hostProfileRef.current = hostProfile;
   const chatSnapshotRef = useRef<ChatSnapshot | null>(null);
-  chatSnapshotRef.current = chatSnapshot;
+  const serverSnapshotRef = useRef<ChatSnapshot | null>(null);
   const chatRevRef = useRef<number>(0);
   const chatHydratedRef = useRef(false);
   const outboxRef = useRef<PendingOutboxItem[]>(outbox);
-  outboxRef.current = outbox;
   const flushingOutboxRef = useRef(false);
-  const syncingChatRef = useRef(false);
+  const outboxRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const outboxFailuresRef = useRef(0);
+  const appActiveRef = useRef(true);
+  const syncingChatRef = useRef<{ hostId: string; connectionEpoch: number; forceAfter: boolean; pendingRev: number } | null>(null);
+  const cachedChatReadRef = useRef<Promise<void> | null>(null);
+  const revisionEpochRef = useRef<string | undefined>(undefined);
   const lastSyncedHostIdRef = useRef<string | null>(null);
   const prevHttpBaseRef = useRef<string | null>(null);
 
@@ -275,12 +287,10 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   const updateOutboxState = useCallback(
     (updater: (prev: PendingOutboxItem[]) => PendingOutboxItem[]) => {
-      setOutbox((prev) => {
-        const next = updater(prev);
-        outboxRef.current = next;
-        persistOutbox(next);
-        return next;
-      });
+      const next = updater(outboxRef.current);
+      outboxRef.current = next;
+      persistOutbox(next);
+      setOutbox(next);
     },
     [],
   );
@@ -319,6 +329,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   const applySnapshot = useCallback(
     (rawSnap: ChatSnapshot) => {
+      serverSnapshotRef.current = rawSnap;
       const mergeConv = (snap: ChatSnapshot): ChatSnapshot => {
         let changed = false;
         const conversations = snap.conversations.map((conv) => {
@@ -344,97 +355,132 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           : snap;
       };
 
-      setChatSnapshot((prev) => {
-        const merged = mergeConv(rawSnap);
-        maybeNotifyBackgroundMessage(prev, merged);
-        chatSnapshotRef.current = merged;
-        return merged;
-      });
+      const merged = mergeConv(rawSnap);
+      maybeNotifyBackgroundMessage(chatSnapshotRef.current, merged);
+      chatSnapshotRef.current = merged;
+      setChatSnapshot(merged);
     },
     [maybeNotifyBackgroundMessage],
   );
 
+  const retainPagedHistory = useCallback((snapshot: ChatSnapshot, patch?: ChatDeltaPayload<Message>['conversation']) => {
+    if (!patch || !patch.trimmedHeadCount) return;
+    const older = prependedMessagesRef.current.get(patch.conversationId);
+    if (!older?.length) return;
+    const head = snapshot.conversations.find((conv) => conv.id === patch.conversationId)?.messages;
+    if (!head) return;
+    const seen = new Set(older.map((message) => message.id));
+    const trimmed = head.slice(0, patch.trimmedHeadCount).filter((message) => !seen.has(message.id));
+    prependedMessagesRef.current.set(patch.conversationId, [...older, ...trimmed]);
+  }, []);
+
   const syncChatFromHost = useCallback(
-    async (options: { forceFull?: boolean } = {}) => {
+    async function sync(options: { forceFull?: boolean; noticedRev?: number } = {}) {
       const state = bridge.getState();
-      if (state.phase !== 'connected' || syncingChatRef.current) return;
-      syncingChatRef.current = true;
+      if (state.phase !== 'connected' || state.networkOffline || !state.host) return;
+      const hostId = state.host.hostId;
+      if (syncingChatRef.current?.hostId === hostId && syncingChatRef.current.connectionEpoch === state.connectionEpoch) {
+        if (options.forceFull) syncingChatRef.current.forceAfter = true;
+        syncingChatRef.current.pendingRev = Math.max(syncingChatRef.current.pendingRev, options.noticedRev ?? 0);
+        return;
+      }
+      const request = { hostId, connectionEpoch: state.connectionEpoch, forceAfter: false, pendingRev: 0 };
+      syncingChatRef.current = request;
+      const current = () => {
+        const latest = bridge.getState();
+        return syncingChatRef.current === request && latest.phase === 'connected' &&
+          latest.host?.hostId === hostId && latest.connectionEpoch === request.connectionEpoch;
+      };
+      const commit = (snap: ChatSnapshot, rev: number) => {
+        chatRevRef.current = rev;
+        revisionEpochRef.current = state.chatRevisionEpoch;
+        chatHydratedRef.current = true;
+        applySnapshot(snap);
+      };
       try {
+        if (cachedChatReadRef.current) await cachedChatReadRef.current;
+        if (!current()) return;
         const supportsRev = Boolean(state.capabilities?.snapshotRevision);
         if (supportsRev) {
-          const knownRev = options.forceFull || !chatHydratedRef.current ? 0 : chatRevRef.current;
+          const knownRev = options.forceFull || !serverSnapshotRef.current
+            ? 0
+            : reusableChatRevision({ cacheEpoch: revisionEpochRef.current, serverEpoch: state.chatRevisionEpoch, rev: chatRevRef.current });
           const res = await bridge.call<ChatSnapshotSyncResponse<ChatSnapshot, Message>>(
             'chat.getSnapshot',
             { knownRev },
-            { timeoutMs: 20_000, waitForConnectionMs: 3_000 },
+            { timeoutMs: 20_000, connectionEpoch: state.connectionEpoch },
           );
-          if (res.mode === 'unchanged') {
-            chatRevRef.current = res.rev;
-            chatHydratedRef.current = true;
+          if (!current() || (chatHydratedRef.current && chatRevRef.current > res.rev)) return;
+          if (res.mode === 'full') {
+            commit(res.snapshot, res.rev);
             return;
           }
-          if (res.mode === 'deltas' && chatSnapshotRef.current) {
-            let working: ChatSnapshot | null = chatSnapshotRef.current;
-            const preserveHead = prependedMessagesRef.current.size > 0;
-            for (const delta of res.deltas) {
-              if (!working) break;
-              working = applyChatDelta(working, delta, { preserveHead });
+          if (knownRev > 0 && chatRevRef.current === knownRev && serverSnapshotRef.current) {
+            let working: ChatSnapshot | null = serverSnapshotRef.current;
+            let revision = knownRev;
+            const trimmed: Array<{ snapshot: ChatSnapshot; patch: ChatDeltaPayload<Message>['conversation'] }> = [];
+            for (const delta of res.mode === 'deltas' ? res.deltas : []) {
+              if (!working || delta.baseRev !== revision) { working = null; break; }
+              if (delta.conversation?.trimmedHeadCount) trimmed.push({ snapshot: working, patch: delta.conversation });
+              working = applyChatDelta(working, delta);
+              revision = delta.rev;
             }
-            if (working) {
-              chatRevRef.current = res.rev;
-              chatHydratedRef.current = true;
-              setChatSnapshot((prev) => {
-                maybeNotifyBackgroundMessage(prev, working!);
-                chatSnapshotRef.current = working!;
-                return working!;
-              });
+            if (working && revision === res.rev) {
+              for (const { snapshot, patch } of trimmed) retainPagedHistory(snapshot, patch);
+              commit(working, res.rev);
               return;
             }
-            // Delta mismatch -> fall through to explicit full fetch.
-            const fallback = await bridge.call<ChatSnapshotSyncResponse<ChatSnapshot, Message>>(
-              'chat.getSnapshot',
-              { knownRev: 0 },
-              { timeoutMs: 20_000, waitForConnectionMs: 3_000 },
-            );
-            if (fallback.mode === 'full') {
-              chatRevRef.current = fallback.rev;
-              chatHydratedRef.current = true;
-              applySnapshot(fallback.snapshot);
-            }
+          } else if (chatHydratedRef.current && chatRevRef.current === res.rev) {
             return;
           }
-          if (res.mode === 'full') {
-            chatRevRef.current = res.rev;
-            chatHydratedRef.current = true;
-            applySnapshot(res.snapshot);
-            return;
-          }
+          if (!options.forceFull) request.forceAfter = true;
+          return;
         }
 
         // Legacy desktop host (no snapshotRevision capability).
         const snap = await bridge.call<ChatSnapshot>('chat.getSnapshot', undefined, {
           timeoutMs: 20_000,
-          waitForConnectionMs: 3_000,
+          connectionEpoch: state.connectionEpoch,
         });
-        chatHydratedRef.current = true;
-        applySnapshot(snap);
+        if (current()) commit(snap, 0);
       } catch {
         // Best-effort sync; next delta/reconnect will reconcile.
       } finally {
-        syncingChatRef.current = false;
+        if (syncingChatRef.current === request) {
+          const forceFull = request.forceAfter;
+          const retry = current() && (forceFull || request.pendingRev > chatRevRef.current);
+          syncingChatRef.current = null;
+          if (retry) void sync({ forceFull });
+        }
       }
     },
-    [applySnapshot, bridge, maybeNotifyBackgroundMessage],
+    [applySnapshot, bridge, retainPagedHistory],
   );
 
-  const flushOutbox = useCallback(async () => {
-    if (flushingOutboxRef.current) return;
-    if (bridge.getState().phase !== 'connected') return;
+  const flushOutbox = useCallback(async function flush() {
+    if (flushingOutboxRef.current || !appActiveRef.current) return;
+    const start = bridge.getState();
+    if (!start.host || start.phase !== 'connected' || start.networkOffline) return;
+    const hostId = start.host.hostId;
+    if (outboxRetryRef.current !== null) clearTimeout(outboxRetryRef.current);
+    outboxRetryRef.current = null;
     flushingOutboxRef.current = true;
+    let retry = false;
     try {
-      while (bridge.getState().phase === 'connected') {
-        const nextItem = outboxRef.current.find((item) => item.status === 'queued');
+      while (appActiveRef.current && bridge.getState().phase === 'connected' && bridge.getState().host?.hostId === hostId) {
+        const nextItem = outboxRef.current.find((item) => item.hostId === hostId && item.status === 'queued');
         if (!nextItem) break;
+        const session = bridge.getState();
+        let sent = nextItem.sent;
+        if (sent && !canRetryUnconfirmedSend(sent, {
+          idempotentSend: session.capabilities.idempotentSend,
+          chatRevisionEpoch: session.chatRevisionEpoch,
+        }, Date.now(), OUTBOX_SESSION_STARTED_AT)) {
+          updateOutboxState((prev) => prev.map((item) => item.clientMessageId === nextItem.clientMessageId
+            ? { ...item, status: 'failed', error: '未收到发送回执，请先检查聊天记录再重试' }
+            : item));
+          continue;
+        }
 
         updateOutboxState((prev) =>
           prev.map((item) =>
@@ -447,10 +493,10 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         try {
           const conversationId =
             nextItem.conversationId ||
-            chatSnapshotRef.current?.conversations[0]?.id ||
+            (lastSyncedHostIdRef.current === hostId ? chatSnapshotRef.current?.conversations[0]?.id : undefined) ||
             (await bridge.call<string>('chat.ensureAssistant', undefined, {
               timeoutMs: 15_000,
-              waitForConnectionMs: 3_000,
+              connectionEpoch: session.connectionEpoch,
             }));
 
           await bridge.call(
@@ -463,14 +509,25 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
                 ? { attachments: nextItem.attachments }
                 : {}),
             },
-            { timeoutMs: 20_000, waitForConnectionMs: 3_000 },
+            {
+              timeoutMs: 20_000,
+              connectionEpoch: session.connectionEpoch,
+              onDispatch: () => {
+                sent = { at: sent?.at ?? Date.now(), serverEpoch: session.chatRevisionEpoch, attempts: (sent?.attempts ?? 0) + 1 };
+                updateOutboxState((prev) => prev.map((item) => item.clientMessageId === nextItem.clientMessageId
+                  ? { ...item, sent }
+                  : item));
+              },
+            },
           );
+          outboxFailuresRef.current = 0;
 
           updateOutboxState((prev) =>
             prev.filter((item) => item.clientMessageId !== nextItem.clientMessageId),
           );
         } catch (err) {
           if (isTransientSendError(err) || bridge.getState().phase !== 'connected') {
+            retry = true;
             // Re-queue for automatic idempotent retry once connection recovers.
             updateOutboxState((prev) =>
               prev.map((item) =>
@@ -493,6 +550,17 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       flushingOutboxRef.current = false;
+      const latest = bridge.getState();
+      const canFlush = appActiveRef.current && latest.phase === 'connected' && !latest.networkOffline;
+      if (canFlush && (retry || latest.host?.hostId !== hostId)) {
+        const delay = latest.connectionEpoch !== start.connectionEpoch
+          ? 0
+          : Math.min(8_000, 500 * 2 ** Math.min(4, outboxFailuresRef.current++));
+        outboxRetryRef.current = setTimeout(() => {
+          outboxRetryRef.current = null;
+          void flush();
+        }, delay);
+      }
     }
   }, [bridge, updateOutboxState]);
 
@@ -513,6 +581,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
       const item: PendingOutboxItem = {
         clientMessageId: createClientMessageId(),
+        hostId: state.host.hostId,
         ...(input.conversationId ? { conversationId: input.conversationId } : {}),
         text: trimmed,
         ...(attachments ? { attachments } : {}),
@@ -524,6 +593,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
       if (state.phase === 'connected') {
         void flushOutbox();
+      } else if (appActiveRef.current) {
+        bridge.ensureConnection();
       }
       return true;
     },
@@ -535,7 +606,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       updateOutboxState((prev) =>
         prev.map((item) =>
           item.clientMessageId === clientMessageId
-            ? { ...item, status: 'queued', error: undefined }
+            ? { ...item, sent: undefined, status: 'queued', error: undefined }
             : item,
         ),
       );
@@ -664,34 +735,35 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
     const unsubChatDelta = bridge.on<ChatDeltaPayload<Message, ChatSnapshot>>('chat:delta', (delta) => {
       if (!delta || typeof delta.rev !== 'number') return;
+      const live = bridge.getState();
+      if (live.host?.hostId !== lastSyncedHostIdRef.current) return;
+      const sameEpoch = revisionEpochRef.current === live.chatRevisionEpoch;
+      if (sameEpoch && chatHydratedRef.current && delta.rev <= chatRevRef.current) return;
       if (delta.fullSnapshot) {
         chatRevRef.current = delta.rev;
+        revisionEpochRef.current = live.chatRevisionEpoch;
         chatHydratedRef.current = true;
         applySnapshot(delta.fullSnapshot);
         return;
       }
-      if (!chatHydratedRef.current) {
-        void syncChatFromHost({ forceFull: true });
+      if (!chatHydratedRef.current || !sameEpoch) {
+        void syncChatFromHost({ noticedRev: delta.rev });
         return;
       }
-      const current = chatSnapshotRef.current;
+      const current = serverSnapshotRef.current;
       if (!current || (chatRevRef.current > 0 && delta.baseRev !== chatRevRef.current)) {
         // Missed a frame or fresh client -> resync via bounded delta catch-up / full snapshot.
-        void syncChatFromHost();
+        void syncChatFromHost({ noticedRev: delta.rev });
         return;
       }
-      const preserveHead = prependedMessagesRef.current.size > 0;
-      const updated = applyChatDelta(current, delta, { preserveHead });
+      const updated = applyChatDelta(current, delta);
       if (!updated) {
         void syncChatFromHost({ forceFull: true });
         return;
       }
       chatRevRef.current = delta.rev;
-      setChatSnapshot((prev) => {
-        maybeNotifyBackgroundMessage(prev, updated);
-        chatSnapshotRef.current = updated;
-        return updated;
-      });
+      retainPagedHistory(current, delta.conversation);
+      applySnapshot(updated);
     });
 
     const unsubCompany = bridge.on('company:changed', () => void refreshCompanyProfile());
@@ -712,18 +784,26 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     });
 
     const saved = loadPairedHost();
+    let disposed = false;
     if (saved) {
-      // 先把上次落盘的快照渲染出来，再用 knownRev 增量对齐，避免冷启动全量拉取。
-      void loadCachedChatSnapshot(saved.hostId).then((cached) => {
-        if (!cached || chatSnapshotRef.current) return;
+      lastSyncedHostIdRef.current = saved.hostId;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const read = Promise.race([
+        loadCachedChatSnapshot(saved.hostId),
+        new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), 500); }),
+      ]).then((cached) => {
+        if (disposed || !cached || chatSnapshotRef.current) return;
         const current = bridge.getState();
-        if (current.host?.hostId !== saved.hostId) return;
+        if (current.host?.hostId !== saved.hostId || current.phase === 'revoked') return;
         chatRevRef.current = cached.rev;
-        lastSyncedHostIdRef.current = saved.hostId;
+        revisionEpochRef.current = cached.revisionEpoch;
         chatHydratedRef.current = false;
-        chatSnapshotRef.current = cached.snapshot;
-        setChatSnapshot(cached.snapshot);
+        applySnapshot(cached.snapshot);
+      }).finally(() => {
+        clearTimeout(timeout);
+        if (cachedChatReadRef.current === read) cachedChatReadRef.current = null;
       });
+      cachedChatReadRef.current = read;
       void bridge.connect(saved);
     }
 
@@ -738,15 +818,12 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
     const unsubLifecycle = subscribeAndroidLifecycle({
       onAppStateChange: (isActive) => {
+        appActiveRef.current = isActive;
         bridge.setAppLifecycle(isActive, prefsRef.current.keepAliveEnabled);
+        if (isActive) void flushOutbox();
       },
       onResume: () => {
         scheduleResumeKeyboardSync();
-        if (bridge.getState().phase === 'connected') {
-          bridge.probeConnection(2_500);
-        } else if (loadPairedHost()) {
-          void bridge.reconnectNow();
-        }
         // If the user just returned from Android "Install unknown apps" settings, resume install automatically.
         if (mobileUpdateRef.current.phase === 'permission_required' && !installingUpdateRef.current) {
           void canInstallAndroidPackages().then((granted) => {
@@ -776,15 +853,24 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') {
         scheduleResumeKeyboardSync();
         if (!isAndroidNative()) {
+          if (typeof navigator.onLine === 'boolean') {
+            bridge.setNetworkStatus({ connected: navigator.onLine, connectionType: navigator.onLine ? 'unknown' : 'none' });
+          }
+          appActiveRef.current = true;
           bridge.setAppLifecycle(true, prefsRef.current.keepAliveEnabled);
+          void flushOutbox();
         }
       } else if (!isAndroidNative()) {
+        appActiveRef.current = false;
         bridge.setAppLifecycle(false, prefsRef.current.keepAliveEnabled);
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
+      disposed = true;
+      if (outboxRetryRef.current !== null) clearTimeout(outboxRetryRef.current);
+      outboxRetryRef.current = null;
       if (resumeKeyboardTimer !== null) window.clearTimeout(resumeKeyboardTimer);
       profileRequestRef.current += 1;
       unsubState();
@@ -797,7 +883,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility);
       bridge.disconnect('offline');
     };
-  }, [applySnapshot, bridge, maybeNotifyBackgroundMessage, refreshCompanyProfile, syncChatFromHost, syncViewportKeyboard]);
+  }, [applySnapshot, bridge, flushOutbox, refreshCompanyProfile, retainPagedHistory, syncChatFromHost, syncViewportKeyboard]);
 
   const refreshTasks = useCallback(async () => {
     if (bridge.getState().phase !== 'connected') return;
@@ -809,11 +895,13 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   // Sync state & drain Outbox on each connection epoch while preserving loaded history across roaming blips.
   useEffect(() => {
-    if (connection.phase !== 'connected') return;
+    if (connection.phase !== 'connected' || connection.networkOffline) return;
     const currentHostId = connection.host?.hostId ?? null;
     if (lastSyncedHostIdRef.current !== currentHostId) {
       lastSyncedHostIdRef.current = currentHostId;
       chatHydratedRef.current = false;
+      serverSnapshotRef.current = null;
+      revisionEpochRef.current = undefined;
       chatSnapshotRef.current = null;
       setChatSnapshot(null);
       void clearCachedChatSnapshot();
@@ -821,6 +909,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       exhaustedOlderRef.current.clear();
       chatRevRef.current = 0;
     }
+    if (revisionEpochRef.current !== connection.chatRevisionEpoch) chatHydratedRef.current = false;
+    void flushOutbox();
 
     const isSeamless = connection.lastReconnectMode === 'seamless';
     const revMatches =
@@ -843,12 +933,13 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       void refreshCompanyProfile();
       void refreshTasks();
     }
-    void flushOutbox();
   }, [
     connection.connectionEpoch,
+    connection.chatRevisionEpoch,
     connection.host?.hostId,
     connection.initialChatRev,
     connection.lastReconnectMode,
+    connection.networkOffline,
     connection.phase,
     flushOutbox,
     refreshCompanyProfile,
@@ -861,20 +952,23 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     const shouldKeepAlive =
       prefs.keepAliveEnabled && Boolean(connection.host) && connection.phase !== 'unpaired';
     void setAndroidKeepAlive(shouldKeepAlive, activeHostName);
-    const isVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
-    bridge.setAppLifecycle(isVisible, prefs.keepAliveEnabled);
+    bridge.setAppLifecycle(appActiveRef.current, prefs.keepAliveEnabled);
   }, [bridge, connection.host, connection.phase, prefs.keepAliveEnabled]);
 
   // 聊天快照落盘（防抖）：页面重建后先显示上次内容，只增量同步新消息。
   useEffect(() => {
     const hostId = connection.host?.hostId;
-    if (!hostId || !chatSnapshot || connection.phase === 'revoked') return undefined;
+    const snapshot = serverSnapshotRef.current;
+    if (!hostId || !snapshot || !chatHydratedRef.current || connection.phase === 'revoked') return undefined;
+    const rev = chatRevRef.current;
+    const revisionEpoch = revisionEpochRef.current;
     const timer = window.setTimeout(() => {
       void saveCachedChatSnapshot({
         hostId,
-        rev: chatRevRef.current,
+        rev,
+        revisionEpoch,
         savedAt: Date.now(),
-        snapshot: chatSnapshot,
+        snapshot,
       }).catch(() => undefined);
     }, 800);
     return () => window.clearTimeout(timer);
@@ -882,9 +976,14 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (connection.phase !== 'revoked' && connection.phase !== 'unpaired') return;
+    if (connection.phase === 'unpaired' && loadPairedHost()) return;
     chatRevRef.current = 0;
     chatHydratedRef.current = false;
     chatSnapshotRef.current = null;
+    serverSnapshotRef.current = null;
+    revisionEpochRef.current = undefined;
+    prependedMessagesRef.current.clear();
+    exhaustedOlderRef.current.clear();
     setChatSnapshot(null);
     void clearCachedChatSnapshot();
   }, [connection.phase]);
@@ -908,7 +1007,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   const loadOlderMessages = useCallback(
     async (conversationId: string): Promise<number> => {
-      if (loadingOlder || bridge.getState().phase !== 'connected') return 0;
+      const state = bridge.getState();
+      if (loadingOlder || state.phase !== 'connected') return 0;
       const conv = chatSnapshot?.conversations.find((c) => c.id === conversationId);
       const earliestId = conv?.messages[0]?.id;
       if (!earliestId) return 0;
@@ -920,38 +1020,22 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
             conversationId,
             beforeMessageId: earliestId,
           },
-          { timeoutMs: 20_000, waitForConnectionMs: 4_000 },
+          { timeoutMs: 20_000, connectionEpoch: state.connectionEpoch },
         );
+        const latest = bridge.getState();
+        if (latest.host?.hostId !== state.host?.hostId || latest.connectionEpoch !== state.connectionEpoch || latest.phase !== 'connected') return 0;
         const existingPrepended = prependedMessagesRef.current.get(conversationId) ?? [];
         const seenIds = new Set(existingPrepended.map((m) => m.id));
         const uniqueOlder = page.messages.filter((m) => !seenIds.has(m.id));
         prependedMessagesRef.current.set(conversationId, [...uniqueOlder, ...existingPrepended]);
         if (!page.hasMore) exhaustedOlderRef.current.add(conversationId);
-        setChatSnapshot((prev) => {
-          if (!prev) return prev;
-          const conversations = prev.conversations.map((c) => {
-            if (c.id !== conversationId) return c;
-            const currentIds = new Set(c.messages.map((m) => m.id));
-            const toInsert = uniqueOlder.filter((m) => !currentIds.has(m.id));
-            return { ...c, messages: [...toInsert, ...c.messages] };
-          });
-          const next = {
-            ...prev,
-            conversations,
-            hasOlderMessagesByConversation: {
-              ...prev.hasOlderMessagesByConversation,
-              [conversationId]: page.hasMore,
-            },
-          };
-          chatSnapshotRef.current = next;
-          return next;
-        });
+        if (serverSnapshotRef.current) applySnapshot(serverSnapshotRef.current);
         return page.messages.length;
       } finally {
         setLoadingOlder(false);
       }
     },
-    [bridge, chatSnapshot?.conversations, loadingOlder],
+    [applySnapshot, bridge, chatSnapshot?.conversations, loadingOlder],
   );
 
   const checkForAppUpdate = useCallback(
@@ -1208,6 +1292,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   }, [checkForAppUpdate, connection.phase, mobileUpdate.appVersion]);
 
   const companyProfile = hostProfile?.hostId === connection.host?.hostId ? hostProfile?.profile ?? null : null;
+  const visibleOutbox = useMemo(() => outbox.filter((item) => item.hostId === connection.host?.hostId), [outbox, connection.host?.hostId]);
   const assistantDisplayName = companyProfile?.assistantName?.trim() || 'Buddy';
 
   const value = useMemo<RemoteContextValue>(
@@ -1224,7 +1309,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       resolvedTheme,
       keyboardOpen,
       pendingShare,
-      outbox,
+      outbox: visibleOutbox,
       mobileUpdate,
       checkForAppUpdate,
       startAppUpdateInstall,
@@ -1263,7 +1348,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       loadingOlder,
       mobileUpdate,
       openAppUpdateInBrowser,
-      outbox,
+      visibleOutbox,
       pendingShare,
       prefs,
       progress,

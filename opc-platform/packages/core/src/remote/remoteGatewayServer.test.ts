@@ -485,6 +485,8 @@ describe('RemoteGatewayServer end-to-end E2EE + HTTP', () => {
       idempotentSend: true,
     });
     expect(deltaClient.authOk.sessionGraceMs).toBe(120);
+    expect(deltaClient.authOk.chatRevisionEpoch).toBe(eventHub.chatRevisionEpoch);
+    expect(deltaClient.authOk.chatRevisionEpoch).not.toBe(new RemoteEventHub().chatRevisionEpoch);
 
     // Publish initial snapshot + streaming token tick.
     const snap1 = {
@@ -550,6 +552,7 @@ describe('RemoteGatewayServer end-to-end E2EE + HTTP', () => {
 
     const reconnected = await openClient(false);
     expect(reconnected.authOk.capabilities).toEqual({});
+    expect(reconnected.authOk.chatRevisionEpoch).toBe(deltaClient.authOk.chatRevisionEpoch);
     await new Promise((r) => setTimeout(r, 140));
     expect(onDeviceDisconnected).not.toHaveBeenCalled();
 

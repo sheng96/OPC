@@ -7,11 +7,15 @@ import {
   setCachedMediaUrl,
 } from './mediaUrlCache';
 import { deleteDiskMedia, readDiskMedia, writeDiskMedia } from './mediaDiskCache';
+import { createChatMediaQueue } from './chatMediaQueue';
 
 export type RemoteMediaKind = 'image' | 'video' | 'audio';
 
 export interface UseRemoteMediaInput {
   enabled?: boolean;
+  chatMedia?: boolean;
+  interactive?: boolean;
+  persistChatMedia?: boolean;
   cacheKey: string | null;
   kind?: RemoteMediaKind;
   url?: string;
@@ -27,6 +31,47 @@ export interface UseRemoteMediaInput {
 
 const MAX_BLOB_FETCH_BYTES = 25 * 1024 * 1024;
 const MAX_PERSIST_BYTES = 8 * 1024 * 1024;
+type ChatMediaResult = { blob: Blob } | { url: string };
+const requestChatMedia = createChatMediaQueue<ChatMediaResult>();
+class MediaTooLargeError extends Error {}
+
+async function fetchMediaBlob(url: string, signal: AbortSignal): Promise<Blob> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal.aborted) abort();
+  const timer = setTimeout(abort, 15_000);
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok || !response.body) throw new Error('媒体读取失败');
+    if (Number(response.headers.get('content-length')) > MAX_BLOB_FETCH_BYTES) {
+      abort();
+      throw new MediaTooLargeError('媒体超过自动加载大小上限');
+    }
+    const reader = response.body.getReader();
+    const chunks: BlobPart[] = [];
+    let count = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        count += value.byteLength;
+        if (count > MAX_BLOB_FETCH_BYTES) {
+          abort();
+          throw new MediaTooLargeError('媒体超过自动加载大小上限');
+        }
+        chunks.push(value.slice());
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (!count) throw new Error('媒体为空');
+    return new Blob(chunks, { type: response.headers.get('content-type') ?? undefined });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
+}
 
 /** 把 base64 的 dataUrl 转成 Blob，便于按字节落盘缓存。 */
 function dataUrlToBlob(dataUrl: string): Blob | null {
@@ -54,7 +99,10 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
  */
 export function useRemoteMediaSource({
   enabled = true,
-  cacheKey,
+  chatMedia = false,
+  interactive = false,
+  persistChatMedia = false,
+  cacheKey: sourceKey,
   kind,
   url,
   taskId,
@@ -66,16 +114,25 @@ export function useRemoteMediaSource({
   bridge,
   connectionPhase,
 }: UseRemoteMediaInput) {
+  const transport = chatMedia ? bridge.getState() : null;
+  const hostId = transport?.host?.hostId;
+  const epoch = transport?.connectionEpoch;
+  const httpBase = transport?.activeEndpoint?.httpBaseUrl;
+  const cacheKey = chatMedia && sourceKey ? JSON.stringify(['chat', hostId, sourceKey]) : sourceKey;
+  const loadedKeyRef = useRef<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [src, setSrc] = useState<string | null>(() =>
-    enabled && cacheKey ? getCachedMediaUrl(cacheKey) : null,
+    enabled && cacheKey && !chatMedia ? getCachedMediaUrl(cacheKey) : null,
   );
   const [failed, setFailed] = useState(false);
-  const [retryState, setRetryState] = useState<{ key: string | null; step: number }>({
+  const [mediaError, setMediaError] = useState<string>();
+  const [retryState, setRetryState] = useState<{ key: string | null; step: number; attempt?: number }>({
     key: null,
     step: 0,
   });
 
   const retryStep = retryState.key === cacheKey ? retryState.step : 0;
+  const retryAttempt = retryState.key === cacheKey ? retryState.attempt : undefined;
   const fromCacheRef = useRef(false);
   const blobUrlRef = useRef<string | null>(null);
 
@@ -90,9 +147,17 @@ export function useRemoteMediaSource({
 
   useEffect(() => {
     if (!enabled || !cacheKey || !kind) {
+      loadedKeyRef.current = null;
+      setLoadedKey(null);
+      revokeOwnedBlob();
       setSrc(null);
       setFailed(false);
       return undefined;
+    }
+    if (chatMedia && loadedKeyRef.current !== cacheKey) {
+      revokeOwnedBlob();
+      setSrc(null);
+      setFailed(false);
     }
 
     const hasSource = Boolean(
@@ -104,7 +169,7 @@ export function useRemoteMediaSource({
       return undefined;
     }
 
-    if (retryStep === 0) {
+    if (!chatMedia && retryStep === 0) {
       const cached = getCachedMediaUrl(cacheKey);
       if (cached) {
         fromCacheRef.current = true;
@@ -115,6 +180,7 @@ export function useRemoteMediaSource({
     }
 
     if (connectionPhase !== 'connected') {
+      if (chatMedia) return undefined;
       if (directFallbackUrl && retryStep > 0) {
         setSrc(directFallbackUrl);
         setFailed(false);
@@ -126,6 +192,7 @@ export function useRemoteMediaSource({
 
     let active = true;
     setFailed(false);
+    setMediaError(undefined);
 
     const params: Record<string, unknown> = { kind };
     if (url) {
@@ -137,6 +204,68 @@ export function useRemoteMediaSource({
     } else if (taskId && relPath) {
       params.taskId = taskId;
       params.relPath = relPath;
+    }
+
+    if (chatMedia) {
+      if (!hostId) return;
+      if (loadedKeyRef.current === cacheKey && blobUrlRef.current) return;
+      const request = requestChatMedia(JSON.stringify([cacheKey, epoch, retryStep, retryAttempt]), async (signal) => {
+        signal.throwIfAborted();
+        if (retryStep === 0 && persistChatMedia) {
+          const persisted = await readDiskMedia(cacheKey);
+          signal.throwIfAborted();
+          if (persisted && 'blob' in persisted) return persisted;
+        }
+        type ReadResult = { ok: boolean; dataUrl?: string; error?: string };
+        const persist = (blob: Blob) => {
+          if (kind === 'image' && persistChatMedia && blob.size <= MAX_PERSIST_BYTES) {
+            void writeDiskMedia(cacheKey, { blob }).catch(() => undefined);
+          }
+          return { blob };
+        };
+        const reg = await bridge.call<{ ok: boolean; token?: string; url?: string }>('chatMedia.register', params, { connectionEpoch: epoch })
+          .catch(() => null);
+        signal.throwIfAborted();
+        const httpUrl = reg?.ok && reg.url && httpBase
+          ? bridge.resolveAssetUrl(reg.url)
+          : undefined;
+        if (httpUrl && kind !== 'image' && retryStep < 2) return { url: httpUrl };
+        if (httpUrl && interactive && retryStep > 0 && retryStep < 2) return { url: httpUrl };
+        if (httpUrl) {
+          try {
+            return persist(await fetchMediaBlob(httpUrl, signal));
+          } catch (err) {
+            signal.throwIfAborted();
+            if (kind !== 'image' || err instanceof MediaTooLargeError) throw err;
+          }
+        }
+        const read = await bridge.call<ReadResult>('chatMedia.read', reg?.token ? { token: reg.token } : params, { timeoutMs: 35_000, connectionEpoch: epoch })
+          .catch(() => null);
+        signal.throwIfAborted();
+        let blob = read?.ok && read.dataUrl ? dataUrlToBlob(read.dataUrl) : null;
+        if (!blob && kind === 'image' && taskId && relPath) {
+          const artifact = await bridge.call<ReadResult>('artifacts.read', { taskId, relPath }, { timeoutMs: 25_000, connectionEpoch: epoch }).catch(() => null);
+          signal.throwIfAborted();
+          blob = artifact?.ok && artifact.dataUrl ? dataUrlToBlob(artifact.dataUrl) : null;
+        }
+        if (blob) return persist(blob);
+        if (directFallbackUrl && retryStep < 2) return { url: directFallbackUrl };
+        throw new Error(read?.error || '媒体暂不可预览');
+      }, interactive);
+      void request.promise.then((result) => {
+        if (!active) return;
+        revokeOwnedBlob();
+        if ('blob' in result) blobUrlRef.current = URL.createObjectURL(result.blob);
+        loadedKeyRef.current = cacheKey;
+        setLoadedKey(cacheKey);
+        setSrc('url' in result ? result.url : blobUrlRef.current);
+        setFailed(false);
+      }).catch((error: unknown) => {
+        if (!active) return;
+        setMediaError(error instanceof Error ? error.message : undefined);
+        setFailed(true);
+      });
+      return () => { active = false; request.release(); };
     }
 
     const tryRpcFallback = async (registeredToken?: string, httpFallbackUrl?: string): Promise<boolean> => {
@@ -298,16 +427,23 @@ export function useRemoteMediaSource({
     attachmentId,
     bridge,
     cacheKey,
+    chatMedia,
     connectionPhase,
     conversationId,
     directFallbackUrl,
     enabled,
+    epoch,
+    hostId,
+    interactive,
     kind,
     messageId,
+    persistChatMedia,
     relPath,
     retryStep,
+    retryAttempt,
     revokeOwnedBlob,
     taskId,
+    httpBase,
     url,
   ]);
 
@@ -316,6 +452,8 @@ export function useRemoteMediaSource({
       setFailed(true);
       return;
     }
+    loadedKeyRef.current = null;
+    setLoadedKey(null);
     deleteCachedMediaUrl(cacheKey);
     void deleteDiskMedia(cacheKey).catch(() => undefined);
     revokeOwnedBlob();
@@ -335,14 +473,20 @@ export function useRemoteMediaSource({
 
   const retryLoad = useCallback(() => {
     if (!cacheKey) return;
+    loadedKeyRef.current = null;
+    setLoadedKey(null);
     deleteCachedMediaUrl(cacheKey);
     void deleteDiskMedia(cacheKey).catch(() => undefined);
     revokeOwnedBlob();
     fromCacheRef.current = false;
     setSrc(null);
     setFailed(false);
-    setRetryState({ key: cacheKey, step: 0 });
-  }, [cacheKey, revokeOwnedBlob]);
+    setRetryState((prev) => ({
+      key: cacheKey,
+      step: mediaError && kind === 'image' ? 1 : 0,
+      attempt: (prev.attempt ?? 0) + 1,
+    }));
+  }, [cacheKey, kind, mediaError, revokeOwnedBlob]);
 
-  return { src, failed, handleMediaError, retryLoad };
+  return { src: enabled && (!chatMedia || loadedKey === cacheKey) ? src : null, failed, mediaError, handleMediaError, retryLoad };
 }

@@ -29,6 +29,7 @@ export function resolveMobileGateView(input: {
   phase: ConnectionPhase;
   forcePairing: boolean;
   hasConnectedOnce: boolean;
+  hasCachedChat?: boolean;
   disconnectGraceElapsed?: boolean;
 }): MobileGateView {
   if (!input.paired || input.phase === 'revoked' || input.forcePairing) {
@@ -37,6 +38,7 @@ export function resolveMobileGateView(input: {
   if (input.phase === 'connected') {
     return 'app';
   }
+  if (input.hasCachedChat) return 'app';
   if (!input.hasConnectedOnce || input.phase === 'offline') {
     return 'reconnecting';
   }
@@ -61,7 +63,7 @@ export function resolveConnectionBannerMode(input: {
 }
 
 function MobileRouterView() {
-  const { connection } = useRemote();
+  const { connection, chatSnapshot } = useRemote();
   const [paired, setPaired] = useState<boolean>(() => Boolean(loadPairedHost()));
   const [savedHostName, setSavedHostName] = useState<string | null>(
     () => loadPairedHost()?.hostName ?? null,
@@ -88,6 +90,7 @@ function MobileRouterView() {
     phase: connection.phase,
     forcePairing,
     hasConnectedOnce,
+    hasCachedChat: Boolean(chatSnapshot),
   });
 
   const showReconnectingOverlay = hasConnectedOnce && gateView === 'reconnecting';

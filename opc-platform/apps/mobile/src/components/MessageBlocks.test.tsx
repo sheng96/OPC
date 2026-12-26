@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { classifyMediaFileName, MarkdownProse } from './MessageBlocks';
+import { classifyMediaFileName, MarkdownProse, RemoteAttachmentMedia, RemoteMediaBlock } from './MessageBlocks';
 
 vi.mock('../app/RemoteContext', () => ({
   useRemote: () => ({
@@ -21,6 +21,21 @@ vi.mock('../app/RemoteContext', () => ({
 }));
 
 describe('mobile MessageBlocks & MarkdownProse', () => {
+  it('renders historical media as placeholders without setting any initial source', () => {
+    const html = renderToStaticMarkup(<>
+      <RemoteMediaBlock block={{ type: 'video', source: { type: 'url', url: 'https://example.test/history.mp4' } }} />
+      <RemoteMediaBlock block={{ type: 'audio', source: { type: 'url', url: 'https://example.test/history.mp3' } }} />
+      <RemoteAttachmentMedia messageId="message" attachment={{
+        id: 'attachment', name: 'photo.png', path: '/uploads/photo.png', size: 40_000, source: 'file',
+      }} onOpenDoc={() => undefined} />
+      <MarkdownProse content="![历史图片](https://example.test/history.png)" />
+    </>);
+    expect(html).toContain('点击加载');
+    expect(html).toContain('历史图片');
+    expect(html).not.toMatch(/<(img|video|audio)/);
+    expect(html).not.toContain('example.test');
+    expect(html).not.toContain('/uploads/');
+  });
   it('classifies synced desktop image, video, and audio filenames cleanly', () => {
     expect(classifyMediaFileName('hero-shot.mov')).toBe('video');
     expect(classifyMediaFileName('cover.webp')).toBe('image');

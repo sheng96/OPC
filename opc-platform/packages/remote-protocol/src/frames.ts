@@ -160,6 +160,7 @@ export type RemoteWireMessage =
       capabilities?: RemoteNegotiatedCapabilities;
       /** Current host chat snapshot revision so roaming reconnects can skip redundant full pulls. */
       chatRev?: number;
+      chatRevisionEpoch?: string;
       /** Grace window (ms) the host keeps long-lived device sessions alive across brief network blips. */
       sessionGraceMs?: number;
     }

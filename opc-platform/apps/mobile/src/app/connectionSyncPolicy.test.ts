@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { isSameCompanyProfile, needsHostDataRefresh } from './connectionSyncPolicy';
+import { isSameCompanyProfile, needsHostDataRefresh, reusableChatRevision } from './connectionSyncPolicy';
 
 describe('connectionSyncPolicy', () => {
+  it('只有同一服务端实例的有效版本才能复用', () => {
+    expect(reusableChatRevision({ cacheEpoch: 'a', serverEpoch: 'a', rev: 7 })).toBe(7);
+    expect(reusableChatRevision({ cacheEpoch: 'a', serverEpoch: 'b', rev: 7 })).toBe(0);
+    expect(reusableChatRevision({ cacheEpoch: 'a', rev: 7 })).toBe(0);
+    expect(reusableChatRevision({ serverEpoch: 'a', rev: 7 })).toBe(0);
+    expect(reusableChatRevision({ cacheEpoch: 'a', serverEpoch: 'a', rev: 1.5 })).toBe(0);
+  });
   it('非无缝重连（首次连接 / 重连）时必须补拉档案与任务列表', () => {
     expect(
       needsHostDataRefresh({ isSeamless: false, profileHostId: 'h1', currentHostId: 'h1' }),

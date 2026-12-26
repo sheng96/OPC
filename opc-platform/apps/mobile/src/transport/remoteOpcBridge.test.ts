@@ -135,7 +135,7 @@ describe('RemoteOpcBridge uploadAttachment resilience', () => {
       call: ReturnType<typeof vi.fn>;
     };
     internal.phase = 'connected';
-    internal.ws = {};
+    internal.ws = { readyState: 1 };
     internal.keys = {};
     internal.httpToken = 'stale-token';
     internal.activeEndpoint = { httpBaseUrl: 'http://192.168.1.10:18790' };
@@ -189,7 +189,7 @@ describe('RemoteOpcBridge uploadAttachment resilience', () => {
       call: ReturnType<typeof vi.fn>;
     };
     internal.phase = 'connected';
-    internal.ws = {};
+    internal.ws = { readyState: 1 };
     internal.keys = {};
     internal.activeEndpoint = { httpBaseUrl: null };
     const relayAttachment = {
@@ -273,6 +273,7 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
       url: string;
       closed: boolean;
       closeCode?: number;
+      startClosing: () => void;
       emitClose: (code?: number) => void;
     }> = [];
 
@@ -292,6 +293,7 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
         url,
         closed: false,
         closeCode: undefined as number | undefined,
+        startClosing: () => { wsObj.readyState = 2; },
         emitClose: (code = 1006) => {
           record.closed = true;
           record.closeCode = code;
@@ -345,6 +347,7 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
                   httpTokenExpiresAt: Date.now() + 60_000,
                   capabilities: { chatDelta: true, snapshotRevision: true, idempotentSend: true },
                   chatRev: 7,
+                  chatRevisionEpoch: 'server-process-test',
                   sessionGraceMs: 10_000,
                 } satisfies RemoteWireMessage),
               });
@@ -535,8 +538,12 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
     expect(server.createdUrls).toHaveLength(1);
 
     // Probe detects silent half-open connection and opens a fresh socket automatically.
-    bridge.probeConnection(50);
+    const probe = bridge.probeConnection(50);
+    bridge.setAppLifecycle(false, true);
+    bridge.setAppLifecycle(true, true);
+    await expect(probe).resolves.toBe(false);
     await vi.waitFor(() => expect(server.createdUrls.length).toBeGreaterThanOrEqual(2), { timeout: 1_000 });
+    expect(server.createdUrls).toHaveLength(2);
 
     // Going offline pauses reconnects (no new sockets created while offline).
     const countBeforeOffline = server.createdUrls.length;
@@ -624,6 +631,45 @@ describe('RemoteOpcBridge roaming, zombie detection, and Make-before-Break', () 
     await expect(probe).resolves.toBe(false);
     expect(bridge.getState().phase).toBe('revoked');
     bridge.disconnect();
+  });
+
+  it('replaces a closing socket on resume and settles old requests without waiting for RPC timeout', async () => {
+    const hostKeys = await generateSigningKeyPair();
+    const deviceKeys = await generateSigningKeyPair();
+    const hostId = 'host-closing-test';
+    const endpoint = { kind: 'lan' as const, url: 'http://192.168.1.20:18790' };
+    const server = createMockE2eeServerFactory(hostId, hostKeys, { respondToPing: false });
+    const bridge = new RemoteOpcBridge({
+      createWebSocket: server.factory,
+      foregroundHeartbeatMs: 60_000,
+      resolveEndpoint: async () => ({ endpoint, httpBaseUrl: endpoint.url, wsUrl: 'ws://192.168.1.20:18790/ws', latencyMs: 1 }),
+    });
+    try {
+      await bridge.connect(
+        { hostId, hostName: 'Test', hostSignPub: hostKeys.publicKeyB64, tier: 'standard', endpoints: [endpoint], pairedAt: 1 },
+        { deviceId: 'closing-test', deviceName: 'Phone', signKeyPair: deviceKeys },
+      );
+      await vi.waitFor(() => expect(bridge.getState().phase).toBe('connected'));
+      const epoch = bridge.getState().connectionEpoch;
+      const dispatch = vi.fn();
+      const old = bridge.call('chat.sendMessage', { clientMessageId: 'stable-id', text: 'hello' }, { timeoutMs: 20_000, onDispatch: dispatch });
+      expect(dispatch).toHaveBeenCalledOnce();
+      const interrupted = expect(old).rejects.toThrow('已断开');
+      server.sockets[0]?.startClosing();
+      bridge.setAppLifecycle(false, true);
+      bridge.setAppLifecycle(true, true);
+      bridge.ensureConnection();
+      bridge.ensureConnection();
+      await interrupted;
+      await vi.waitFor(() => expect(bridge.getState().connectionEpoch).toBe(epoch + 1));
+      expect(server.createdUrls).toHaveLength(2);
+      expect(bridge.getState().chatRevisionEpoch).toBe('server-process-test');
+      const staleDispatch = vi.fn();
+      await expect(bridge.call('chat.getSnapshot', undefined, { connectionEpoch: epoch, onDispatch: staleDispatch })).rejects.toThrow('已中断');
+      expect(staleDispatch).not.toHaveBeenCalled();
+    } finally {
+      bridge.disconnect();
+    }
   });
 
   it('makes call() wait for an in-flight probe instead of writing RPC into a half-open socket', async () => {

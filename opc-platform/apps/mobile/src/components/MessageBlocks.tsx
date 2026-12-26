@@ -20,6 +20,7 @@ import { hapticTap } from '../native/androidBridge';
 import { MarkdownProse } from '../shared/MarkdownProse';
 import { MobileFileIcon } from '../shared/MobileFileIcon';
 import { useRemoteMediaSource } from '../shared/useRemoteMedia';
+import { useChatMediaActivation } from '../shared/useChatMediaActivation';
 
 export { MarkdownProse };
 
@@ -57,14 +58,22 @@ export function RemoteMediaBlock({
   onPreview?: (src: string, title: string) => void;
   embedded?: boolean;
 }) {
-  const { bridge, connection } = useRemote();
+  const { bridge, connection, tasks } = useRemote();
   const isUrl = block.source.type === 'url';
   const url = isUrl ? (block.source as { type: 'url'; url: string }).url : undefined;
   const taskId = !isUrl ? (block.source as { type: 'artifact'; taskId: string; relPath: string }).taskId : undefined;
   const relPath = !isUrl ? (block.source as { type: 'artifact'; taskId: string; relPath: string }).relPath : undefined;
-  const cacheKey = isUrl ? `${block.type}:url:${url}` : `${block.type}:artifact:${taskId}:${relPath}`;
+  const artifactVersion = taskId && relPath
+    ? tasks?.find((task) => task.id === taskId)?.artifacts.find((artifact) => artifact.relPath === relPath)?.sha256
+    : undefined;
+  const cacheKey = JSON.stringify([block.type, isUrl ? url : taskId, relPath, artifactVersion]);
 
-  const { src, failed, handleMediaError, retryLoad } = useRemoteMediaSource({
+  const activation = useChatMediaActivation(cacheKey, block.type === 'image');
+  const { src, failed, mediaError, handleMediaError, retryLoad } = useRemoteMediaSource({
+    enabled: activation.enabled,
+    chatMedia: true,
+    interactive: activation.manual,
+    persistChatMedia: Boolean(artifactVersion),
     cacheKey,
     kind: block.type,
     url,
@@ -79,8 +88,9 @@ export function RemoteMediaBlock({
   if (failed) {
     return (
       <button
+        ref={activation.placeholderRef}
         type="button"
-        onClick={retryLoad}
+        onClick={() => { activation.activate(); retryLoad(); }}
         className={
           embedded
             ? 'flex h-28 w-full flex-col items-center justify-center gap-1.5 bg-[var(--m-surface-muted)]/60 px-3 text-center text-xs text-[var(--m-ink-tertiary)]'
@@ -89,21 +99,22 @@ export function RemoteMediaBlock({
       >
         <span className="inline-flex items-center gap-1.5">
           {block.type === 'video' ? <Film size={14} /> : <RefreshCw size={13} />}
-          <span>{embedded ? '预览暂未加载，点击重试' : `${label} 暂不可预览（点击重试）`}</span>
+          <span>{mediaError ? `${mediaError}（点击重试）` : embedded ? '预览暂未加载，点击重试' : `${label} 暂不可预览（点击重试）`}</span>
         </span>
       </button>
     );
   }
   if (!src) {
     return (
-      <div
-        aria-label={`加载${label}`}
-        className={
-          embedded
-            ? 'h-40 w-full animate-pulse bg-[var(--m-surface-muted)]'
-            : 'h-44 w-60 animate-pulse rounded-2xl bg-[var(--m-surface-muted)]'
-        }
-      />
+      <button
+        ref={activation.placeholderRef}
+        type="button"
+        onClick={activation.activate}
+        className="flex min-h-24 w-full items-center justify-center gap-2 rounded-xl bg-[var(--m-surface-muted)] px-3 py-2 text-xs text-[var(--m-ink-secondary)]"
+      >
+        {block.type === 'video' ? <Film size={14} /> : null}
+        {activation.enabled && connection.phase === 'connected' ? '正在加载' : '点击加载'} · {label}
+      </button>
     );
   }
 
@@ -206,8 +217,12 @@ export function RemoteAttachmentMedia({
   const mediaKind = missing ? null : classifyMediaFileName(attachment.name, attachment.mimeType);
   const cacheKey = mediaKind ? `att:${mediaKind}:${messageId}:${attachment.id}` : null;
 
-  const { src, failed, handleMediaError } = useRemoteMediaSource({
-    enabled: Boolean(mediaKind),
+  const activation = useChatMediaActivation(cacheKey, mediaKind === 'image');
+  const { src, failed, mediaError, handleMediaError, retryLoad } = useRemoteMediaSource({
+    enabled: activation.enabled,
+    chatMedia: true,
+    interactive: activation.manual,
+    persistChatMedia: true,
     cacheKey,
     kind: mediaKind ?? undefined,
     messageId,
@@ -217,12 +232,17 @@ export function RemoteAttachmentMedia({
     connectionPhase: connection.phase,
   });
 
-  if (mediaKind && !failed && !src && connection.phase === 'connected') {
+  if (mediaKind && (!src || failed)) {
     return (
-      <div
-        aria-label={`加载 ${attachment.name}`}
-        className="h-36 w-52 animate-pulse rounded-2xl bg-[var(--m-surface-muted)]"
-      />
+      <button
+        ref={activation.placeholderRef}
+        type="button"
+        onClick={() => { activation.activate(); if (failed) retryLoad(); }}
+        className="flex min-h-20 w-full items-center justify-center gap-2 rounded-xl bg-[var(--m-surface-muted)] px-3 py-2 text-xs text-[var(--m-ink-secondary)]"
+      >
+        <MobileFileIcon fileName={attachment.name} className="h-5 w-5" />
+        {failed ? mediaError || '暂不可预览，点击重试' : activation.enabled && connection.phase === 'connected' ? '正在加载' : '点击加载'} · {attachment.name}
+      </button>
     );
   }
 

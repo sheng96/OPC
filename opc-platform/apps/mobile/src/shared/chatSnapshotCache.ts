@@ -16,6 +16,7 @@ const SNAPSHOT_KEY = 'chat-snapshot-v1';
 export interface CachedChatSnapshot {
   hostId: string;
   rev: number;
+  revisionEpoch?: string;
   savedAt: number;
   snapshot: ChatSnapshot;
 }

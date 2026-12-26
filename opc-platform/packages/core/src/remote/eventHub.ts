@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   computeChatDelta,
   type ChatDeltaPayload,
@@ -34,6 +35,7 @@ interface BufferedDeltaEntry {
  *   roaming reconnects recover without downloading a full 100-message snapshot.
  */
 export class RemoteEventHub {
+  readonly chatRevisionEpoch = randomUUID();
   private readonly listeners = new Set<RemoteEventListener>();
   private readonly chatUpdateListeners = new Set<ChatUpdateListener>();
   private pendingSnapshot: SyncableChatSnapshot | null = null;

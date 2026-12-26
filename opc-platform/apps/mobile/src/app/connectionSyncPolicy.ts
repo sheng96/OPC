@@ -12,6 +12,16 @@ export function needsHostDataRefresh(input: {
   return !input.isSeamless || input.profileHostId !== input.currentHostId;
 }
 
+export function reusableChatRevision(input: {
+  cacheEpoch?: string;
+  serverEpoch?: string;
+  rev: number;
+}): number {
+  return input.serverEpoch && input.cacheEpoch === input.serverEpoch && Number.isSafeInteger(input.rev) && input.rev > 0
+    ? input.rev
+    : 0;
+}
+
 /** 公司档案内容没变时保持原引用，避免无意义的 React 状态更新。 */
 export function isSameCompanyProfile(
   prev: { hostId: string; profile: unknown } | null,

@@ -21,6 +21,7 @@ import {
 import { useRemote } from '../app/RemoteContext';
 import { hapticTap } from '../native/androidBridge';
 import { useRemoteMediaSource } from './useRemoteMedia';
+import { useChatMediaActivation } from './useChatMediaActivation';
 
 const COLLAPSE_LINE_THRESHOLD = 26;
 
@@ -289,8 +290,12 @@ function MobileMarkdownImage({
     raw.startsWith('opc-file://local?') ||
     raw.startsWith('file://');
   const cacheKey = raw && canProxy && !isData ? `md-img:${raw}` : null;
-  const { src: proxied, failed: proxyFailed, handleMediaError } = useRemoteMediaSource({
-    enabled: Boolean(cacheKey),
+  const activation = useChatMediaActivation(raw || null, true);
+  const { src: proxied, failed: proxyFailed, handleMediaError, retryLoad } = useRemoteMediaSource({
+    enabled: activation.enabled && Boolean(cacheKey),
+    chatMedia: true,
+    interactive: activation.manual,
+    persistChatMedia: false,
     cacheKey,
     kind: 'image',
     url: canProxy ? raw : undefined,
@@ -302,15 +307,19 @@ function MobileMarkdownImage({
 
   const failed = isData ? directFailed : canProxy ? proxyFailed : directFailed;
 
-  if (!raw || failed) {
+  if (!raw || (failed && !canProxy)) {
     return (
       <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--m-surface-muted)] px-2 py-0.5 text-xs text-[var(--m-ink-tertiary)]">
         {alt || '图片加载失败'}
       </span>
     );
   }
-  if (!isData && canProxy && !proxied) {
-    return <span className="inline-block h-24 w-36 animate-pulse rounded-xl bg-[var(--m-surface-muted)]" />;
+  if (!activation.enabled || (!isData && canProxy && (!proxied || failed))) {
+    return <button type="button" ref={activation.placeholderRef}
+      onClick={() => { activation.activate(); if (failed) retryLoad(); }}
+      className="inline-flex h-24 w-36 items-center justify-center rounded-xl bg-[var(--m-surface-muted)] text-xs">
+      {failed ? '图片加载失败，点击重试' : activation.enabled && connection.phase === 'connected' ? '正在加载图片' : alt || '点击加载图片'}
+    </button>;
   }
   const displaySrc = isData ? raw : canProxy ? proxied || raw : raw;
   const label = alt || '图片';

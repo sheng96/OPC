@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, Clock, History, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { ChatAttachmentRef, Message } from '@opc/shared/domain';
@@ -86,7 +86,8 @@ export function MobileChatPage() {
   const scrollerRef = useRef<HTMLElement | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const imageDialogRef = useRef<HTMLDialogElement | null>(null);
-  const lastCountRef = useRef(0);
+  const visibleConversationRef = useRef<string | undefined>(undefined);
+  const historyAnchorRef = useRef<{ element: HTMLElement; top: number; headId: string } | null>(null);
   const handledPrefillKeyRef = useRef<string | null>(null);
 
   const conversation = chatSnapshot?.conversations[0];
@@ -123,16 +124,41 @@ export function MobileChatPage() {
     consumePendingShare();
   }, [bridge, connection.phase, consumePendingShare, pendingShare]);
 
-  useEffect(() => {
-    if (!autoScrollChat) {
-      lastCountRef.current = messages.length;
-      return;
+  useLayoutEffect(() => {
+    const pane = scrollerRef.current;
+    if (!pane) return;
+    const visibleConversation = messages.length > 0 ? conversation?.id : undefined;
+    const firstDisplay = visibleConversationRef.current !== visibleConversation;
+    visibleConversationRef.current = visibleConversation;
+    const anchor = historyAnchorRef.current;
+    if (anchor && messages[0]?.id !== anchor.headId) {
+      historyAnchorRef.current = null;
+      if (pane.contains(anchor.element)) {
+        pane.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+        return;
+      }
     }
-    if (atBottom || messages.length > lastCountRef.current) {
-      listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (autoScrollChat && (firstDisplay || atBottom)) {
+      pane.scrollTop = pane.scrollHeight;
     }
-    lastCountRef.current = messages.length;
-  }, [activity?.phase, atBottom, autoScrollChat, messages.length]);
+  }, [activity?.phase, atBottom, autoScrollChat, conversation?.id, messages, outbox.length]);
+
+  const loadEarlier = async () => {
+    if (!conversation || !messages[0]) return;
+    const pane = scrollerRef.current;
+    const element = pane?.querySelector<HTMLElement>('[data-chat-message]');
+    const anchor = element
+      ? { element, top: element.getBoundingClientRect().top, headId: messages[0].id }
+      : null;
+    historyAnchorRef.current = anchor;
+    setAtBottom(false);
+    try {
+      if (!(await loadOlderMessages(conversation.id))) historyAnchorRef.current = null;
+    } catch (error) {
+      historyAnchorRef.current = null;
+      setBannerError(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   useEffect(() => {
     if (imageModal && imageDialogRef.current && !imageDialogRef.current.open) {
@@ -308,7 +334,7 @@ export function MobileChatPage() {
                   <button
                     type="button"
                     disabled={loadingOlder || connection.phase !== 'connected'}
-                    onClick={() => void loadOlderMessages(conversation.id)}
+                    onClick={() => void loadEarlier()}
                     className="mobile-touch-target inline-flex items-center gap-1.5 rounded-full bg-[var(--m-surface-muted)] px-4 text-xs font-medium text-[var(--m-ink-secondary)] disabled:opacity-50"
                   >
                     {loadingOlder ? (
@@ -495,7 +521,7 @@ const MobileMessageList = memo(function MobileMessageList({
 
         if (msg.kind === 'system') {
           return (
-            <div key={msg.id} className="flex justify-center py-1">
+            <div key={msg.id} data-chat-message className="flex justify-center py-1">
               <span className="rounded-full bg-[var(--m-surface-muted)] px-3 py-1 text-[0.6875rem] text-[var(--m-ink-tertiary)]">
                 {msg.text}
               </span>
@@ -513,7 +539,7 @@ const MobileMessageList = memo(function MobileMessageList({
 
         if (isUser) {
           return (
-            <div key={msg.id} className={rowGapCls}>
+            <div key={msg.id} data-chat-message className={rowGapCls}>
               {timeDivider ? (
                 <div className="py-1 text-center text-[12px] font-medium text-[var(--m-ink-tertiary)]">
                   {timeDivider}
@@ -555,7 +581,7 @@ const MobileMessageList = memo(function MobileMessageList({
             msg.senderName !== assistantDisplayName);
 
         return (
-          <div key={msg.id} className={rowGapCls}>
+          <div key={msg.id} data-chat-message className={rowGapCls}>
             {timeDivider ? (
               <div className="py-1 text-center text-[12px] font-medium text-[var(--m-ink-tertiary)]">
                 {timeDivider}

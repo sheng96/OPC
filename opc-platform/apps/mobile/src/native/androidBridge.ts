@@ -373,10 +373,33 @@ export function subscribeAndroidLifecycle(callbacks: {
 
   let disposed = false;
 
+  let networkGeneration = 0;
+  let lifecycleGeneration = 0;
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+
   void App.addListener('appStateChange', ({ isActive }) => {
     if (disposed) return;
-    callbacks.onAppStateChange?.(isActive);
-    if (isActive) callbacks.onResume();
+    const activation = ++lifecycleGeneration;
+    clearTimeout(resumeTimer);
+    if (!isActive) {
+      callbacks.onAppStateChange?.(false);
+      return;
+    }
+    let completed = false;
+    const finish = () => {
+      if (disposed || activation !== lifecycleGeneration || completed) return;
+      completed = true;
+      clearTimeout(resumeTimer);
+      callbacks.onAppStateChange?.(true);
+      callbacks.onResume();
+    };
+    const generation = networkGeneration;
+    resumeTimer = setTimeout(finish, 600);
+    void Network.getStatus().then((status) => {
+      if (!disposed && activation === lifecycleGeneration && generation === networkGeneration) {
+        emitNativeNetwork(status);
+      }
+    }).catch(() => undefined).finally(finish);
   }).then((handle) => {
     if (disposed) void handle.remove();
     else removers.push(() => handle.remove());
@@ -384,6 +407,7 @@ export function subscribeAndroidLifecycle(callbacks: {
 
   const emitNativeNetwork = (status: { connected: boolean; connectionType?: string }) => {
     if (disposed) return;
+    networkGeneration += 1;
     const normalized: MobileNetworkState = {
       connected: Boolean(status.connected),
       connectionType: normalizeNetworkType(status.connectionType, Boolean(status.connected)),
@@ -392,8 +416,9 @@ export function subscribeAndroidLifecycle(callbacks: {
     if (normalized.connected) callbacks.onNetworkOnline?.();
   };
 
+  const initialGeneration = networkGeneration;
   void Network.getStatus()
-    .then((initial) => emitNativeNetwork(initial))
+    .then((initial) => { if (networkGeneration === initialGeneration) emitNativeNetwork(initial); })
     .catch(() => undefined);
 
   void Network.addListener('networkStatusChange', (status) => {
@@ -422,6 +447,7 @@ export function subscribeAndroidLifecycle(callbacks: {
 
   return () => {
     disposed = true;
+    clearTimeout(resumeTimer);
     for (const remove of removers) {
       void Promise.resolve(remove()).catch(() => undefined);
     }
