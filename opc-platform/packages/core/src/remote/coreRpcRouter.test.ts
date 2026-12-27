@@ -136,6 +136,9 @@ describe('CoreRpcRouter remote speech streaming', () => {
       fs.mkdirSync(path.dirname(mediaFile), { recursive: true });
       const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
       fs.writeFileSync(mediaFile, pngBytes);
+      const videoBytes = Buffer.alloc(13 * 1024 * 1024 + 19, 0x7f);
+      for (let i = 0; i < videoBytes.length; i += 512 * 1024) videoBytes[i] = i / (512 * 1024);
+      fs.writeFileSync(path.join(tmpRoot, taskRel, 'out.mp4'), videoBytes);
 
       const mediaRouter = new CoreRpcRouter(
         {
@@ -143,7 +146,14 @@ describe('CoreRpcRouter remote speech streaming', () => {
           work: {
             getTask: (id: string) =>
               id === 't1'
-                ? { id: 't1', workspaceRelPath: taskRel, artifacts: [{ id: 'a1', relPath: 'out.png', bytes: pngBytes.length, sha256: 'x' }] }
+                ? {
+                    id: 't1',
+                    workspaceRelPath: taskRel,
+                    artifacts: [
+                      { id: 'a1', relPath: 'out.png', bytes: pngBytes.length, sha256: 'x' },
+                      { id: 'a2', relPath: 'out.mp4', bytes: videoBytes.length, sha256: 'x' },
+                    ],
+                  }
                 : undefined,
           } as never,
           threads: {} as never,
@@ -168,6 +178,27 @@ describe('CoreRpcRouter remote speech streaming', () => {
         mimeType: 'image/png',
         dataUrl: `data:image/png;base64,${pngBytes.toString('base64')}`,
       });
+
+      const { token } = await mediaRouter.dispatch('chatMedia.register', {
+        kind: 'video', taskId: 't1', relPath: 'out.mp4',
+      }, devA) as { token: string };
+      expect(token).toBeTruthy();
+      const parts: Buffer[] = [];
+      for (let offset = 0; offset < videoBytes.length;) {
+        const part = await mediaRouter.dispatch('chatMedia.read', { token, offset }, devA) as {
+          ok: boolean; dataUrl: string; mimeType: string; totalBytes: number; offset: number;
+        };
+        expect(part).toMatchObject({ ok: true, mimeType: 'video/mp4', totalBytes: videoBytes.length, offset });
+        const bytes = Buffer.from(part.dataUrl.split(',')[1]!, 'base64');
+        expect(bytes.length).toBe(Math.min(512 * 1024, videoBytes.length - offset));
+        parts.push(bytes);
+        offset += bytes.length;
+      }
+      expect(Buffer.concat(parts).equals(videoBytes)).toBe(true);
+      for (const offset of [-1, 0.5, '0', videoBytes.length]) {
+        await expect(mediaRouter.dispatch('chatMedia.read', { token, offset }, devA)).resolves.toMatchObject({ ok: false });
+      }
+      await expect(mediaRouter.dispatch('chatMedia.read', { token: 'unknown', offset: 0 }, devA)).resolves.toMatchObject({ ok: false });
 
       const docRouter = new CoreRpcRouter(
         {

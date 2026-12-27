@@ -1,8 +1,9 @@
-import { IPC, type OpcBridge } from '@opc/shared/ipc';
+import { IPC, type ChatMediaBridge, type OpcBridge } from '@opc/shared/ipc';
 import type { AppUpdateSnapshot, SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
 import type { LocalCapabilitiesConfig, LocalCapabilityBrowserStatus, LocalCapabilityDetectedBrowser, LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
 import { encodeDesktopValue, decodeDesktopValue } from '@opc/shared/desktopTransport';
 import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
+import { readMediaBlob } from '../../../mobile/src/transport/readMediaBlob';
 
 export interface LocalNotificationsBridge {
   show(input: {
@@ -118,9 +119,17 @@ export class DesktopRpcTransport {
     }],
     [IPC.chat.sendMessage, (args) => this.remote.call('chat.sendMessage', args[0])],
     [IPC.chatMedia.register, async (args) => {
+      const { kind } = args[0] as Parameters<ChatMediaBridge['register']>[0];
+      const options = args[1] as Parameters<ChatMediaBridge['register']>[1];
+      const canStream = Boolean(this.remote.getState().activeEndpoint?.httpBaseUrl);
+      if (options?.thumbnail && !canStream) return { ok: false };
       const result = await this.remote.call<{ ok: boolean; token?: string; url?: string; error?: string }>('chatMedia.register', args[0]);
       if (!result.ok) return result;
-      if (result.url && this.remote.getState().activeEndpoint?.httpBaseUrl) return { ...result, url: this.remote.resolveAssetUrl(result.url) };
+      if (!options?.preferBlob && result.url && this.remote.getState().activeEndpoint?.httpBaseUrl) return { ...result, url: this.remote.resolveAssetUrl(result.url) };
+      if (options?.thumbnail) return { ok: false };
+      if (options?.signal && result.token && kind !== 'image') {
+        return { ok: true, blob: await readMediaBlob(this.remote, result.token, kind, options.signal) };
+      }
       const data = await this.remote.call<{ ok: boolean; dataUrl?: string; error?: string }>('chatMedia.read', { token: result.token });
       return { ok: data.ok, url: data.dataUrl, error: data.error };
     }],

@@ -61,6 +61,7 @@ describe('desktop libraryEntries helpers', () => {
     expect(classifyLibraryMedia('chart.png')).toBe('image');
     expect(classifyLibraryMedia('clip.MP4')).toBe('video');
     expect(classifyLibraryMedia('voice.m4a')).toBe('audio');
+    expect(classifyLibraryMedia('voice.OPUS')).toBe('audio');
     expect(classifyLibraryMedia('blob', 'image/webp')).toBe('image');
     expect(classifyLibraryMedia('blob', 'video/webm')).toBe('video');
     expect(classifyLibraryMedia('blob', 'audio/mpeg')).toBe('audio');
@@ -102,6 +103,11 @@ describe('desktop libraryEntries helpers', () => {
                 type: 'video',
                 title: 'Walkthrough clip',
                 source: { type: 'url', url: 'https://example.com/demo.mp4' },
+              },
+              {
+                type: 'file',
+                name: 'Voice note',
+                source: { type: 'artifact', taskId: 'chat-task', relPath: 'out/voice.opus' },
               },
             ],
             attachments: [
@@ -147,9 +153,11 @@ describe('desktop libraryEntries helpers', () => {
     expect(mediaEntries.map((m) => m.title)).toEqual([
       'poster.png',
       'Walkthrough clip',
+      'Voice note',
       'receipt.jpg',
     ]);
     expect(mediaEntries.find((m) => m.title === 'Walkthrough clip')?.kind).toBe('video');
+    expect(mediaEntries.find((m) => m.title === 'Voice note')?.kind).toBe('audio');
     expect(mediaEntries.find((m) => m.title === 'receipt.jpg')?.kind).toBe('image');
   });
 

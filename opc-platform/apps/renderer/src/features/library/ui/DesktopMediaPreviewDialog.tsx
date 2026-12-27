@@ -46,6 +46,7 @@ import {
 
 export interface DesktopMediaSourceOptions {
   enabled: boolean;
+  thumbnail?: boolean;
   cacheKey: string | null;
   kind?: 'image' | 'video' | 'audio';
   url?: string;
@@ -92,12 +93,12 @@ function isOutsideRect(x: number, y: number, rect: DOMRect): boolean {
 }
 
 /**
- * Resolves `opc-media://` asset URLs via `window.opc.chatMedia.register` with bounded LRU caching,
- * direct safe URL passthrough (`data:`, `blob:`, `opc-media://`), and one-shot retry on load error.
+ * 缓存直连签名链接。中继读取的 Blob 由预览持有，切换或关闭时释放。
  */
 export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
   const {
     enabled,
+    thumbnail = false,
     cacheKey,
     kind,
     url,
@@ -148,6 +149,8 @@ export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
       return undefined;
     }
     let alive = true;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
     const payload = url
       ? { kind, url }
       : messageId && attachmentId
@@ -160,10 +163,17 @@ export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
         : { kind, taskId: taskId!, relPath: relPath! };
 
     void bridge
-      .register(payload)
+      .register(payload, {
+        thumbnail,
+        preferBlob: !thumbnail && kind !== 'image' && retryCount >= 2,
+        signal: controller.signal,
+      })
       .then((res) => {
         if (!alive) return;
-        if (res.ok && res.url) {
+        if (res.ok && res.blob) {
+          objectUrl = URL.createObjectURL(res.blob);
+          setResolved({ key: cacheKey, src: objectUrl, failed: false });
+        } else if (res.ok && res.url) {
           mediaUrlCache.set(cacheKey, res.url);
           setResolved({ key: cacheKey, src: res.url, failed: false });
         } else {
@@ -176,6 +186,8 @@ export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
 
     return () => {
       alive = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [
     attachmentId,
@@ -188,6 +200,7 @@ export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
     relPath,
     retryCount,
     taskId,
+    thumbnail,
     url,
   ]);
 
@@ -217,13 +230,13 @@ export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
       return;
     }
     mediaUrlCache.delete(cacheKey);
-    if (retryCount < 1) {
+    if (!thumbnail && retryCount < (kind !== 'image' && !activeResolved.src?.startsWith('blob:') ? 2 : 1)) {
       setResolved({ key: cacheKey, src: null, failed: false });
       setRetryState({ key: cacheKey, count: retryCount + 1 });
       return;
     }
     setResolved({ key: cacheKey, src: null, failed: true });
-  }, [cacheKey, directUrl, retryCount]);
+  }, [activeResolved.src, cacheKey, directUrl, kind, retryCount, thumbnail]);
 
   const retryLoad = useCallback(() => {
     if (!cacheKey) return;
@@ -701,6 +714,7 @@ export function DesktopMediaPreviewDialog({
               src={src}
               controls
               playsInline
+              preload="metadata"
               onError={handleMediaError}
               className="max-h-full max-w-full rounded-xl bg-black shadow-card"
             />
@@ -718,6 +732,7 @@ export function DesktopMediaPreviewDialog({
               <audio
                 key={src}
                 controls
+                preload="metadata"
                 src={src}
                 onError={handleMediaError}
                 className="mt-5 w-full"

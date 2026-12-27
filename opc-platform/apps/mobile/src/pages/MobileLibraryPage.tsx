@@ -35,7 +35,7 @@ import type {
 import { useDockVisible, useOpenDrawer } from '../app/MobileShell';
 import { useRemote } from '../app/RemoteContext';
 import { BuddyHeaderStage } from '../components/BuddyHeaderStage';
-import { classifyMediaFileName } from '../components/MessageBlocks';
+import { classifyMediaFileName } from '@opc/shared/mediaFormats';
 import { hapticTap } from '../native/androidBridge';
 import { DocPreviewDialog } from '../shared/DocPreviewDialog';
 import { mediaUrlCache } from '../shared/mediaUrlCache';
@@ -285,7 +285,8 @@ function LibraryMediaTile({
   const { bridge, connection } = useRemote();
   const { isEn, t } = useMobileI18n();
   const { src, failed, handleMediaError } = useRemoteMediaSource({
-    enabled: autoLoad,
+    enabled: autoLoad && (item.kind === 'image' || (item.kind === 'video' && Boolean(connection.activeEndpoint?.httpBaseUrl))),
+    thumbnail: item.kind === 'video',
     cacheKey: item.cacheKey,
     kind: item.kind,
     url: item.url,
@@ -531,7 +532,7 @@ export function MobileLibraryPage() {
           if (isDeletedKnownTaskArtifact(block.source.taskId, relPath)) continue;
           const rawName = block.name || relPath;
           const name = rawName.split(/[\\/]/).pop() || rawName;
-          const mediaKind = classifyMediaFileName(name);
+          const mediaKind = classifyMediaFileName(relPath) ?? classifyMediaFileName(name);
           if (mediaKind) {
             const mediaKey = `media:artifact:${block.source.taskId}:${relPath}`;
             if (seen.has(mediaKey)) continue;

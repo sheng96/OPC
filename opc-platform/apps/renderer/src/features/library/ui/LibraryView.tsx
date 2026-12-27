@@ -287,7 +287,8 @@ const LibraryMediaTile = memo(function LibraryMediaTile({
 }) {
   const { t } = useTranslation();
   const { src, loading, failed, handleMediaError } = useDesktopMediaSource({
-    enabled: true,
+    enabled: item.kind !== 'audio',
+    thumbnail: item.kind === 'video',
     cacheKey: item.cacheKey,
     kind: item.kind,
     url: item.url,

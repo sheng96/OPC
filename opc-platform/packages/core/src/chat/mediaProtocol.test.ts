@@ -117,4 +117,31 @@ describe('mediaProtocol local artifact media', () => {
     expect(res.headers.get('content-type')).toBe('image/bmp');
     expect(Buffer.from(await res.arrayBuffer())).toEqual(bmpBytes);
   });
+
+  it.each([
+    ['bytes=-4', 'bytes 12-15/16', 'cdef'],
+    ['bytes=9-', 'bytes 9-15/16', '9abcdef'],
+    ['bytes=12-20', 'bytes 12-15/16', 'cdef'],
+  ])('returns the correct audio bytes for %s', async (range, contentRange, expected) => {
+    const { root, taskDir } = makeWorkspace();
+    const file = path.join(taskDir, 'output', 'voice.OPUS');
+    fs.writeFileSync(file, '0123456789abcdef');
+    const url = registerLocalMediaFile(file, 'audio');
+    const response = await installHandler(root)(new Request(url, { headers: { range } }));
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-type')).toBe('audio/ogg');
+    expect(response.headers.get('content-range')).toBe(contentRange);
+    expect(response.headers.get('content-length')).toBe(String(expected.length));
+    expect(await response.text()).toBe(expected);
+  });
+
+  it.each(['bytes=16-', 'bytes=-0', 'bytes=-', 'bytes=0-1,4-5'])('rejects invalid media range %s', async (range) => {
+    const { root, taskDir } = makeWorkspace();
+    const file = path.join(taskDir, 'output', 'video.mp4');
+    fs.writeFileSync(file, '0123456789abcdef');
+    const url = registerLocalMediaFile(file, 'video');
+    const response = await installHandler(root)(new Request(url, { headers: { range } }));
+    expect(response.status).toBe(416);
+    expect(response.headers.get('content-range')).toBe('bytes */16');
+  });
 });

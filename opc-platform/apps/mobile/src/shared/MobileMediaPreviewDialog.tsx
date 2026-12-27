@@ -261,6 +261,7 @@ export function MobileMediaPreviewDialog({
               ref={videoRef}
               src={src}
               playsInline
+              preload="metadata"
               muted={muted}
               onClick={togglePlay}
               onPlay={() => setPlaying(true)}
@@ -340,6 +341,8 @@ export function MobileMediaPreviewDialog({
             ) : null}
             <audio
               controls
+              controlsList="nodownload"
+              preload="metadata"
               src={src}
               onError={handleMediaError}
               className="mt-5 w-full"

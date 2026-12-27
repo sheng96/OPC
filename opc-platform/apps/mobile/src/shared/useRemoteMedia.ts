@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionPhase } from '../transport/remoteOpcBridge';
 import type { RemoteOpcBridge } from '../transport/remoteOpcBridge';
+import { readMediaBlob } from '../transport/readMediaBlob';
 import {
   deleteCachedMediaUrl,
   getCachedMediaUrl,
@@ -13,6 +14,7 @@ export type RemoteMediaKind = 'image' | 'video' | 'audio';
 
 export interface UseRemoteMediaInput {
   enabled?: boolean;
+  thumbnail?: boolean;
   chatMedia?: boolean;
   interactive?: boolean;
   persistChatMedia?: boolean;
@@ -99,6 +101,7 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
  */
 export function useRemoteMediaSource({
   enabled = true,
+  thumbnail = false,
   chatMedia = false,
   interactive = false,
   persistChatMedia = false,
@@ -114,7 +117,7 @@ export function useRemoteMediaSource({
   bridge,
   connectionPhase,
 }: UseRemoteMediaInput) {
-  const transport = chatMedia ? bridge.getState() : null;
+  const transport = bridge.getState();
   const hostId = transport?.host?.hostId;
   const epoch = transport?.connectionEpoch;
   const httpBase = transport?.activeEndpoint?.httpBaseUrl;
@@ -154,7 +157,7 @@ export function useRemoteMediaSource({
       setFailed(false);
       return undefined;
     }
-    if (chatMedia && loadedKeyRef.current !== cacheKey) {
+    if (loadedKeyRef.current !== cacheKey) {
       revokeOwnedBlob();
       setSrc(null);
       setFailed(false);
@@ -268,8 +271,34 @@ export function useRemoteMediaSource({
       return () => { active = false; request.release(); };
     }
 
+    const controller = new AbortController();
+    const showBlob = (blob: Blob) => {
+      revokeOwnedBlob();
+      blobUrlRef.current = URL.createObjectURL(blob);
+      loadedKeyRef.current = cacheKey;
+      fromCacheRef.current = false;
+      setSrc(blobUrlRef.current);
+      setFailed(false);
+    };
     const tryRpcFallback = async (registeredToken?: string, httpFallbackUrl?: string): Promise<boolean> => {
-      // 1. E2EE WebSocket RPC read handles Relay connections and bypasses Android MediaPlayer cleartext issues.
+      if (thumbnail) return false;
+      if (kind !== 'image' && registeredToken) {
+        try {
+          // Android WebView 有时无法用播放器直接读取签名 HTTP 链接。
+          const blob = httpFallbackUrl
+            ? await fetchMediaBlob(httpFallbackUrl, controller.signal).catch(() => {
+                controller.signal.throwIfAborted();
+                return readMediaBlob(bridge, registeredToken, kind, controller.signal);
+              })
+            : await readMediaBlob(bridge, registeredToken, kind, controller.signal);
+          if (active) showBlob(blob);
+          return true;
+        } catch (error) {
+          if (active) setMediaError(error instanceof Error ? error.message : undefined);
+          return false;
+        }
+      }
+      // 图片和旧服务端仍可使用单次读取。
       try {
         const readRes = await bridge.call<{ ok: boolean; dataUrl?: string }>(
           'chatMedia.read',
@@ -278,9 +307,14 @@ export function useRemoteMediaSource({
         );
         if (!active) return true;
         if (readRes.ok && readRes.dataUrl) {
+          const blob = dataUrlToBlob(readRes.dataUrl);
+          if (kind !== 'image') {
+            if (!blob?.size) return false;
+            showBlob(blob);
+            return true;
+          }
           fromCacheRef.current = false;
           setCachedMediaUrl(cacheKey, readRes.dataUrl, Number.POSITIVE_INFINITY);
-          const blob = dataUrlToBlob(readRes.dataUrl);
           if (blob && blob.size <= MAX_PERSIST_BYTES) {
             void writeDiskMedia(cacheKey, { blob }).catch(() => undefined);
           }
@@ -292,7 +326,7 @@ export function useRemoteMediaSource({
         if (!active) return true;
       }
 
-      // 2. Fallback to artifacts.read for image workspace files not explicitly listed in task.artifacts.
+      // 某些工作区图片未登记为任务产物，保留原有读取方式。
       if (kind === 'image' && taskId && relPath) {
         try {
           const imgRes = await bridge.call<{ ok: boolean; dataUrl?: string }>(
@@ -311,33 +345,6 @@ export function useRemoteMediaSource({
             setSrc(imgRes.dataUrl);
             setFailed(false);
             return true;
-          }
-        } catch {
-          if (!active) return true;
-        }
-      }
-
-      // 3. For larger HTTP assets (>12 MB) where `<video>`/`<audio>` rejected direct streaming,
-      // fetch inside WebView's Chromium stack (`allowMixedContent: true`) into a local Blob URL.
-      if (httpFallbackUrl) {
-        try {
-          const response = await fetch(httpFallbackUrl);
-          if (!active) return true;
-          if (response.ok) {
-            const declared = Number(response.headers.get('content-length') ?? 0);
-            if (!Number.isFinite(declared) || declared <= MAX_BLOB_FETCH_BYTES) {
-              const blob = await response.blob();
-              if (!active) return true;
-              if (blob.size > 0 && blob.size <= MAX_BLOB_FETCH_BYTES) {
-                revokeOwnedBlob();
-                const objUrl = URL.createObjectURL(blob);
-                blobUrlRef.current = objUrl;
-                fromCacheRef.current = false;
-                setSrc(objUrl);
-                setFailed(false);
-                return true;
-              }
-            }
           }
         } catch {
           if (!active) return true;
@@ -422,6 +429,7 @@ export function useRemoteMediaSource({
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [
     attachmentId,
@@ -443,11 +451,16 @@ export function useRemoteMediaSource({
     retryAttempt,
     revokeOwnedBlob,
     taskId,
+    thumbnail,
     httpBase,
     url,
   ]);
 
   const handleMediaError = useCallback(() => {
+    if (thumbnail) {
+      setFailed(true);
+      return;
+    }
     if (!cacheKey) {
       setFailed(true);
       return;
@@ -469,7 +482,7 @@ export function useRemoteMediaSource({
       return;
     }
     setFailed(true);
-  }, [cacheKey, retryStep, revokeOwnedBlob]);
+  }, [cacheKey, retryStep, revokeOwnedBlob, thumbnail]);
 
   const retryLoad = useCallback(() => {
     if (!cacheKey) return;

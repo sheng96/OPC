@@ -1,0 +1,47 @@
+import { IPC } from '@opc/shared/ipc';
+import { describe, expect, it, vi } from 'vitest';
+import type { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
+import { DesktopRpcTransport } from './desktopRpcTransport';
+
+function createTransport(httpBaseUrl: string | null) {
+  const call = vi.fn(async (method: string) => {
+    if (method === 'chatMedia.register') {
+      return { ok: true, token: 'video-token', url: '/api/media/video-token' };
+    }
+    return { ok: true, offset: 0, totalBytes: 2, dataUrl: 'data:video/mp4;base64,AAE=' };
+  });
+  const bridge = {
+    call,
+    getState: () => ({ activeEndpoint: { httpBaseUrl }, connectionEpoch: 1 }),
+    resolveAssetUrl: (path: string) => httpBaseUrl + path,
+  } as unknown as RemoteOpcBridge;
+  return { rpc: new DesktopRpcTransport(bridge), call };
+}
+
+describe('DesktopRpcTransport media', () => {
+  it('does not request a video thumbnail over the relay', async () => {
+    const { rpc, call } = createTransport(null);
+    expect(await rpc.invoke(IPC.chatMedia.register, { kind: 'video' }, { thumbnail: true })).toEqual({ ok: false });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('passes a signed direct URL to the player', async () => {
+    const { rpc, call } = createTransport('https://server.test');
+    const result = await rpc.invoke(IPC.chatMedia.register, { kind: 'video' });
+    expect(result).toMatchObject({ ok: true, url: 'https://server.test/api/media/video-token' });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, 'https://server.test'])('reads a video Blob when direct playback is unavailable (%s)', async (httpBaseUrl) => {
+    const { rpc, call } = createTransport(httpBaseUrl);
+    const signal = new AbortController().signal;
+    const { blob } = await rpc.invoke<{ ok: boolean; blob: Blob }>(
+      IPC.chatMedia.register, { kind: 'video' }, { signal, preferBlob: !!httpBaseUrl },
+    );
+    expect(blob.type).toBe('video/mp4');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([0, 1]));
+    expect(call).toHaveBeenLastCalledWith(
+      'chatMedia.read', { token: 'video-token', offset: 0 }, { connectionEpoch: 1, timeoutMs: 35_000 },
+    );
+  });
+});

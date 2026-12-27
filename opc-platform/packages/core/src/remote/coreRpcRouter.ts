@@ -393,8 +393,11 @@ export class CoreRpcRouter {
 
       case 'chatMedia.read': {
         const tokenParam = typeof p.token === 'string' && p.token.trim() ? p.token.trim() : null;
+        if (p.offset !== undefined && (!tokenParam || typeof p.offset !== 'number')) {
+          return { ok: false, error: '无效的媒体偏移量' };
+        }
         if (tokenParam) {
-          return readChatMediaDataUrl(tokenParam);
+          return readChatMediaDataUrl(tokenParam, p.offset);
         }
         const reg = await this.registerChatMedia(p);
         if (!reg.ok) return { ok: false, error: reg.error };

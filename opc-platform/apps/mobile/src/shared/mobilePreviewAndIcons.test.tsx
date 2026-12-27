@@ -308,6 +308,24 @@ describe('mobile file icons, markdown preview, Meta Muse settings primitives, an
     expect(describeMicrophoneError(new DOMException('busy', 'NotReadableError'))).toContain('占用');
   });
 
+  it('renders library audio with playback controls and an explicit download action', () => {
+    const cacheKey = 'audio:artifact:task-1:output/voice.opus';
+    setCachedMediaUrl(cacheKey, 'https://server.test/api/media/voice');
+    try {
+      const html = renderToStaticMarkup(
+        <MobileMediaPreviewDialog
+          item={{ key: cacheKey, kind: 'audio', title: 'voice.opus', cacheKey, taskId: 'task-1', relPath: 'output/voice.opus' }}
+          onClose={() => undefined}
+        />,
+      );
+      expect(html).toContain('<audio controls="" controlsList="nodownload" preload="metadata"');
+      expect(html).toContain('src="https://server.test/api/media/voice"');
+      expect(html).toContain('aria-label="下载媒体"');
+    } finally {
+      mediaUrlCache.delete(cacheKey);
+    }
+  });
+
   it('formats attachment sizes cleanly and expires signed media URLs in cache', () => {
     expect(formatFileSize(512)).toBe('512 B');
     expect(formatFileSize(2048)).toBe('2 KB');

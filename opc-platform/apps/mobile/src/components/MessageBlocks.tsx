@@ -1,3 +1,4 @@
+import { classifyMediaFileName } from '@opc/shared/mediaFormats';
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -26,24 +27,7 @@ export { MarkdownProse };
 
 type MediaChatBlock = Extract<ChatContentBlock, { type: 'image' | 'video' | 'audio' }>;
 
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i;
-const VIDEO_EXT_RE = /\.(mp4|webm|ogv|mov|m4v)$/i;
-const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac)$/i;
-
-export function classifyMediaFileName(
-  fileName?: string,
-  mimeType?: string,
-): 'image' | 'video' | 'audio' | null {
-  const mime = mimeType?.toLowerCase() ?? '';
-  if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('video/')) return 'video';
-  if (mime.startsWith('audio/')) return 'audio';
-  const name = (fileName ?? '').trim();
-  if (IMAGE_EXT_RE.test(name)) return 'image';
-  if (VIDEO_EXT_RE.test(name)) return 'video';
-  if (AUDIO_EXT_RE.test(name)) return 'audio';
-  return null;
-}
+export { classifyMediaFileName };
 
 /**
  * Resolves and renders images, videos, and audio clips synced from desktop history or live streams.

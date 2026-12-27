@@ -559,7 +559,7 @@ export function createRemoteDesktopBridge(
       saveAs: (source: DocPreviewSource) => ipcRenderer.invoke(IPC.docPreview.saveAs, source),
     },
     chatMedia: {
-      register: (input: unknown) => ipcRenderer.invoke(IPC.chatMedia.register, input),
+      register: (input, options) => ipcRenderer.invoke(IPC.chatMedia.register, input, options),
     },
     auth: {
       login: (providerId: string, type: 'oauth' | 'apiKey') =>

@@ -49,7 +49,8 @@ export class LruCache<K, V> {
   }
 }
 
-export const MEDIA_URL_CACHE_TTL_MS = 30 * 60 * 1000;
+// 留出余量，避免继续使用服务端 15 分钟后失效的签名链接。
+export const MEDIA_URL_CACHE_TTL_MS = 12 * 60 * 1000;
 
 interface CachedMediaEntry {
   url: string;

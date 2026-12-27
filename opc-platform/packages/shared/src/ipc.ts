@@ -1300,7 +1300,11 @@ export interface ChatMediaBridge {
     messageId?: string;
     attachmentId?: string;
     conversationId?: string;
-  }): Promise<{ ok: boolean; url?: string; error?: string }>;
+  }, options?: {
+    thumbnail?: boolean;
+    preferBlob?: boolean;
+    signal?: AbortSignal;
+  }): Promise<{ ok: boolean; url?: string; blob?: Blob; error?: string }>;
 }
 
 export type DocPreviewSource =

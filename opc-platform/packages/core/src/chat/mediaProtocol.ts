@@ -1,3 +1,5 @@
+import { getMediaFileMimeType, MAX_AV_BYTES, MEDIA_CHUNK_BYTES } from '@opc/shared/mediaFormats';
+import { parseByteRange } from '../preview/docTypes';
 import type { CustomScheme, ProtocolSession as Session } from '../ports/protocol';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -8,12 +10,6 @@ import { Readable } from 'node:stream';
 export const CHAT_MEDIA_SCHEME = 'opc-media';
 export const CHAT_MEDIA_ORIGIN = `${CHAT_MEDIA_SCHEME}://asset`;
 const MAX_IMAGE = 25 * 1024 * 1024;
-const MAX_AV = 200 * 1024 * 1024;
-const MIME_EXT: Record<string, string[]> = {
-  image: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp'],
-  video: ['.mp4', '.webm', '.ogv', '.mov', '.m4v'],
-  audio: ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.webm'],
-};
 
 export const CHAT_MEDIA_CUSTOM_SCHEME: CustomScheme = {
   scheme: CHAT_MEDIA_SCHEME,
@@ -77,7 +73,7 @@ export async function handleChatMediaRequest(
           void response.body?.cancel().catch(() => undefined);
           return new Response('unsupported media type', { status: 415 });
         }
-        const max = item.kind === 'image' ? MAX_IMAGE : MAX_AV;
+        const max = item.kind === 'image' ? MAX_IMAGE : MAX_AV_BYTES;
         const lengthHeader = response.headers.get('content-length');
         const length = Number(lengthHeader ?? 0);
         if (length > max) {
@@ -128,27 +124,31 @@ export async function handleChatMediaRequest(
     }
     const file = item.file!;
     const st = statSync(file);
-    const ext = path.extname(file).toLowerCase();
-    const allowed = MIME_EXT[item.kind]!.includes(ext);
-    const max = item.kind === 'image' ? MAX_IMAGE : MAX_AV;
-    if (!allowed || st.size > max) return new Response('unsupported artifact', { status: 415 });
-    const types: Record<string,string> = { '.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.avif':'image/avif','.bmp':'image/bmp','.svg':'image/svg+xml','.mp4':'video/mp4','.m4v':'video/mp4','.mov':'video/quicktime','.webm': item.kind === 'audio' ? 'audio/webm' : 'video/webm','.ogv':'video/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.ogg':'audio/ogg','.m4a':'audio/mp4','.aac':'audio/aac','.flac':'audio/flac' };
-    const range = request.rangeHeader;
-    const match = range && /^bytes=(\d*)-(\d*)$/.exec(range);
-    let start = 0, end = st.size > 0 ? st.size - 1 : 0, status = 200;
-    if (st.size === 0) {
-      const emptyHeaders = new Headers({ 'Content-Type': types[ext] ?? 'application/octet-stream', 'Content-Length': '0', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
-      return new Response(request.method === 'HEAD' ? null : new Uint8Array(0), { status: 200, headers: emptyHeaders });
+    const mime = getMediaFileMimeType(file, item.kind);
+    const max = item.kind === 'image' ? MAX_IMAGE : MAX_AV_BYTES;
+    if (!mime || st.size > max) return new Response('unsupported artifact', { status: 415 });
+    const range = parseByteRange(request.rangeHeader, st.size);
+    if (range.kind === 'invalid') {
+      return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + st.size } });
     }
-    if (match) { start = match[1] ? Number(match[1]) : 0; end = match[2] ? Math.min(Number(match[2]), end) : end; if (start > end || start >= st.size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } }); status = 206; }
-    const headers = new Headers({ 'Content-Type': types[ext] ?? 'application/octet-stream', 'Content-Length': String(end-start+1), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
-    if (ext === '.svg') {
+    const { start, end } = range.kind === 'partial' ? range : { start: 0, end: st.size - 1 };
+    const status = range.kind === 'partial' ? 206 : 200;
+    const headers = new Headers({
+      'Content-Type': mime,
+      'Content-Length': String(end - start + 1),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+    });
+    if (mime === 'image/svg+xml') {
       headers.set('Content-Security-Policy', "sandbox; default-src 'none'");
       headers.set('X-Content-Type-Options', 'nosniff');
     }
     if (status === 206) headers.set('Content-Range', `bytes ${start}-${end}/${st.size}`);
-    if (request.method === 'HEAD') return new Response(null, { status, headers });
-    const stream = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream<Uint8Array>;
+    if (request.method === 'HEAD' || st.size === 0) return new Response(null, { status, headers });
+    const stream = Readable.toWeb(createReadStream(file, { start, end, signal: request.signal }), {
+      // Web 流默认按块计数，限制预读以便播放器跳转时及时停止读取。
+      strategy: { highWaterMark: 1 },
+    }) as ReadableStream<Uint8Array>;
     return new Response(stream, { status, headers });
   } catch { return new Response('media unavailable', { status: 400 }); }
 }
@@ -159,6 +159,7 @@ export function handleChatMediaProtocol(session: Session, _workspaceRoot: string
       const u = new URL(request.url);
       const id = u.pathname.slice(1);
       return await handleChatMediaRequest(id, {
+        method: request.method,
         rangeHeader: request.headers.get('range'),
         signal: request.signal,
       });
@@ -177,10 +178,10 @@ export async function registerRemoteMedia(url: string, kind: 'image' | 'video' |
 
 export function registerLocalMediaFile(absPath: string, kind: 'image' | 'video' | 'audio'): string {
   const file = realpathSync(absPath);
-  if (!MIME_EXT[kind]!.includes(path.extname(file).toLowerCase())) {
+  if (!getMediaFileMimeType(file, kind)) {
     throw new Error('unsupported media type');
   }
-  const max = kind === 'image' ? MAX_IMAGE : MAX_AV;
+  const max = kind === 'image' ? MAX_IMAGE : MAX_AV_BYTES;
   const st = statSync(file);
   if (!st.isFile() || st.size > max) {
     throw new Error('media size or type is not allowed');
@@ -197,8 +198,8 @@ export function registerArtifactMedia(_taskId: string, workspaceRelPath: string,
   if (lexicalFile === taskDir || !lexicalFile.startsWith(`${taskDir}${path.sep}`) || !lexicalFile.startsWith(`${root}${path.sep}`)) throw new Error('artifact path escapes workspace');
   const file = realpathSync(lexicalFile);
   if (!file.startsWith(`${realpathSync(taskDir)}${path.sep}`) || !file.startsWith(`${realpathSync(root)}${path.sep}`)) throw new Error('artifact path escapes workspace');
-  if (!MIME_EXT[kind]!.includes(path.extname(file).toLowerCase())) throw new Error('unsupported artifact type');
-  const max = kind === 'image' ? MAX_IMAGE : MAX_AV;
+  if (!getMediaFileMimeType(file, kind)) throw new Error('unsupported artifact type');
+  const max = kind === 'image' ? MAX_IMAGE : MAX_AV_BYTES;
   if (!statSync(file).isFile() || statSync(file).size > max) throw new Error('artifact size or type is not allowed');
   const token = crypto.randomUUID();
   rememberRegistration(token, { kind, file });
@@ -211,19 +212,42 @@ export function registerArtifactMedia(_taskId: string, workspaceRelPath: string,
  */
 export async function readChatMediaDataUrl(
   tokenOrUri: string,
-  maxBytes = 12 * 1024 * 1024,
-): Promise<{ ok: true; dataUrl: string; mimeType: string } | { ok: false; error: string }> {
+  offset?: number,
+): Promise<{ ok: true; dataUrl: string; mimeType: string; offset?: number; totalBytes?: number } | { ok: false; error: string }> {
   const token = tokenOrUri.startsWith(`${CHAT_MEDIA_ORIGIN}/`)
     ? tokenOrUri.slice(CHAT_MEDIA_ORIGIN.length + 1)
     : tokenOrUri;
+  if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset >= MAX_AV_BYTES || registrations.get(token)?.kind === 'image')) {
+    return { ok: false, error: '无效的媒体偏移量' };
+  }
   const controller = new AbortController();
   const res = await handleChatMediaRequest(token, {
     method: 'GET',
-    rangeHeader: null,
+    rangeHeader: offset === undefined ? null : `bytes=${offset}-${offset + MEDIA_CHUNK_BYTES - 1}`,
     signal: controller.signal,
   });
   if (!res.ok || !res.body) {
     return { ok: false, error: `媒体读取失败（HTTP ${res.status}）` };
+  }
+  let maxBytes = 12 * 1024 * 1024;
+  let part: { offset: number; totalBytes: number } | undefined;
+  if (offset !== undefined) {
+    // 不支持 Range 的上游只允许首次按原有上限返回完整文件。
+    if (res.status === 206) {
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') ?? '');
+      const totalBytes = Number(match?.[3]);
+      const end = Math.min(offset + MEDIA_CHUNK_BYTES, totalBytes) - 1;
+      if (!match || Number(match[1]) !== offset || Number(match[2]) !== end ||
+          !Number.isSafeInteger(totalBytes) || totalBytes <= offset || totalBytes > MAX_AV_BYTES) {
+        await res.body.cancel();
+        return { ok: false, error: '媒体分段范围无效' };
+      }
+      maxBytes = end - offset + 1;
+      part = { offset, totalBytes };
+    } else if (offset !== 0) {
+      await res.body.cancel();
+      return { ok: false, error: '媒体不支持分段读取' };
+    }
   }
   const declaredLength = Number(res.headers.get('content-length') ?? 0);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
@@ -242,6 +266,7 @@ export async function readChatMediaDataUrl(
       total += value.byteLength;
       if (total > maxBytes) {
         controller.abort();
+        await reader.cancel().catch(() => undefined);
         return { ok: false, error: `媒体超过安全传输上限（${Math.round(maxBytes / (1024 * 1024))} MB）` };
       }
       chunks.push(Buffer.from(value));
@@ -249,8 +274,9 @@ export async function readChatMediaDataUrl(
   } finally {
     reader.releaseLock();
   }
+  if (part && total !== maxBytes) return { ok: false, error: '媒体分段不完整' };
   const b64 = Buffer.concat(chunks, total).toString('base64');
-  return { ok: true, mimeType, dataUrl: `data:${mimeType};base64,${b64}` };
+  return { ok: true, mimeType, dataUrl: `data:${mimeType};base64,${b64}`, ...part };
 }
 
 const REGISTRATION_TTL_MS = 2 * 60 * 60 * 1000;

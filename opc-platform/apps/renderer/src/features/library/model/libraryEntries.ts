@@ -1,3 +1,4 @@
+import { classifyMediaFileName as classifyLibraryMedia } from '@opc/shared/mediaFormats';
 import type { Conversation, WorkTask } from '@opc/shared/domain';
 import { formatFileSize } from '@opc/shared/fileIcons';
 import type { DocPreviewSource } from '@opc/shared/ipc';
@@ -53,28 +54,11 @@ export interface LibrarySourceLabels {
   audio: string;
 }
 
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i;
-const VIDEO_EXT_RE = /\.(mp4|webm|ogv|mov|m4v)$/i;
-const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac)$/i;
 const PIN_STORAGE_KEY = 'buddy.desktop.library_pins.v1';
 const HIDDEN_STORAGE_KEY = 'buddy.desktop.library_hidden.v1';
 const MAX_HIDDEN_KEYS = 2000;
 
-/** Classifies a file or attachment MIME type / extension into a gallery media kind. */
-export function classifyLibraryMedia(
-  fileName?: string,
-  mimeType?: string,
-): 'image' | 'video' | 'audio' | null {
-  const mime = mimeType?.toLowerCase() ?? '';
-  if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('video/')) return 'video';
-  if (mime.startsWith('audio/')) return 'audio';
-  const name = (fileName ?? '').trim();
-  if (IMAGE_EXT_RE.test(name)) return 'image';
-  if (VIDEO_EXT_RE.test(name)) return 'video';
-  if (AUDIO_EXT_RE.test(name)) return 'audio';
-  return null;
-}
+export { classifyLibraryMedia };
 
 function basenameFromPath(rawPath: string): string {
   return rawPath.split(/[\\/]/).pop() || rawPath;
@@ -188,7 +172,7 @@ export function collectLibraryEntries(input: {
           if (isDeletedKnownTaskArtifact(block.source.taskId, relPath)) continue;
           const rawName = block.name || relPath;
           const name = basenameFromPath(rawName);
-          const mediaKind = classifyLibraryMedia(name);
+          const mediaKind = classifyLibraryMedia(relPath) ?? classifyLibraryMedia(name);
           if (mediaKind) {
             const mediaKey = `media:artifact:${block.source.taskId}:${relPath}`;
             if (seen.has(mediaKey)) continue;
