@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { CoreRpcRouter } from './coreRpcRouter';
 import { RemoteEventHub } from './eventHub';
 
-function makeRouter(speechOverrides: Record<string, unknown> = {}) {
+function makeRouter(
+  speechOverrides: Record<string, unknown> = {},
+  getBuddyAvatar?: ConstructorParameters<typeof CoreRpcRouter>[0]['getBuddyAvatar'],
+) {
   const emitDeviceEvent = vi.fn();
   const owners = new Map<string, number | string>();
   const speech = {
@@ -28,6 +31,7 @@ function makeRouter(speechOverrides: Record<string, unknown> = {}) {
       threads: {} as never,
       schedules: {} as never,
       company: {} as never,
+      getBuddyAvatar,
       speech: speech as never,
       workspaceRoot: '/tmp',
       getAppInfo: () => ({ name: 'Buddy', version: '0.1.0', platform: 'darwin' }) as never,
@@ -50,6 +54,21 @@ function makeRouter(speechOverrides: Record<string, unknown> = {}) {
 
   return { router, speech, emitDeviceEvent };
 }
+
+it('allows paired mobile and desktop devices to read the avatar without a separate write method', async () => {
+  const image = { mimeType: 'image/webp', base64: 'QUJD' } as const;
+  const getBuddyAvatar = vi.fn<() => typeof image | null>().mockReturnValue(null);
+  const { router } = makeRouter({}, getBuddyAvatar);
+  const phone = { deviceId: 'phone', deviceName: 'Phone', tier: 'standard' as const };
+  const desktop = { deviceId: 'desktop', deviceName: 'Desktop', tier: 'desktop' as const };
+
+  await expect(router.dispatch('avatar.get', {}, phone)).resolves.toBeNull();
+  getBuddyAvatar.mockReturnValue(image);
+  await expect(router.dispatch('avatar.get', {}, phone)).resolves.toEqual(image);
+  await expect(router.dispatch('avatar.get', {}, desktop)).resolves.toEqual(image);
+  await expect(router.dispatch('avatar.set', image, phone)).rejects.toThrow('无权调用');
+  await expect(router.dispatch('avatar.set', image, desktop)).rejects.toThrow('无权调用');
+});
 
 describe('CoreRpcRouter remote speech streaming', () => {
   it('routes speech.startStream events to the owning device and enforces stream ownership', async () => {

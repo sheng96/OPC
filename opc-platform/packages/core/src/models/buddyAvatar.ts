@@ -1,7 +1,5 @@
-import {
-  AVATAR_IMAGE_LIMIT,
-  type AvatarGenerationResult,
-} from "@opc/shared/desktopTransport";
+import { AVATAR_IMAGE_LIMIT } from "@opc/shared/buddyAvatar";
+import type { AvatarGenerationResult } from "@opc/shared/desktopTransport";
 import type { ImageService } from "./imageService";
 
 export async function generateBuddyAvatar(

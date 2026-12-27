@@ -646,14 +646,6 @@ export function createRemoteDesktopBridge(
       setRouterThinking: (level: string | null) =>
         ipcRenderer.invoke(IPC.models.setRouterThinking, level) as Promise<string>,
     },
-    avatar: {
-      onGenerated: (listener) => {
-        const handler = (_event: undefined, result: Parameters<typeof listener>[0]) =>
-          listener(result);
-        ipcRenderer.on(IPC.avatar.generatedEvent, handler);
-        return () => ipcRenderer.off(IPC.avatar.generatedEvent, handler);
-      },
-    },
     speech: {
       transcribe: (input: SpeechTranscribeInput) =>
         ipcRenderer.invoke(IPC.speech.transcribe, input) as Promise<SpeechTranscribeResult>,

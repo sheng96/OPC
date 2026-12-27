@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { BuddyAvatarImage } from '@opc/shared/buddyAvatar';
 import type {
   ApprovalPermitScope,
   ChatAttachmentRef,
@@ -50,6 +51,7 @@ export interface CoreRpcRouterDeps {
   threads: ThreadRepository;
   schedules: RouterScheduleRepository;
   company: CompanyService;
+  getBuddyAvatar?: () => BuddyAvatarImage | null;
   speech: SpeechService;
   workspaceRoot: string;
   getAppInfo: () => AppInfo;
@@ -175,6 +177,9 @@ export class CoreRpcRouter {
 
       case 'company.get':
         return this.deps.company.get();
+
+      case 'avatar.get':
+        return this.deps.getBuddyAvatar?.() ?? null;
 
       case 'chat.getSnapshot': {
         const snapshot = this.deps.chat.getSnapshot();

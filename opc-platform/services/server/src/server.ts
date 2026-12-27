@@ -53,6 +53,7 @@ import { MarkdownMemoryStore } from "@opc/core/memory/markdownMemoryStore";
 import { MemorySearchIndex } from "@opc/core/memory/memorySearchIndex";
 import { FactService } from "@opc/core/memory/factService";
 import { openCompanyDatabase } from "@opc/core/data/companyDatabase";
+import { BuddyAvatarRepository } from "@opc/core/data/buddyAvatarRepository";
 import { ModelConfigService } from "@opc/core/models/modelConfigService";
 import { DecisionService } from "@opc/core/models/decisionService";
 import { SpeechService } from "@opc/core/models/speechService";
@@ -361,9 +362,13 @@ async function start() {
     },
   };
   const images = new ImageService(modelConfig, network, usageRepository);
+  const buddyAvatar = new BuddyAvatarRepository(db);
   assistantTools.setAvatarGenerator(async (description) => {
     const generated = await generateBuddyAvatar(images, description);
     if (generated.ok) {
+      buddyAvatar.save(generated);
+      eventHub.publish("avatar:changed", null);
+      // 保留旧版桌面客户端的头像更新事件。
       publishDesktop(IPC.avatar.generatedEvent, encodeDesktopValue(generated));
     }
     return generated;
@@ -528,6 +533,7 @@ async function start() {
       threads,
       schedules,
       company,
+      getBuddyAvatar: buddyAvatar.get,
       speech,
       docPreview,
       eventHub,

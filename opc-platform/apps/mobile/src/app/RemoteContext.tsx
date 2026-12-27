@@ -62,6 +62,7 @@ import {
 } from '../shared/mobileUpdates';
 import { applyMobileAppearance } from '../styles/mobileAppearance';
 import { ensureMobileFontLoaded } from '../styles/mobileFontLoader';
+import { BuddyAvatarProvider } from './BuddyAvatarContext';
 
 export interface IncomingSharePayload {
   text?: string;
@@ -1366,7 +1367,11 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
 
   return (
     <RemoteContext.Provider value={value}>
-      <BuddyListeningContext.Provider value={buddyListening}>{children}</BuddyListeningContext.Provider>
+      <BuddyAvatarProvider bridge={bridge}>
+        <BuddyListeningContext.Provider value={buddyListening}>
+          {children}
+        </BuddyListeningContext.Provider>
+      </BuddyAvatarProvider>
     </RemoteContext.Provider>
   );
 }

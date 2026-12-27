@@ -24,6 +24,7 @@ import videoGenClip from '@opc/shared/buddy/video_gen.webp';
 import waitingUserClip from '@opc/shared/buddy/waiting_user.webp';
 import workingClip from '@opc/shared/buddy/working.webp';
 import { hapticTap } from '../native/androidBridge';
+import { useMobileBuddyAvatar } from '../app/BuddyAvatarContext';
 
 export type MobileBuddyClipKey = BuddyClipKey;
 
@@ -69,9 +70,10 @@ function resolveClip(phase: AssistantActivityPhase, poked: boolean): BuddyClipKe
 }
 
 function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() =>
-    typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
   );
 
   useEffect(() => {
@@ -165,10 +167,6 @@ interface MobileBuddyMarkProps {
   onPoke?: () => void;
 }
 
-/**
- * Mobile companion rendering desktop Buddy's 3D transparent polar-bear WebP clips
- * with touch-friendly poke bounce, listening tilt, semantic action clips, and reduced-motion support.
- */
 export const MobileBuddyMark = memo(function MobileBuddyMark({
   size = 'sm',
   fill = false,
@@ -183,6 +181,7 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
   ariaLabel = '轻戳 Buddy 桌宠互动',
   onPoke,
 }: MobileBuddyMarkProps) {
+  const avatar = useMobileBuddyAvatar();
   const [poked, setPoked] = useState(false);
   const [pokeCount, setPokeCount] = useState(0);
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -207,7 +206,7 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
   const clip = resolveAvailableBuddyClip(desiredClip, LOADED_CLIP_KEYS);
   const activeSrc = isAnimated ? (CLIP_SOURCES[clip] ?? staticBear) : staticBear;
   const { displayedSrc, exitingLayer, transitionId, stage, fgImgRef, markLoaded } =
-    useCrossfadeClipMedia(activeSrc, isAnimated);
+    useCrossfadeClipMedia(activeSrc, isAnimated && !avatar);
   const phaseClass = isAnimated ? `buddy-mark-${phase}` : 'buddy-mark-static';
   const actionClass = isAnimated && actionKind ? `buddy-mark-action-${actionKind}` : '';
   const imgKey = isAnimated ? `fg-${transitionId}-${poked ? pokeCount : 0}` : 'static';
@@ -218,40 +217,51 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
       {showShadow ? <span className="buddy-mark-shadow" aria-hidden="true" /> : null}
       <span
         className={`buddy-mark-stage relative z-10 flex size-full items-center justify-center ${
-          fill ? 'scale-[1.12]' : ''
+          fill && !avatar ? 'scale-[1.12]' : ''
         }`}
       >
-        <img
-          ref={fgImgRef}
-          key={imgKey}
-          src={displayedSrc}
-          alt=""
-          draggable={false}
-          decoding="sync"
-          onLoad={() => markLoaded(transitionId)}
-          onError={() => markLoaded(transitionId)}
-          className={[
-            'buddy-mark-media relative z-10 size-full object-contain',
-            stage === 'fading' ? 'buddy-mark-media-enter' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        />
-        {exitingLayer ? (
+        {avatar ? (
           <img
-            key={`exit-${exitingLayer.id}`}
-            src={exitingLayer.src}
+            src={avatar}
             alt=""
-            aria-hidden="true"
             draggable={false}
-            className={[
-              'buddy-mark-media pointer-events-none absolute inset-0 z-20 size-full object-contain',
-              stage === 'fading' ? 'buddy-mark-media-exit' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
+            className="buddy-mark-media relative z-10 size-full rounded-full object-cover"
           />
-        ) : null}
+        ) : (
+          <>
+            <img
+              ref={fgImgRef}
+              key={imgKey}
+              src={displayedSrc}
+              alt=""
+              draggable={false}
+              decoding="sync"
+              onLoad={() => markLoaded(transitionId)}
+              onError={() => markLoaded(transitionId)}
+              className={[
+                'buddy-mark-media relative z-10 size-full object-contain',
+                stage === 'fading' ? 'buddy-mark-media-enter' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            />
+            {exitingLayer ? (
+              <img
+                key={`exit-${exitingLayer.id}`}
+                src={exitingLayer.src}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className={[
+                  'buddy-mark-media pointer-events-none absolute inset-0 z-20 size-full object-contain',
+                  stage === 'fading' ? 'buddy-mark-media-exit' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              />
+            ) : null}
+          </>
+        )}
       </span>
     </>
   );
@@ -272,6 +282,7 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
     return (
       <button
         type="button"
+        data-buddy-avatar={avatar ? 'custom' : 'bear'}
         aria-label={ariaLabel}
         onClick={handleClick}
         className={`${classes} cursor-pointer rounded-full border-0 bg-transparent p-0`}
@@ -282,7 +293,7 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
   }
 
   return (
-    <span className={classes} aria-hidden="true">
+    <span className={classes} data-buddy-avatar={avatar ? 'custom' : 'bear'} aria-hidden="true">
       {body}
     </span>
   );

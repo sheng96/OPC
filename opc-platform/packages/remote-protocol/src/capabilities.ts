@@ -12,6 +12,7 @@ export type RemoteCapabilityTier = 'standard' | 'desktop';
 export const REMOTE_STANDARD_METHODS = [
   'app.getInfo',
   'company.get',
+  'avatar.get',
   'chat.getSnapshot',
   'chat.loadOlderMessages',
   'chat.searchMessages',

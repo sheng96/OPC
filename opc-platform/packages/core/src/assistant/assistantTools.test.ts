@@ -40,7 +40,7 @@ function response(body: unknown, status = 200): Response {
 describe("assistant tools", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("generates an avatar only after its assistant action is configured", async () => {
+  it("only registers the configured avatar action for chat", async () => {
     const { db } = database();
     const service = new AssistantToolsService(db, {
       fetch: vi.fn(),
@@ -52,7 +52,7 @@ describe("assistant tools", () => {
     }));
     expect(service.hasAvatarGenerator()).toBe(false);
     expect(
-      (createAssistantToolsExtension(service).tools ?? []).map(
+      (createAssistantToolsExtension(service, { allowAvatarChange: true }).tools ?? []).map(
         (tool) => tool.name,
       ),
     ).not.toContain("set_buddy_avatar");
@@ -60,6 +60,11 @@ describe("assistant tools", () => {
     expect(service.hasAvatarGenerator()).toBe(true);
     expect(
       (createAssistantToolsExtension(service).tools ?? []).map(
+        (tool) => tool.name,
+      ),
+    ).not.toContain("set_buddy_avatar");
+    expect(
+      (createAssistantToolsExtension(service, { allowAvatarChange: true }).tools ?? []).map(
         (tool) => tool.name,
       ),
     ).toContain("set_buddy_avatar");

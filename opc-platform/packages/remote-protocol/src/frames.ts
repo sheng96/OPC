@@ -102,6 +102,7 @@ export type RemoteEventTopic =
   | 'chat:snapshot'
   | 'chat:delta'
   | 'company:changed'
+  | 'avatar:changed'
   | 'work:taskChanged'
   | 'work:progress'
   | 'router:scheduleChanged'

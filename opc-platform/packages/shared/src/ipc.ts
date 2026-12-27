@@ -1,5 +1,4 @@
 import type { FestivalThemeId } from "./themePresets";
-import type { AvatarGenerationResult } from "./desktopTransport";
 import type { ShortcutSettingsPatch, ShortcutSnapshot } from "./shortcuts";
 import type { OcrSettings } from "./ocr";
 import type {
@@ -1685,9 +1684,6 @@ export interface OpcBridge {
   chat: ChatBridge;
   work: WorkBridge;
   models: ModelsBridge;
-  avatar: {
-    onGenerated(listener: (result: AvatarGenerationResult) => void): () => void;
-  };
   speech: SpeechBridge;
   decisions: DecisionsBridge;
   translation: TranslationBridge;

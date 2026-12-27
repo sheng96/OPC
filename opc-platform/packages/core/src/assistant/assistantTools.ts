@@ -9,7 +9,7 @@ import {
 import type { CompanyDatabase } from "../data/companyDatabase";
 import { decryptSecret, encryptSecret } from "@opc/core/security/keyCipher";
 import type { NetworkClient } from "../network/networkClient";
-import type { AvatarGenerationResult } from "@opc/shared/desktopTransport";
+import { AVATAR_DESCRIPTION_LIMIT, type AvatarGenerationResult } from "@opc/shared/desktopTransport";
 
 export type SearchProvider = AssistantSearchProvider;
 const PROVIDERS: readonly SearchProvider[] = ASSISTANT_SEARCH_PROVIDERS;
@@ -56,7 +56,7 @@ export class AssistantToolsService {
 
   async generateAvatar(description: string): Promise<string> {
     if (!this.avatarGenerator) return "头像生成暂不可用，请稍后重试。";
-    const result = await this.avatarGenerator(description.trim().slice(0, 500));
+    const result = await this.avatarGenerator(description.trim().slice(0, AVATAR_DESCRIPTION_LIMIT));
     if (!result.ok) {
       if (result.error === "unconfigured")
         return "尚未配置图像模型，请先在设置中的模型 → Image 配置。";
@@ -674,6 +674,8 @@ export class AssistantToolsService {
 }
 
 export interface AssistantToolsExtensionOptions {
+  /** 只有聊天助手能换头像，后台任务不注册此工具。 */
+  allowAvatarChange?: boolean;
   /** 没配搜索源就不挂 web_search/web_read，没配 Firecrawl 就不挂 web_crawl*。 */
   filterUnavailableSearch?: boolean;
   /** web_crawl* 标为延迟工具，配合 tool_search 按需加载。 */
@@ -706,7 +708,7 @@ export function createAssistantToolsExtension(
           };
         },
       }),
-      ...(service.hasAvatarGenerator()
+      ...(options?.allowAvatarChange && service.hasAvatarGenerator()
         ? [
             defineTool({
               name: "set_buddy_avatar",
@@ -715,7 +717,7 @@ export function createAssistantToolsExtension(
               parameters: Type.Object({
                 description: Type.Optional(
                   Type.String({
-                    maxLength: 500,
+                    maxLength: AVATAR_DESCRIPTION_LIMIT,
                     description: "头像外观描述，最多 500 字。未指定时留空。",
                   }),
                 ),

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { App } from '@/app/App';
 import { bootstrap } from '@/app/bootstrap';
+import { setBuddyAvatarImage } from '@/shared/prefs/buddyAvatar';
+import { subscribeBuddyAvatar } from '../../../mobile/src/transport/buddyAvatarSync';
 import { RemoteOpcBridge } from '../../../mobile/src/transport/remoteOpcBridge';
 import { loadPairedHost } from '../../../mobile/src/transport/endpointManager';
 import { ServerConnection, ServerContext } from './ServerConnection';
@@ -20,6 +22,14 @@ export function RemoteDesktopRoot() {
   const [connection, setConnection] = useState(() => remote.getState());
   const [readyEpoch, setReadyEpoch] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stop = subscribeBuddyAvatar(remote, setBuddyAvatarImage);
+    return () => {
+      stop();
+      setBuddyAvatarImage(null);
+    };
+  }, [remote]);
 
   useEffect(() => {
     const unsubscribe = remote.subscribeState(setConnection);

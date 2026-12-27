@@ -20,7 +20,6 @@ import { AppUpdateModal } from '@/features/updates/ui/AppUpdateModal';
 import { useAppShortcuts } from '@/shared/shortcuts/useAppShortcuts';
 import { useShortcutsSync } from '@/shared/shortcuts/useShortcuts';
 import { TaskWorkbench } from '@/widgets/task-workbench/TaskWorkbench';
-import { createAvatarThumbnail, generateAvatar } from '@/features/buddy-avatar/generateAvatar';
 
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
@@ -45,17 +44,6 @@ export function AppShell() {
   useBillingSync();
   useAppUpdatesSync();
   useShortcutsSync();
-  useEffect(() => {
-    const avatar = window.opc?.avatar;
-    if (!avatar) return undefined;
-    return avatar.onGenerated((result) => {
-      void generateAvatar(
-        () => Promise.resolve(result),
-        createAvatarThumbnail,
-        () => true,
-      );
-    });
-  }, []);
   const background = useUiPrefs((state) => state.background);
   const themeMode = useUiPrefs((state) => state.themeMode);
   const festivalTheme = useResolvedFestivalTheme();

@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import type { WallpaperAsset } from '@opc/shared/domain';
 import { LOCALES, type Locale } from '@/shared/i18n/types';
 import { useUiPrefs } from '@/shared/prefs/useUiPrefs';
-import { resetBuddyAvatar } from '@/shared/prefs/buddyAvatar';
 import {
   FESTIVAL_THEME_PRESETS,
   FONT_FAMILIES,
@@ -443,7 +442,6 @@ export function AppearancePage() {
     setImportError(null);
     void window.opc?.wallpaper.clear().catch(() => undefined);
     prefs.resetAppearance();
-    resetBuddyAvatar();
   };
 
   const previewUrl = activeAsset

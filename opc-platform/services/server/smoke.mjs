@@ -27,12 +27,30 @@ socket.close();
 const base = `http://${host}:${port}`;
 const key = randomBytes(32).toString('hex');
 let requests = 0;
-const mock = createServer((req, res) => {
-  req.resume();
-  if (req.headers.authorization !== 'Bearer server-test' || req.url !== '/v1/chat/completions') return res.writeHead(400).end();
+const avatarPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5n0AAAAASUVORK5CYII=';
+const avatarPrompt = '请用 AVATAR_SMOKE_TEST 小狐狸替换 Buddy 的头像';
+let imageRequests = 0;
+const mock = createServer(async (req, res) => {
+  if (req.headers.authorization !== 'Bearer server-test') return res.writeHead(400).end();
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  if (req.url === '/v1/images/generations') {
+    imageRequests++;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ data: [{ b64_json: avatarPng }] }));
+    return;
+  }
+  if (req.url !== '/v1/chat/completions') return res.writeHead(400).end();
   requests++;
+  const avatarRequested = body.messages.at(-1)?.role === 'user' &&
+    JSON.stringify(body.messages.at(-1)).includes(avatarPrompt) &&
+    body.tools?.some(tool => tool.function?.name === 'set_buddy_avatar');
+  const reply = avatarRequested
+    ? [[{ role: 'assistant', tool_calls: [{ index: 0, id: 'call_avatar', type: 'function', function: { name: 'set_buddy_avatar', arguments: JSON.stringify({ description: 'AVATAR_SMOKE_TEST 小狐狸' }) } }] }, null], [{}, 'tool_calls']]
+    : [[{ role: 'assistant', content: 'SERVER_OK' }, null], [{}, 'stop']];
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const [delta, finish_reason] of [[{ role: 'assistant', content: 'SERVER_OK' }, null], [{}, 'stop']]) {
+  for (const [delta, finish_reason] of reply) {
     const chunk = { id: 'test', object: 'chat.completion.chunk', model: 'server-model', created: 1, choices: [{ index: 0, delta, finish_reason }] };
     res.write(`data: ${JSON.stringify(chunk)}\n\n`);
   }
@@ -81,10 +99,10 @@ try {
   await stop();
   assert.equal((await start()).hostId, health.hostId);
   const { manualCode } = await admin('pair');
-  const pairing = client.pairWithHost({ manualEndpointUrl: base, deviceName: 'Remote PC', manualCode, platform: 'desktop' });
+  const pairing = client.pairWithHost({ manualEndpointUrl: base, deviceName: 'Android Phone', manualCode, platform: 'android' });
   const request = await waitFor(async () => (await admin('list')).pendingPairings[0], 'pending request');
-  assert.equal(request.deviceName, 'Remote PC');
-  assert.equal(request.platform, 'desktop');
+  assert.equal(request.deviceName, 'Android Phone');
+  assert.equal(request.platform, 'android');
   assert.ok((await admin(`approve/${request.requestId}/standard`)).ok);
   const paired = await pairing;
   await client.waitUntilConnected();
@@ -140,6 +158,27 @@ try {
   await invoke(home, "chat:sendMessage", { conversationId: (await home.call("chat.ensureAssistant")), text: "Home message" });
   await waitFor(async () => JSON.stringify(await invoke(office, "chat:getSnapshot")).includes("Home message"), "office shared chat");
   assert.ok(JSON.stringify(await client.call("chat.getSnapshot")).includes("Home message"));
+  assert.equal(await client.call('avatar.get'), null);
+  const imageProvider = 'avatar-smoke';
+  const imageModel = 'gpt-image-1';
+  await invoke(home, 'models:saveProvider', {
+    id: imageProvider, name: 'Avatar smoke', baseUrl: 'http://' + host + ':' + mock.address().port + '/v1',
+    api: 'openai-images', isCustom: true, apiKey: 'server-test', apiKeyScope: 'image',
+  });
+  await invoke(home, 'models:setModels', imageProvider, [
+    { id: imageModel, name: 'Avatar smoke', api: 'openai-images', capability: 'image', imageEnabled: true },
+  ]);
+  await invoke(home, 'models:setDefault', 'image', { providerId: imageProvider, modelId: imageModel });
+  let mobileAvatarChanged = false;
+  let desktopAvatarChanged = false;
+  client.on('avatar:changed', () => { mobileAvatarChanged = true; });
+  office.on('avatar:changed', () => { desktopAvatarChanged = true; });
+  assert.ok((await client.call('chat.sendMessage', { text: avatarPrompt })).ok);
+  await waitFor(() => mobileAvatarChanged && desktopAvatarChanged, 'shared avatar update');
+  assert.equal(imageRequests, 1);
+  const avatar = { mimeType: 'image/png', base64: avatarPng };
+  assert.deepEqual(await client.call('avatar.get'), avatar);
+  assert.deepEqual(await office.call('avatar.get'), avatar);
   for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
     await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
   }
@@ -169,10 +208,11 @@ try {
   assert.equal((await invoke(home, "company:get")).userName, "Shared user");
   home.disconnect();
   assert.equal((await client.call('router.listSchedules'))[0].id, schedule.id);
+  assert.deepEqual(await client.call('avatar.get'), avatar);
   assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('SERVER_OK_TEST_REQUEST'));
   assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
   assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
-  console.log('PASS: pairing, encrypted RPC, upload, model reply, restart, schedules, history, revocation');
+  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, restart, schedules, history, revocation');
 } finally {
   for (const extra of extraClients) extra.disconnect();
   client.disconnect();

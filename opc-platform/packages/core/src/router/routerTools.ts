@@ -345,7 +345,9 @@ export function createRouterTools(deps: RouterToolDeps) {
       ...(githubExtension?.sections ?? []),
     ],
     tools: [
-      ...(deps.assistantTools ? createAssistantToolsExtension(deps.assistantTools).tools ?? [] : []),
+      ...(deps.assistantTools
+        ? createAssistantToolsExtension(deps.assistantTools, { allowAvatarChange: true }).tools ?? []
+        : []),
       ...(githubExtension?.tools ?? []),
       ...(deps.schedules ? scheduleTools(deps.schedules) : []),
       ...(deps.realtimeFlows ? realtimeFlowTools(deps.realtimeFlows) : []),
