@@ -33,7 +33,13 @@ import { useTranslation } from 'react-i18next';
 import type { Conversation, WorkTask } from '@opc/shared/domain';
 import { formatFileSize } from '@opc/shared/fileIcons';
 import type { DocPreviewSource } from '@opc/shared/ipc';
-import { buildLibraryDeleteConfirmPayload, executeLibraryDeletion } from '@opc/shared';
+import {
+  buildLibraryDeleteConfirmPayload,
+  executeLibraryDeletion,
+  libraryChangeKey,
+  loadLibraryHistory,
+  type LibraryHistory,
+} from '@opc/shared';
 import { mediaUrlCache } from '@/features/chat/lib/renderCache';
 import { EMPTY_SNAPSHOT, getChatTransport, type ChatTransport } from '@/shared/api/chatTransport';
 import { getWorkTransport, type WorkTransport } from '@/shared/api/workTransport';
@@ -470,6 +476,39 @@ export function LibraryView({
 
   const tasks = tasksOverride ?? liveTasks;
   const conversations = conversationsOverride ?? chatSnapshot.conversations;
+  const historyEnabled = !tasksOverride && !conversationsOverride;
+  const changeKey = useMemo(() => libraryChangeKey(tasks, conversations), [tasks, conversations]);
+  const [history, setHistory] = useState<LibraryHistory | null>(null);
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'failed'>(
+    historyEnabled ? 'loading' : 'ready',
+  );
+  const [refreshId, setRefreshId] = useState(0);
+
+  useEffect(() => {
+    if (!historyEnabled) return;
+    const bridge = window.opc?.artifacts;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (!bridge) {
+        setHistoryStatus('failed');
+        return;
+      }
+      setHistoryStatus('loading');
+      void loadLibraryHistory((cursor) => bridge.listLibrary(cursor), controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setHistory(result);
+          setHistoryStatus('ready');
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setHistoryStatus('failed');
+        });
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [changeKey, refreshId, historyEnabled]);
 
   const [tab, setTab] = useState<LibraryTab>(initialTab);
   const [sortMode, setSortMode] = useState<LibrarySortMode>('recent');
@@ -542,8 +581,8 @@ export function LibraryView({
   const hiddenKeySet = useMemo(() => new Set(hiddenKeys), [hiddenKeys]);
 
   const { fileEntries, mediaEntries } = useMemo(
-    () => collectLibraryEntries({ tasks, conversations, labels, hiddenKeys: hiddenKeySet }),
-    [conversations, hiddenKeySet, labels, tasks],
+    () => collectLibraryEntries({ tasks, conversations, history, labels, hiddenKeys: hiddenKeySet }),
+    [conversations, hiddenKeySet, history, labels, tasks],
   );
 
   const pinSet = useMemo(() => new Set(pinnedKeys), [pinnedKeys]);
@@ -644,6 +683,7 @@ export function LibraryView({
       });
 
       setPreviewMedia((prev) => (prev && result.deletedEntryKeys.has(prev.key) ? null : prev));
+      if (pendingDeleteEntries.some(isLibraryTaskArtifact)) setRefreshId((id) => id + 1);
     }
 
     if (result.failedCount === 0) {
@@ -914,7 +954,7 @@ export function LibraryView({
                       closeOptions();
                       setPinnedKeys(readLibraryPins());
                       setHiddenKeys(readLibraryHiddenKeys());
-                      showToast(t('library.toast.refreshed'));
+                      setRefreshId((id) => id + 1);
                     }}
                     className="flex h-9.5 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13.5px] font-medium text-ink transition hover:bg-surface-hover"
                   >
@@ -1042,7 +1082,12 @@ export function LibraryView({
         ) : null}
 
         {/* Content List / Gallery Grid */}
-        {tab === 'files' ? (
+        {historyStatus !== 'ready' && (
+          <p role="status" className="mt-4 text-center text-sm text-ink-secondary">
+            {t(historyStatus === 'failed' ? 'library.historyFailed' : 'library.loadingHistory')}
+          </p>
+        )}
+        {historyStatus !== 'ready' && activeItems.length === 0 ? null : tab === 'files' ? (
           visibleFiles.length === 0 ? (
             <div className="flex flex-col items-center px-6 py-24 text-center">
               <div className="flex size-14 items-center justify-center rounded-full bg-surface-muted text-ink-tertiary">

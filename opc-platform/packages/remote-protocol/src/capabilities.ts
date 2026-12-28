@@ -45,6 +45,7 @@ export const REMOTE_STANDARD_METHODS = [
   'docPreview.readSpreadsheetPage',
   'docPreview.readAsset',
   'artifacts.read',
+  'artifacts.listLibrary',
   'artifacts.delete',
   'artifacts.deleteBatch',
   'attachments.upload',

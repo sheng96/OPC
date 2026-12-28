@@ -24,7 +24,17 @@ import {
   buildLibraryDeleteConfirmPayload,
   executeLibraryDeletion,
   isLibraryTaskArtifact,
-  normalizeArtifactRelPath,
+  collectLibraryEntries,
+  filterAndSortFiles,
+  filterAndSortMedia,
+  libraryChangeKey,
+  loadLibraryHistory,
+  type LibraryHistory,
+  type LibraryHistoryPage,
+  type LibraryFileEntry,
+  type LibraryMediaEntry,
+  type LibraryTab,
+  type LibrarySortMode,
 } from '@opc/shared';
 import type {
   ArtifactBatchDeleteResult,
@@ -35,7 +45,6 @@ import type {
 import { useDockVisible, useOpenDrawer } from '../app/MobileShell';
 import { useRemote } from '../app/RemoteContext';
 import { BuddyHeaderStage } from '../components/BuddyHeaderStage';
-import { classifyMediaFileName } from '@opc/shared/mediaFormats';
 import { hapticTap } from '../native/androidBridge';
 import { DocPreviewDialog } from '../shared/DocPreviewDialog';
 import { mediaUrlCache } from '../shared/mediaUrlCache';
@@ -44,10 +53,7 @@ import {
   MobileLibraryDeleteDialog,
   type MobileLibraryDeleteConfirmPayload,
 } from '../shared/MobileLibraryDeleteDialog';
-import {
-  MobileMediaPreviewDialog,
-  type MobileMediaPreviewItem,
-} from '../shared/MobileMediaPreviewDialog';
+import { MobileMediaPreviewDialog } from '../shared/MobileMediaPreviewDialog';
 import {
   decodeBase64ToBytes,
   readLibraryHiddenKeys,
@@ -60,9 +66,6 @@ import {
 import { useMobileI18n } from '../shared/mobileI18n';
 import { useAnchoredPopover } from '../shared/useAnchoredPopover';
 import { useRemoteMediaSource } from '../shared/useRemoteMedia';
-
-type LibraryTab = 'files' | 'media';
-type LibrarySortMode = 'recent' | 'name';
 
 export interface LibraryMenuCopy {
   optionsLabel: string;
@@ -132,21 +135,6 @@ export function getLibraryMenuCopy(isEn: boolean): LibraryMenuCopy {
     moveToTrash: '移到回收站',
     removeFromLibrary: '从产出库移除',
   };
-}
-
-interface LibraryFileEntry {
-  key: string;
-  name: string;
-  subtitle: string;
-  sizeBytes?: number;
-  orderIndex: number;
-  taskId?: string;
-  relPath?: string;
-  previewSource: DocPreviewSource;
-}
-
-interface LibraryMediaEntry extends MobileMediaPreviewItem {
-  orderIndex: number;
 }
 
 function LibraryFileRowMenu({
@@ -399,7 +387,7 @@ function LibraryMediaTile({
 }
 
 export function MobileLibraryPage() {
-  const { bridge, chatSnapshot, tasks = [], prefs, refreshTasks, refreshChat } = useRemote();
+  const { bridge, connection, chatSnapshot, tasks, prefs, refreshTasks, refreshChat } = useRemote();
   const dockVisible = useDockVisible();
   const openDrawer = useOpenDrawer();
   const { lang, isEn, t } = useMobileI18n();
@@ -463,225 +451,67 @@ export function MobileLibraryPage() {
     [showToast, t],
   );
 
-  const { fileEntries, mediaEntries } = useMemo(() => {
-    const files: LibraryFileEntry[] = [];
-    const media: LibraryMediaEntry[] = [];
-    const seen = new Set<string>(hiddenKeys);
-    const taskArtifactsById = new Map<string, Set<string>>();
-    let order = 0;
+  const { phase, connectionEpoch } = connection;
+  const hostId = connection.host?.hostId;
+  const conversations = chatSnapshot?.conversations;
+  const changeKey = useMemo(() => libraryChangeKey(tasks, conversations), [tasks, conversations]);
+  const [loaded, setLoaded] = useState<{ hostId: string; history: LibraryHistory } | null>(null);
+  const history = loaded && loaded.hostId === hostId ? loaded.history : null;
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [refreshId, setRefreshId] = useState(0);
 
-    // 1. Task artifacts (newest updated tasks first)
-    const sortedTasks = [...tasks].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    for (const task of sortedTasks) {
-      const artifactPaths = new Set<string>();
-      taskArtifactsById.set(task.id, artifactPaths);
-      for (const art of task.artifacts ?? []) {
-        const relPath = normalizeArtifactRelPath(art.relPath);
-        artifactPaths.add(relPath);
-        const name = relPath.split(/[\\/]/).pop() || relPath;
-        const mediaKind = classifyMediaFileName(name);
-        if (mediaKind) {
-          const mediaKey = `media:artifact:${task.id}:${relPath}`;
-          if (seen.has(mediaKey)) continue;
-          seen.add(mediaKey);
-          media.push({
-            key: mediaKey,
-            kind: mediaKind,
-            title: name,
-            subtitle: task.title || t('任务交付媒体', 'Task media'),
-            cacheKey: `${mediaKind}:artifact:${task.id}:${relPath}`,
-            taskId: task.id,
-            relPath,
-            orderIndex: order++,
-          });
-        } else {
-          const docKey = `doc:artifact:${task.id}:${relPath}`;
-          if (seen.has(docKey)) continue;
-          seen.add(docKey);
-          files.push({
-            key: docKey,
-            name,
-            subtitle: task.title || t('任务交付产物', 'Task deliverable'),
-            sizeBytes: art.bytes,
-            orderIndex: order++,
-            taskId: task.id,
-            relPath,
-            previewSource: {
-              kind: 'artifact',
-              taskId: task.id,
-              relPath,
-            },
-          });
-        }
-      }
-    }
-
-    const isDeletedKnownTaskArtifact = (taskId?: string, relPath?: string): boolean => {
-      if (!taskId || !relPath) return false;
-      const knownPaths = taskArtifactsById.get(taskId);
-      return Boolean(knownPaths && !knownPaths.has(relPath));
+  useEffect(() => {
+    if (!hostId || phase !== 'connected') return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setHistoryStatus('loading');
+      void loadLibraryHistory(
+        (cursor) => bridge.call<LibraryHistoryPage>(
+          'artifacts.listLibrary', { cursor }, { connectionEpoch, timeoutMs: 20_000 },
+        ),
+        controller.signal,
+      ).then((result) => {
+        if (controller.signal.aborted) return;
+        setLoaded({ hostId, history: result });
+        setHistoryStatus('ready');
+      }).catch(() => {
+        if (!controller.signal.aborted) setHistoryStatus('failed');
+      });
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
     };
+  }, [bridge, changeKey, connectionEpoch, hostId, phase, refreshId]);
 
-    // 2. Chat conversation file blocks, media blocks, and attachments (newest messages first)
-    const conv = chatSnapshot?.conversations[0];
-    const messages = [...(conv?.messages ?? [])].reverse();
-    for (const msg of messages) {
-      for (const block of msg.content ?? []) {
-        if (block.type === 'file') {
-          const relPath = normalizeArtifactRelPath(block.source.relPath);
-          if (isDeletedKnownTaskArtifact(block.source.taskId, relPath)) continue;
-          const rawName = block.name || relPath;
-          const name = rawName.split(/[\\/]/).pop() || rawName;
-          const mediaKind = classifyMediaFileName(relPath) ?? classifyMediaFileName(name);
-          if (mediaKind) {
-            const mediaKey = `media:artifact:${block.source.taskId}:${relPath}`;
-            if (seen.has(mediaKey)) continue;
-            seen.add(mediaKey);
-            media.push({
-              key: mediaKey,
-              kind: mediaKind,
-              title: name,
-              subtitle: block.title || t('对话生成媒体', 'Chat media'),
-              cacheKey: `${mediaKind}:artifact:${block.source.taskId}:${relPath}`,
-              taskId: block.source.taskId,
-              relPath,
-              orderIndex: order++,
-            });
-          } else {
-            const docKey = `doc:artifact:${block.source.taskId}:${relPath}`;
-            if (seen.has(docKey)) continue;
-            seen.add(docKey);
-            files.push({
-              key: docKey,
-              name,
-              subtitle: block.title || t('对话生成文件', 'Chat file'),
-              orderIndex: order++,
-              taskId: block.source.taskId,
-              relPath,
-              previewSource: {
-                kind: 'artifact',
-                taskId: block.source.taskId,
-                relPath,
-              },
-            });
-          }
-        } else if (block.type === 'image' || block.type === 'video' || block.type === 'audio') {
-          const isUrl = block.source.type === 'url';
-          const url = isUrl ? (block.source as { type: 'url'; url: string }).url : undefined;
-          const taskId = !isUrl
-            ? (block.source as { type: 'artifact'; taskId: string; relPath: string }).taskId
-            : undefined;
-          const rawRelPath = !isUrl
-            ? (block.source as { type: 'artifact'; taskId: string; relPath: string }).relPath
-            : undefined;
-          const relPath = rawRelPath ? normalizeArtifactRelPath(rawRelPath) : undefined;
-          if (!isUrl && isDeletedKnownTaskArtifact(taskId, relPath)) continue;
-          const mediaKey = isUrl ? `media:url:${url}` : `media:artifact:${taskId}:${relPath}`;
-          if (seen.has(mediaKey)) continue;
-          seen.add(mediaKey);
-          const fallbackName = relPath?.split(/[\\/]/).pop();
-          media.push({
-            key: mediaKey,
-            kind: block.type,
-            title:
-              block.alt ||
-              block.title ||
-              fallbackName ||
-              (block.type === 'video'
-                ? t('视频内容', 'Video')
-                : block.type === 'audio'
-                  ? t('音频内容', 'Audio')
-                  : t('图片内容', 'Image')),
-            subtitle: block.title || t('对话生成媒体', 'Chat media'),
-            cacheKey: isUrl ? `${block.type}:url:${url}` : `${block.type}:artifact:${taskId}:${relPath}`,
-            url,
-            taskId,
-            relPath,
-            orderIndex: order++,
-          });
-        }
-      }
-
-      for (const att of msg.attachments ?? []) {
-        if (att.availability === 'missing') continue;
-        const mediaKind = classifyMediaFileName(att.name, att.mimeType);
-        if (mediaKind) {
-          const mediaKey = `media:att:${att.id}`;
-          if (seen.has(mediaKey)) continue;
-          seen.add(mediaKey);
-          media.push({
-            key: mediaKey,
-            kind: mediaKind,
-            title: att.name,
-            subtitle: att.size
-              ? t(`对话附件 · ${formatFileSize(att.size)}`, `Chat attachment · ${formatFileSize(att.size)}`)
-              : t('对话附件', 'Chat attachment'),
-            cacheKey: `att:${mediaKind}:${msg.id}:${att.id}`,
-            messageId: msg.id,
-            attachmentId: att.id,
-            ...(conv?.id ? { conversationId: conv.id } : {}),
-            orderIndex: order++,
-          });
-        } else {
-          const docKey = `doc:att:${att.id}`;
-          if (seen.has(docKey)) continue;
-          seen.add(docKey);
-          files.push({
-            key: docKey,
-            name: att.name,
-            subtitle: t('对话附件', 'Chat attachment'),
-            sizeBytes: att.size,
-            orderIndex: order++,
-            previewSource: {
-              kind: 'attachment',
-              messageId: msg.id,
-              attachmentId: att.id,
-              ...(conv?.id ? { conversationId: conv.id } : {}),
-            },
-          });
-        }
-      }
-    }
-
-    return { fileEntries: files, mediaEntries: media };
-  }, [chatSnapshot?.conversations, hiddenKeys, t, tasks]);
-
+  const { fileEntries, mediaEntries } = useMemo(
+    () => collectLibraryEntries({
+      history,
+      tasks,
+      conversations,
+      hiddenKeys: new Set(hiddenKeys),
+      labels: {
+        taskDeliverable: t('任务交付产物', 'Task deliverable'),
+        taskMedia: t('任务交付媒体', 'Task media'),
+        chatFile: t('对话生成文件', 'Chat file'),
+        chatMedia: t('对话生成媒体', 'Chat media'),
+        chatAttachment: t('对话附件', 'Chat attachment'),
+        image: t('图片内容', 'Image'),
+        video: t('视频内容', 'Video'),
+        audio: t('音频内容', 'Audio'),
+      },
+    }),
+    [conversations, hiddenKeys, history, t, tasks],
+  );
   const pinSet = useMemo(() => new Set(pinnedKeys), [pinnedKeys]);
-  const lower = query.trim().toLowerCase();
-
-  const visibleFiles = useMemo(() => {
-    const filtered = !lower
-      ? fileEntries
-      : fileEntries.filter(
-          (item) =>
-            item.name.toLowerCase().includes(lower) ||
-            item.subtitle.toLowerCase().includes(lower),
-        );
-    return [...filtered].sort((a, b) => {
-      const aPinned = pinSet.has(a.key);
-      const bPinned = pinSet.has(b.key);
-      if (aPinned !== bPinned) return aPinned ? -1 : 1;
-      if (sortMode === 'name') return a.name.localeCompare(b.name, lang);
-      return a.orderIndex - b.orderIndex;
-    });
-  }, [fileEntries, lang, lower, pinSet, sortMode]);
-
-  const visibleMedia = useMemo(() => {
-    const filtered = !lower
-      ? mediaEntries
-      : mediaEntries.filter(
-          (item) =>
-            item.title.toLowerCase().includes(lower) ||
-            (item.subtitle?.toLowerCase().includes(lower) ?? false),
-        );
-    return [...filtered].sort((a, b) => {
-      const aPinned = pinSet.has(a.key);
-      const bPinned = pinSet.has(b.key);
-      if (aPinned !== bPinned) return aPinned ? -1 : 1;
-      if (sortMode === 'name') return a.title.localeCompare(b.title, lang);
-      return a.orderIndex - b.orderIndex;
-    });
-  }, [lang, lower, mediaEntries, pinSet, sortMode]);
+  const visibleFiles = useMemo(
+    () => filterAndSortFiles(fileEntries, { query, sortMode, pinSet, locale: lang }),
+    [fileEntries, lang, pinSet, query, sortMode],
+  );
+  const visibleMedia = useMemo(
+    () => filterAndSortMedia(mediaEntries, { query, sortMode, pinSet, locale: lang }),
+    [lang, mediaEntries, pinSet, query, sortMode],
+  );
 
   const activeItems = useMemo(
     () => (tab === 'files' ? visibleFiles : visibleMedia),
@@ -768,7 +598,8 @@ export function MobileLibraryPage() {
       setPreviewDoc((prev) => (prev && result.deletedEntryKeys.has(prev.key) ? null : prev));
       setPreviewMedia((prev) => (prev && result.deletedEntryKeys.has(prev.key) ? null : prev));
 
-      if (hadArtifacts && result.succeededCount > 0) {
+      if (hadArtifacts) {
+        setRefreshId((id) => id + 1);
         void refreshTasks();
       }
     }
@@ -971,6 +802,7 @@ export function MobileLibraryPage() {
               headerMenu.close();
               setPinnedKeys(readLibraryPins());
               setHiddenKeys(readLibraryHiddenKeys());
+              setRefreshId((id) => id + 1);
               void refreshTasks();
               void refreshChat?.();
               showToast(t('正在刷新产出库…', 'Refreshing library…'));
@@ -1121,7 +953,14 @@ export function MobileLibraryPage() {
             </div>
           ) : null}
 
-          {tab === 'files' ? (
+          {historyStatus !== 'ready' && (
+            <p role="status" className="mt-4 text-center text-sm text-[var(--m-ink-secondary)]">
+              {historyStatus === 'failed'
+                ? t('未能加载完整历史，当前列表可能不全。请刷新产出库重试。', 'Could not load the full history. Some items may be missing. Refresh the library to retry.')
+                : t('正在加载历史产出…', 'Loading library history…')}
+            </p>
+          )}
+          {historyStatus !== 'ready' && activeItems.length === 0 ? null : tab === 'files' ? (
             visibleFiles.length === 0 ? (
               <div className="flex flex-col items-center px-6 py-20 text-center">
                 <div className="flex size-14 items-center justify-center rounded-full bg-[var(--m-surface-muted)] text-[var(--m-ink-tertiary)]">

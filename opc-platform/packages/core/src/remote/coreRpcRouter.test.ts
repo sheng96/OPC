@@ -8,6 +8,7 @@ import { RemoteEventHub } from './eventHub';
 function makeRouter(
   speechOverrides: Record<string, unknown> = {},
   getBuddyAvatar?: ConstructorParameters<typeof CoreRpcRouter>[0]['getBuddyAvatar'],
+  library?: ConstructorParameters<typeof CoreRpcRouter>[0]['library'],
 ) {
   const emitDeviceEvent = vi.fn();
   const owners = new Map<string, number | string>();
@@ -32,6 +33,7 @@ function makeRouter(
       schedules: {} as never,
       company: {} as never,
       getBuddyAvatar,
+      library,
       speech: speech as never,
       workspaceRoot: '/tmp',
       getAppInfo: () => ({ name: 'Buddy', version: '0.1.0', platform: 'darwin' }) as never,
@@ -68,6 +70,18 @@ it('allows paired mobile and desktop devices to read the avatar without a separa
   await expect(router.dispatch('avatar.get', {}, desktop)).resolves.toEqual(image);
   await expect(router.dispatch('avatar.set', image, phone)).rejects.toThrow('无权调用');
   await expect(router.dispatch('avatar.set', image, desktop)).rejects.toThrow('无权调用');
+});
+
+it('电脑和手机使用同一产出库分页接口', async () => {
+  const page = { artifacts: [], messages: [], nextCursor: null };
+  const listPage = vi.fn().mockReturnValue(page);
+  const { router } = makeRouter({}, undefined, { listPage });
+  const cursor = { source: 'message', beforeRowId: 12 };
+  for (const tier of ['standard', 'desktop'] as const) {
+    const device = { deviceId: tier, deviceName: tier, tier };
+    await expect(router.dispatch('artifacts.listLibrary', { cursor }, device)).resolves.toEqual(page);
+    expect(listPage).toHaveBeenLastCalledWith(cursor);
+  }
 });
 
 describe('CoreRpcRouter remote speech streaming', () => {

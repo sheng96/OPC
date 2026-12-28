@@ -36,6 +36,7 @@ import {
   registerRemoteMedia,
 } from '../chat/mediaProtocol';
 import type { CompanyService } from '../company/companyService';
+import type { LibraryRepository } from '../data/libraryRepository';
 import type { RouterScheduleRepository } from '../data/routerScheduleRepository';
 import type { ThreadRepository } from '../data/threadRepository';
 import type { SpeechService } from '../models/speechService';
@@ -47,6 +48,7 @@ import type { RemoteEventHub } from './eventHub';
 
 export interface CoreRpcRouterDeps {
   chat: ChatService;
+  library?: Pick<LibraryRepository, 'listPage'>;
   work: WorkService;
   threads: ThreadRepository;
   schedules: RouterScheduleRepository;
@@ -485,6 +487,11 @@ export class CoreRpcRouter {
           mimeType: resolved.mimeType,
           base64,
         };
+      }
+
+      case 'artifacts.listLibrary': {
+        if (!this.deps.library) throw new Error('产出库历史查询未启用');
+        return this.deps.library.listPage(p.cursor);
       }
 
       case 'artifacts.read': {

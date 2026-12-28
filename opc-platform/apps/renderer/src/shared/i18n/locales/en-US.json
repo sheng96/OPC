@@ -3779,6 +3779,8 @@
   "library": {
     "title": "Library",
     "subtitle": "{{files}} files · {{media}} media",
+    "loadingHistory": "Loading library history…",
+    "historyFailed": "Could not load the full history. Some items may be missing. Refresh the library to retry.",
     "sectionsLabel": "Library sections",
     "tabs": {
       "files": "Files",

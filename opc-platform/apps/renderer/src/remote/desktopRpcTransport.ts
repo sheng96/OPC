@@ -152,6 +152,7 @@ export class DesktopRpcTransport {
       await this.remote.call('docPreview.closeSession', { sessionId });
     }],
     [IPC.docPreview.readSpreadsheetPage, (args) => this.remote.call('docPreview.readSpreadsheetPage', args[0])],
+    [IPC.artifacts.listLibrary, (args) => this.remote.call('artifacts.listLibrary', { cursor: args[0] })],
     [IPC.artifacts.read, (args) => this.remote.call('artifacts.read', { taskId: args[0], relPath: args[1] })],
     [IPC.artifacts.delete, (args) => this.remote.call('artifacts.delete', { taskId: args[0], relPath: args[1] })],
     [IPC.artifacts.deleteBatch, (args) => this.remote.call('artifacts.deleteBatch', { items: args[0] })],

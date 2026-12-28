@@ -1,6 +1,7 @@
 import type { FestivalThemeId } from "./themePresets";
 import type { ShortcutSettingsPatch, ShortcutSnapshot } from "./shortcuts";
 import type { OcrSettings } from "./ocr";
+import type { LibraryCursor, LibraryHistoryPage } from "./libraryHistory";
 import type {
   Agent,
   BillingSettings,
@@ -315,6 +316,7 @@ export const IPC = {
     list: "workers:list",
   },
   artifacts: {
+    listLibrary: "artifacts:listLibrary",
     read: "artifacts:read",
     saveAs: "artifacts:saveAs",
     delete: "artifacts:delete",
@@ -1276,6 +1278,7 @@ export interface ArtifactBatchDeleteResult {
 }
 
 export interface ArtifactsBridge {
+  listLibrary(cursor?: LibraryCursor): Promise<LibraryHistoryPage>;
   /** Reads an image artifact as a data URL (used for card thumbnails). */
   read(taskId: string, relPath: string): Promise<ArtifactReadResult>;
   /** "Download": native save dialog + copy, so it works under file:// too. */

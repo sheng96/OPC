@@ -3779,6 +3779,8 @@
   "library": {
     "title": "产出库",
     "subtitle": "{{files}} 个文件 · {{media}} 项媒体",
+    "loadingHistory": "正在加载历史产出…",
+    "historyFailed": "未能加载完整历史，当前列表可能不全。请刷新产出库重试。",
     "sectionsLabel": "产出库分类",
     "tabs": {
       "files": "文件",

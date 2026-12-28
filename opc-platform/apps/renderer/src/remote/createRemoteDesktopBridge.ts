@@ -534,6 +534,7 @@ export function createRemoteDesktopBridge(
       },
     },
     artifacts: {
+      listLibrary: (cursor) => ipcRenderer.invoke(IPC.artifacts.listLibrary, cursor),
       read: (taskId: string, relPath: string) =>
         ipcRenderer.invoke(IPC.artifacts.read, taskId, relPath),
       saveAs: (taskId: string, relPath: string) =>

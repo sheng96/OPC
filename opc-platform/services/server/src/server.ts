@@ -53,6 +53,7 @@ import { MarkdownMemoryStore } from "@opc/core/memory/markdownMemoryStore";
 import { MemorySearchIndex } from "@opc/core/memory/memorySearchIndex";
 import { FactService } from "@opc/core/memory/factService";
 import { openCompanyDatabase } from "@opc/core/data/companyDatabase";
+import { LibraryRepository } from "@opc/core/data/libraryRepository";
 import { BuddyAvatarRepository } from "@opc/core/data/buddyAvatarRepository";
 import { ModelConfigService } from "@opc/core/models/modelConfigService";
 import { DecisionService } from "@opc/core/models/decisionService";
@@ -529,6 +530,7 @@ async function start() {
   const rpcRouter: CoreRpcRouter = new CoreRpcRouter(
     {
       chat,
+      library: new LibraryRepository(db),
       work,
       threads,
       schedules,

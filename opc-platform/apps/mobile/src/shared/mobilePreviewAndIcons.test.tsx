@@ -64,6 +64,15 @@ vi.mock('../app/RemoteContext', () => ({
           memberIds: [],
           messages: [],
         },
+        {
+          id: 'conv-2',
+          messages: [
+            {
+              id: 'older-message',
+              attachments: [{ id: 'older-attachment', name: 'older-report.pdf', size: 321 }],
+            },
+          ],
+        },
       ],
       activityByConversation: {},
       hasOlderMessagesByConversation: {},
@@ -252,6 +261,7 @@ describe('mobile file icons, markdown preview, Meta Muse settings primitives, an
     expect(libHtml).toContain('>文件<');
     expect(libHtml).toContain('>媒体<');
     expect(libHtml).toContain('summary.md');
+    expect(libHtml).toContain('older-report.pdf');
     expect(libHtml).toContain('aria-label="更多操作 summary.md"');
     expect(libHtml).toContain('整理季度分析报告');
     expect(libHtml).toContain('2 KB');
