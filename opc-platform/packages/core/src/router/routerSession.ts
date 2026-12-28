@@ -89,6 +89,8 @@ export interface RouterSessionDeps {
   compaction?: () => CompactionSettings;
   /** Optional per-turn tool hide list (e.g. hide GitHub tools when PAT is unconfigured). */
   hiddenTools?: () => readonly ToolRegistration[];
+  /** 发现的工具仅在当前轮保留。 */
+  resetDeferredTools?: () => boolean;
   /** Called whenever context stats refresh (after turn, prune, compact, or reset). */
   onContextStats?: (stats: RouterContextStats) => void;
 }
@@ -152,9 +154,9 @@ export class RouterSession {
    * 模型与 thinking 在每轮开始时按当前设置重新配置：你在设置里换了模型，
    * 下一句就该用新模型，而不是重启应用。
    */
-  private async ensure(): Promise<Conversation> {
+  private async ensure(startingTurn = false): Promise<Conversation> {
     if (this.conversation) {
-      await this.reconfigure(this.conversation);
+      await this.reconfigure(this.conversation, startingTurn);
       return this.conversation;
     }
 
@@ -183,31 +185,35 @@ export class RouterSession {
     return conversation;
   }
 
-  private async reconfigure(conversation: Conversation): Promise<void> {
+  private async reconfigure(conversation: Conversation, startingTurn = false): Promise<void> {
     const model = this.deps.model();
     if (!model) return;
     const thinkingLevel = this.deps.thinking() ?? "medium";
     const cwd = this.deps.cwd();
     const hidden = this.deps.hiddenTools?.() ?? [];
     const hiddenKey = hidden.map((tool) => tool.name).join(",");
-    if (
+    const unchanged =
       this.lastConfigured &&
       this.lastConfigured.providerId === model.providerId &&
       this.lastConfigured.modelId === model.modelId &&
       this.lastConfigured.thinkingLevel === thinkingLevel &&
       this.lastConfigured.cwd === cwd &&
-      this.lastConfigured.hiddenKey === hiddenKey
-    ) {
-      return;
-    }
+      this.lastConfigured.hiddenKey === hiddenKey;
+    const resetDeferredTools = this.deps.resetDeferredTools?.() === true;
+    if (unchanged && !(startingTurn && resetDeferredTools)) return;
     const context = await this.deps.context();
+    // tool_search 会把工具加入常驻会话。只在新一轮开始时清除，保留同轮调用和重试。
+    if (unchanged) {
+      const agent = await conversation.agent(context as never);
+      if (!agent.tools.some((tool) => tool.deferred)) return;
+    }
     try {
       await conversation.configure(
         {
           model: { provider: model.providerId, modelId: model.modelId },
           thinkingLevel: thinkingLevel as never,
           cwd,
-          ...(this.deps.hiddenTools
+          ...(this.deps.hiddenTools || resetDeferredTools
             ? { modelTools: hidden.length > 0 ? { remove: hidden } : null }
             : {}),
         } as never,
@@ -220,8 +226,9 @@ export class RouterSession {
         cwd,
         hiddenKey,
       };
-    } catch {
+    } catch (error) {
       // Keep lastConfigured unchanged so the next turn retries configuration.
+      if (startingTurn && resetDeferredTools) throw error;
     }
   }
 
@@ -244,7 +251,7 @@ export class RouterSession {
   private async run(text: string): Promise<string> {
     this.pending += 1;
     try {
-      const conversation = await this.ensure();
+      const conversation = await this.ensure(true);
       const context = await this.deps.context();
       const selectedModel = this.deps.model();
       const harness = await this.deps.harness();

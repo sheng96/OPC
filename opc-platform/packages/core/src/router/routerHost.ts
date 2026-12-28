@@ -259,6 +259,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
    * every newly opened line unless the model already supplied the same refs. */
   let activeInputAttachments: readonly ChatAttachmentRef[] = [];
   let routerGithubTools: readonly ToolRegistration[] = [];
+  let routerHasDeferredTools = false;
 
   const routerContextWindow = (): number => {
     const selected = model();
@@ -279,6 +280,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
       deps.channelStore && !deps.channelStore.getGitHubConfig().hasToken
         ? routerGithubTools
         : [],
+    resetDeferredTools: () => routerHasDeferredTools,
     contextWindow: routerContextWindow,
     compaction: () => deps.modelConfig?.getCompaction() ?? DEFAULT_COMPACTION_SETTINGS,
     onText: (text) => {
@@ -851,6 +853,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
     routerGithubTools = (routerToolsExtension.tools ?? []).filter((tool) =>
       tool.name.startsWith("github_"),
     );
+    routerHasDeferredTools = (routerToolsExtension.tools ?? []).some((tool) => tool.deferred);
     built.install(routerToolsExtension);
     return built;
   }

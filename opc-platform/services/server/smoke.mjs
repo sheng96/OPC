@@ -29,6 +29,8 @@ const key = randomBytes(32).toString('hex');
 let requests = 0;
 const avatarPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5n0AAAAASUVORK5CYII=';
 const avatarPrompt = '请用 AVATAR_SMOKE_TEST 小狐狸替换 Buddy 的头像';
+const afterAvatarPrompt = '请回复 AFTER_AVATAR_OK_TEST_REQUEST';
+const avatarToolStages = [];
 let imageRequests = 0;
 const mock = createServer(async (req, res) => {
   if (req.headers.authorization !== 'Bearer server-test') return res.writeHead(400).end();
@@ -43,12 +45,31 @@ const mock = createServer(async (req, res) => {
   }
   if (req.url !== '/v1/chat/completions') return res.writeHead(400).end();
   requests++;
-  const avatarRequested = body.messages.at(-1)?.role === 'user' &&
-    JSON.stringify(body.messages.at(-1)).includes(avatarPrompt) &&
-    body.tools?.some(tool => tool.function?.name === 'set_buddy_avatar');
-  const reply = avatarRequested
-    ? [[{ role: 'assistant', tool_calls: [{ index: 0, id: 'call_avatar', type: 'function', function: { name: 'set_buddy_avatar', arguments: JSON.stringify({ description: 'AVATAR_SMOKE_TEST 小狐狸' }) } }] }, null], [{}, 'tool_calls']]
-    : [[{ role: 'assistant', content: 'SERVER_OK' }, null], [{}, 'stop']];
+  const last = body.messages.at(-1);
+  const toolNames = body.tools?.map(tool => tool.function?.name) ?? [];
+  const avatarToolOffered = toolNames.includes('set_buddy_avatar');
+  const toolReply = (id, name, args) => [[{
+    role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+  }, null], [{}, 'tool_calls']];
+  let reply = [[{ role: 'assistant', content: 'SERVER_OK' }, null], [{}, 'stop']];
+  if (last?.role === 'user' && JSON.stringify(last).includes(avatarPrompt)) {
+    avatarToolStages.push({ stage: 'search', avatarToolOffered });
+    if (toolNames.includes('tool_search')) {
+      reply = toolReply('call_avatar_search', 'tool_search', { query: 'buddy avatar' });
+    }
+  } else if (last?.role === 'tool' && last.tool_call_id === 'call_avatar_search') {
+    avatarToolStages.push({ stage: 'generate', avatarToolOffered });
+    if (avatarToolOffered) {
+      reply = toolReply('call_avatar', 'set_buddy_avatar', { description: 'AVATAR_SMOKE_TEST 小狐狸' });
+    }
+  } else if (last?.role === 'tool' && last.tool_call_id === 'call_avatar') {
+    reply = [[{ role: 'assistant', content: 'AVATAR_UPDATED' }, null], [{}, 'stop']];
+  } else if (last?.role === 'user' && JSON.stringify(last).includes(afterAvatarPrompt)) {
+    avatarToolStages.push({ stage: 'after', avatarToolOffered });
+    reply = [[{ role: 'assistant', content: 'AFTER_AVATAR_OK' }, null], [{}, 'stop']];
+  } else if (last?.role === 'user' && JSON.stringify(last).includes('SERVER_OK_TEST_REQUEST')) {
+    avatarToolStages.push({ stage: 'before', avatarToolOffered });
+  }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   for (const [delta, finish_reason] of reply) {
     const chunk = { id: 'test', object: 'chat.completion.chunk', model: 'server-model', created: 1, choices: [{ index: 0, delta, finish_reason }] };
@@ -179,6 +200,16 @@ try {
   const avatar = { mimeType: 'image/png', base64: avatarPng };
   assert.deepEqual(await client.call('avatar.get'), avatar);
   assert.deepEqual(await office.call('avatar.get'), avatar);
+  await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('AVATAR_UPDATED"'), 'avatar reply');
+  assert.ok((await client.call('chat.sendMessage', { text: afterAvatarPrompt })).ok);
+  await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('AFTER_AVATAR_OK"'), 'chat after avatar update');
+  assert.deepEqual(avatarToolStages, [
+    { stage: 'before', avatarToolOffered: false },
+    { stage: 'search', avatarToolOffered: false },
+    { stage: 'generate', avatarToolOffered: true },
+    { stage: 'after', avatarToolOffered: false },
+  ]);
+  assert.equal(imageRequests, 1);
   for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
     await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
   }

@@ -40,7 +40,7 @@ function response(body: unknown, status = 200): Response {
 describe("assistant tools", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("only registers the configured avatar action for chat", async () => {
+  it("only registers the configured avatar action for chat as a deferred tool", async () => {
     const { db } = database();
     const service = new AssistantToolsService(db, {
       fetch: vi.fn(),
@@ -64,10 +64,10 @@ describe("assistant tools", () => {
       ),
     ).not.toContain("set_buddy_avatar");
     expect(
-      (createAssistantToolsExtension(service, { allowAvatarChange: true }).tools ?? []).map(
-        (tool) => tool.name,
+      createAssistantToolsExtension(service, { allowAvatarChange: true }).tools?.find(
+        (tool) => tool.name === "set_buddy_avatar",
       ),
-    ).toContain("set_buddy_avatar");
+    ).toMatchObject({ deferred: true });
     expect(await service.generateAvatar("  小狐狸  ")).toContain(
       "头像已经生成并应用成功",
     );

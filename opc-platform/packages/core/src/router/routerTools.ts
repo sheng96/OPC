@@ -1,4 +1,5 @@
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable';
+import { createToolSearchTool } from '@earendil-works/pi-durable/tool-search';
 import { Type } from 'typebox';
 import type {
   ChannelTargetView,
@@ -233,6 +234,9 @@ const fail = (text: string) => ({
 
 export function createRouterTools(deps: RouterToolDeps) {
   const githubExtension = deps.channelStore ? createGitHubToolsExtension(deps.channelStore) : undefined;
+  const assistantTools = deps.assistantTools
+    ? createAssistantToolsExtension(deps.assistantTools, { allowAvatarChange: true }).tools ?? []
+    : [];
   return defineExtension({
     name: 'opc.router',
     sections: [
@@ -272,7 +276,7 @@ export function createRouterTools(deps: RouterToolDeps) {
           '',
           '## 你不做什么',
           '只需 1-2 步即可用本机内置工具（`current_time` / `weather` / `web_search` / `web_read` / `calculate` / `github_*`）直接答复的纯信息查询，直接处理作答，不要冷启动后台执行体；' +
-          '涉及代码、文件读写、多步任务、办公文档、浏览器/桌面自动化、生图视频或外部 MCP 时再派给后台执行体（你不直接读写文件、跑命令或改代码）。',
+          '涉及代码、文件读写、多步任务、办公文档、浏览器/桌面自动化、通用图像或视频生成、外部 MCP 时再派给后台执行体（你不直接读写文件、跑命令或改代码）。',
           '所以：**绝不声称自己做过尚未完成的事，也绝不编造执行结果**。',
           '这是内部边界，不是给用户的解释。手上没有证据时，去开一条线查，或简短说明确实缺什么。',
           '',
@@ -345,8 +349,12 @@ export function createRouterTools(deps: RouterToolDeps) {
       ...(githubExtension?.sections ?? []),
     ],
     tools: [
-      ...(deps.assistantTools
-        ? createAssistantToolsExtension(deps.assistantTools, { allowAvatarChange: true }).tools ?? []
+      ...assistantTools,
+      ...(assistantTools.some((tool) => tool.deferred)
+        ? [{
+            ...createToolSearchTool(),
+            description: '按需查找工具。用户明确要求生成或更换 Buddy 自己的头像时，搜索 buddy avatar。',
+          }]
         : []),
       ...(githubExtension?.tools ?? []),
       ...(deps.schedules ? scheduleTools(deps.schedules) : []),

@@ -712,6 +712,7 @@ export function createAssistantToolsExtension(
         ? [
             defineTool({
               name: "set_buddy_avatar",
+              deferred: true,
               description:
                 "根据用户在当前对话中提出的形象描述，生成并立即应用 Buddy 的新头像。用户明确要求生成、设计或更换助手形象时使用。调用会使用已配置的图像模型，可能产生费用。用户没有指定细节时传空描述，让图像模型自由设计。",
               parameters: Type.Object({
