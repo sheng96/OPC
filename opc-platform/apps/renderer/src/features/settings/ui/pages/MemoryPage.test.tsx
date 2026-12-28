@@ -87,6 +87,33 @@ describe('MemoryPage & MarkdownEditorCard two-mode view', () => {
     expect(html).toContain('去编辑');
   });
 
+  it('仅当画像只有模板且有归档时提供查看原文和回退提示', () => {
+    const render = (content: string, hasArchive: boolean) =>
+      renderToStaticMarkup(
+        <I18nextProvider i18n={i18n.cloneInstance({ lng: 'zh-CN' })}>
+          <MarkdownEditorCard
+            relPath="USER.md"
+            mode="preview"
+            onModeChange={() => undefined}
+            content={content}
+            dirty={false}
+            loading={false}
+            saving={false}
+            onChange={() => undefined}
+            onViewProfileArchive={hasArchive ? () => undefined : undefined}
+            onSave={() => undefined}
+            saveLabel="保存修改"
+          />
+        </I18nextProvider>,
+      );
+    const template = '# 个人画像（USER.md）\n\n## 身份与角色\n<!-- 例如：老师 -->\n';
+    const html = render(template, true);
+    expect(html).toContain('查看画像归档');
+    expect(html).toContain('撤销自动修改');
+    expect(render(template, false)).not.toContain('查看画像归档');
+    expect(render(template + '- 设计师', true)).not.toContain('查看画像归档');
+  });
+
   it('renders accessible textarea editor, unsaved badge, and discard action in edit mode', () => {
     const html = renderToStaticMarkup(
       <I18nextProvider i18n={i18n.cloneInstance({ lng: 'zh-CN' })}>

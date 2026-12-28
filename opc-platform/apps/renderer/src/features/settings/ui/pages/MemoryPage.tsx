@@ -144,6 +144,11 @@ export function MemoryPage() {
   const [snapshots, setSnapshots] = useState<MemorySnapshotView[]>([]);
 
   const dirty = content !== savedContent;
+  const documentRevision = useRef(0);
+  const editContent = (value: string) => {
+    documentRevision.current++;
+    setContent(value);
+  };
 
   const loadMeta = useCallback(async () => {
     const bridge = window.opc;
@@ -160,18 +165,20 @@ export function MemoryPage() {
     async (relPath: string, nextMode: MemoryEditorMode = 'preview') => {
       const bridge = window.opc;
       if (!bridge) return;
+      const revision = ++documentRevision.current;
       setLoadingDoc(true);
       setActiveRelPath(relPath);
       setEditorMode(nextMode);
       setPendingSwitch(null);
       try {
         const detail = await bridge.memory.readDoc(relPath);
+        if (revision !== documentRevision.current) return;
         setContent(detail.content);
         setSavedContent(detail.content);
       } catch (error) {
         setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) });
       } finally {
-        setLoadingDoc(false);
+        if (revision === documentRevision.current) setLoadingDoc(false);
       }
     },
     [],
@@ -246,12 +253,16 @@ export function MemoryPage() {
   const handleReflectNow = async () => {
     const bridge = window.opc;
     if (!bridge || reflecting) return;
+    const revision = documentRevision.current;
     setReflecting(true);
     setNotice(null);
     try {
       const run = await bridge.memory.reflectNow();
       await loadMeta();
-      if (activeRelPath) await openDocument(activeRelPath, editorMode);
+      // 等待整理时可能已切换文档或开始编辑，不能用旧请求的结果覆盖草稿。
+      if (activeRelPath && revision === documentRevision.current) {
+        await openDocument(activeRelPath, editorMode);
+      }
       setNotice({
         kind: run.status === 'failed' ? 'error' : 'ok',
         text: run.error ? `${run.summary}：${run.error}` : run.summary,
@@ -324,7 +335,7 @@ export function MemoryPage() {
     }
   };
 
-  const jumpToHit = (hit: MemorySearchHit) => {
+  const jumpToHit = (hit: Pick<MemorySearchHit, 'category' | 'relPath'>) => {
     runWithUnsavedGuard(() => {
       setHits(null);
       setQuery('');
@@ -461,6 +472,7 @@ export function MemoryPage() {
   };
 
   const activeDocMeta = docs.find((d) => d.relPath === activeRelPath);
+  const profileArchive = docs.find((doc) => doc.relPath === 'archive/USER-expired.md');
 
   return (
     <>
@@ -472,8 +484,8 @@ export function MemoryPage() {
           <div className="relative flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={reflecting}
-              onClick={() => void handleReflectNow()}
+              disabled={reflecting || saving || loadingDoc}
+              onClick={() => runWithUnsavedGuard(handleReflectNow)}
               className={buttonClass.primary}
             >
               <Sparkles className="size-3.5" aria-hidden="true" />
@@ -529,7 +541,7 @@ export function MemoryPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => void handleRollback(snap.id)}
+                          onClick={() => runWithUnsavedGuard(() => handleRollback(snap.id))}
                           className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] font-medium text-ink-secondary hover:bg-surface-hover hover:text-ink"
                         >
                           <RotateCcw className="size-3" aria-hidden="true" />
@@ -890,7 +902,7 @@ export function MemoryPage() {
             dirty={dirty}
             loading={loadingDoc}
             saving={saving}
-            onChange={setContent}
+            onChange={editContent}
             onDiscard={() => {
               setContent(savedContent);
               setPendingSwitch(null);
@@ -928,7 +940,8 @@ export function MemoryPage() {
           dirty={dirty}
           loading={loadingDoc}
           saving={saving}
-          onChange={setContent}
+          onChange={editContent}
+          onViewProfileArchive={profileArchive ? () => jumpToHit(profileArchive) : undefined}
           onDiscard={() => {
             setContent(savedContent);
             setPendingSwitch(null);
@@ -1249,6 +1262,7 @@ export function MarkdownEditorCard({
   loading,
   saving,
   onChange,
+  onViewProfileArchive,
   onDiscard,
   onSave,
   saveLabel,
@@ -1266,6 +1280,7 @@ export function MarkdownEditorCard({
   loading: boolean;
   saving: boolean;
   onChange: (value: string) => void;
+  onViewProfileArchive?: () => void;
   onDiscard?: () => void;
   onSave: () => void;
   saveLabel: string;
@@ -1278,6 +1293,15 @@ export function MarkdownEditorCard({
     occurrence: number;
   } | null>(null);
   const previewMarkdown = useMemo(() => stripMarkdownComments(content), [content]);
+  const showProfileRecovery =
+    relPath === 'USER.md' &&
+    !dirty &&
+    !loading &&
+    onViewProfileArchive &&
+    previewMarkdown.split('\n').every((line) =>
+      !line.trim() ||
+      /^# 个人画像（USER\.md）$|^## (身份与角色|工作与本地环境|沟通与输出习惯|近期关注)$/.test(line.trim()),
+    );
 
   const scrollToHeading = useCallback((heading: string, occurrence: number) => {
     const container = previewRef.current;
@@ -1447,7 +1471,7 @@ export function MarkdownEditorCard({
           {t('settings.memory.loadingDoc')}
         </p>
       ) : mode === 'preview' ? (
-        previewMarkdown ? (
+        previewMarkdown && !showProfileRecovery ? (
           <div
             ref={previewRef}
             data-testid="memory-markdown-preview"
@@ -1475,7 +1499,15 @@ export function MarkdownEditorCard({
               fillHeight ? 'min-h-0 flex-1' : 'min-h-[260px]',
             )}
           >
-            <p className="text-sm text-ink-tertiary">{t('settings.memory.emptyDocHint')}</p>
+            <p className="text-sm text-ink-tertiary">
+              {t(showProfileRecovery ? 'settings.memory.profileRecovery' : 'settings.memory.emptyDocHint')}
+            </p>
+            {showProfileRecovery ? (
+              <button type="button" onClick={onViewProfileArchive} className={buttonClass.secondary}>
+                <Archive className="size-3.5" aria-hidden="true" />
+                {t('settings.memory.viewProfileArchive')}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => onModeChange('edit')}

@@ -2155,6 +2155,8 @@
       "listView": "列表视图",
       "loadingDoc": "正在加载文档…",
       "emptyDocHint": "当前文档还没有内容，切换到编辑模式即可开始编写。",
+      "profileRecovery": "当前画像为空。可以查看归档，或在「撤销自动修改」中回退到整理前的 USER.md 快照。",
+      "viewProfileArchive": "查看画像归档",
       "switchToEdit": "去编辑",
       "editorAria": "Markdown 文档正文",
       "saveShortcutHint": "Ctrl/Cmd + S 保存",

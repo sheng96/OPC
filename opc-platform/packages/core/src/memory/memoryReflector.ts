@@ -17,6 +17,7 @@ import {
 import {
   DAILY_ACTIVE_DAYS,
   DAY_MS,
+  extractSimilarityTokens,
   formatLocalDateFromMs,
   formatRuntimePlatform,
   HOUSEKEEPING_INTERVAL_MS,
@@ -91,6 +92,13 @@ const DEFAULT_IDLE_MIN_MESSAGES = 1;
 const REFLECTION_PLAYBOOK_LIMIT = 12;
 
 const SELF_REPORT = /(?:我|本人)(?:现在|目前|主要|长期)?(?:叫|是|姓|从事|在做|负责|的(?:名字|职业|岗位|工作|身份))|叫我|称呼我|\b(?:my name is|i am|i'm|i work as)\b/i;
+
+function isExplicitRetraction(evidence: string, old: string): boolean {
+  const intent = /不再|不用|不叫|不是|取消|停止|忘掉|忘记|删掉|删除|去掉|撤销|已完成|已结束|no longer|forget|remove/i;
+  if (!intent.test(evidence)) return false;
+  const tokens = extractSimilarityTokens(evidence.replace(intent, ' '));
+  return [...extractSimilarityTokens(old)].some((token) => token.length >= 2 && tokens.has(token));
+}
 
 function isIdentityQuote(evidence: string, text: string): boolean {
   const fact = text.replace(/^(?:用户|本人|我)?(?:是|叫|为|的名字是|的职业是)/, '').trim();
@@ -303,7 +311,13 @@ export class MemoryReflector {
     const hasIncrement = messages.length > 0 || signals.length > 0;
     const manual = trigger === 'manual';
     const profile = manual ? this.deps.store.listUserEntriesWithMeta(startedAt) : [];
-    const logs = profile.filter((item) => item.section !== '身份与角色' && isProfileTaskLog(item.text));
+    const logs = profile
+      .filter(
+        (item) =>
+          (item.section === '工作与本地环境' || item.section === '沟通与输出习惯') &&
+          isProfileTaskLog(item.text),
+      )
+      .map(({ section, text }) => ({ section, text, replacements: [] as string[] }));
     // 手动修复只回看保留对话中的自述片段，不重放历史任务、助手总结或已清空的聊天。
     const introductions =
       manual && !state.identityHistoryReviewed && !profile.some((item) => item.section === '身份与角色')
@@ -315,7 +329,7 @@ export class MemoryReflector {
         messages,
         signals,
         introductions,
-        logs: logs.map((item) => item.text),
+        logs: logs.map((item) => '[' + item.section + '] ' + item.text),
         now: startedAt,
       });
 
@@ -348,16 +362,9 @@ export class MemoryReflector {
       const applyNow = this.getNow();
       const userTexts = messages.filter((m) => m.senderId === 'user').map((m) => m.text.slice(0, 800));
       const hasUserQuote = (quote: string) => userTexts.some((text) => text.includes(quote));
-      if (logs.length) {
-        const archived = this.deps.store.archiveUserEntries(logs, 'housekeeping:profile-logs', applyNow);
-        if (archived) {
-          changedSet.add('USER.md');
-          changedSet.add('archive/USER-expired.md');
-          summaryParts.push(`已归档 ${archived} 条画像中的任务记录`);
-        }
-      }
-
-      for (const { section, text, evidence, old } of patch.userUpdates ?? []) {
+      const updates: NonNullable<ReflectionPatch['userUpdates']> = [];
+      for (const update of patch.userUpdates ?? []) {
+        const { section, text, evidence, old } = update;
         if (text !== null && !isProfileFact(text)) continue;
         if (section === '身份与角色' && text !== null) {
           if (!isIdentityQuote(evidence, text)) continue;
@@ -368,19 +375,45 @@ export class MemoryReflector {
           )
             continue;
         }
-        // 旧记录只能补充对应类别的事实，不能更改已有身份、偏好或规则。
-        if (!hasUserQuote(evidence)) {
-          if (old || text === null) continue;
-          const source =
-            section === '身份与角色'
-              ? introductions.some((line) => line.includes(evidence))
-              : section !== '近期关注' && logs.some((item) => item.text.includes(evidence));
-          if (!source) continue;
+        if (hasUserQuote(evidence)) {
+          // 普通任务中的引文不能当作撤销旧条目的指令。
+          if (text === null && (!old || !isExplicitRetraction(evidence, old))) continue;
+          if (old && logs.some((log) => log.section === section && log.text === old)) continue;
+          updates.push(update);
+        } else if (!old && text !== null) {
+          if (section === '身份与角色') {
+            updates.push(update);
+          } else if (text.length >= 2 && evidence.includes(text)) {
+            // 同一关键词可能出现在多条旧记录里，只有能唯一定位的原文才能被替换。
+            const sources = logs.filter(
+              (item) => item.section === section && item.text.includes(evidence),
+            );
+            if (sources.length === 1) sources[0]!.replacements.push(text);
+          }
         }
+      }
+
+      if (logs.length) {
+        const archived = this.deps.store.archiveUserEntries(
+          logs.filter((log) => log.replacements.length > 0),
+          'housekeeping:profile-logs',
+          applyNow,
+        );
+        if (archived) {
+          changedSet.add('USER.md');
+          changedSet.add('archive/USER-expired.md');
+          summaryParts.push(`已提炼 ${archived} 条旧记录，原文已归档`);
+        }
+        if (archived < logs.length) {
+          summaryParts.push(`另有 ${logs.length - archived} 条旧记录未能安全提炼，保留原文`);
+        }
+      }
+      for (const { section, text, old } of updates) {
         if (
           this.deps.store.updateUserSection(section, text === null ? [] : [text], {
             mode: 'append',
             replaceEntry: old,
+            allowEviction: logs.length === 0,
             reason,
             now: applyNow,
           })
@@ -402,7 +435,7 @@ export class MemoryReflector {
         repairing &&
         !this.deps.store.listUserEntriesWithMeta().some((item) => item.section === '身份与角色')
       ) {
-        summaryParts.push('未找到可确认的本人身份，已留空');
+        summaryParts.push('未找到可确认的本人身份');
       }
 
       if (hasIncrement) {
@@ -584,7 +617,7 @@ export class MemoryReflector {
       parts.push('', '### 历史自述候选（仅补充身份，核实本人自述，旧到新）', ...input.introductions);
     }
     if (input.logs.length) {
-      parts.push('', '### 将归档的旧任务记录（只提取明确、仍有效的环境或习惯）', ...input.logs);
+      parts.push('', '### 待核实的旧任务记录（只提取原分类中的稳定事实）', ...input.logs);
     }
     if (input.signals.length > 0) {
       parts.push(
@@ -990,7 +1023,8 @@ const REFLECTION_SYSTEM_PROMPT = [
   '',
   'userUpdates 和 ruleUpdates 只输出逐条变更，严禁重写小节或抄回未变条目。evidence 必须逐字引用新增对话中用户本人的原话，不能引用助手、转述、引用材料或复盘信号。',
   '新增时省略 old，纠正时 old 填被用户明确推翻的同一条原文（不含列表符及更新天数），撤销时同时写 text:null。用户重申的近期目标可原样写入刷新时效。',
-  '手动修复例外：可引用“历史自述候选”补充空缺身份，可引用“将归档的旧任务记录”提取稳定的设备或偏好。只新增，不据此修改旧条或生成铁律。无新增对话或信号时仅允许 userUpdates。',
+  '手动修复时，可引用“历史自述候选”补充空缺身份。无新增对话或信号时仅允许 userUpdates。',
+  '对于“待核实的旧任务记录”，逐条找出明确、仍有效的设备或习惯。section 与原分类一致，evidence 逐字引用能定位该条的完整片段，text 必须是其中连续的原话，保留否定词和适用范围。一条可提取多个事实。不填 old，不能推断身份、生成铁律或删除记录。无法确认则跳过。',
   'RULES.md 只收用户亲口明确要求以后每次遵守的可执行约束。不得将复盘、猜测和单次任务要求写成规则，也不要和画像重复记录。',
   '严禁将“用户端看不到授权弹窗”等内部运行环境、权限或调度猜测写入 USER.md 或 RULES.md。',
   'PLAYBOOK.md 只收具体错误、原因和经验证可复用的替代做法。复用已有场景，优先合并重复经验，禁止泛泛而谈、未经证实的建议和操作日志。',

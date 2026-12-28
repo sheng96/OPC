@@ -2142,6 +2142,8 @@
       "reflecting": "Reflecting…",
       "openFolder": "Open folder",
       "snapshots": "Undo auto edit",
+      "profileRecovery": "Your profile is empty. Review the archive or open “Undo auto edit” to restore an earlier USER.md snapshot.",
+      "viewProfileArchive": "View profile archive",
       "rollback": "Restore snapshot",
       "noSnapshots": "No snapshots yet",
       "save": "Save changes",

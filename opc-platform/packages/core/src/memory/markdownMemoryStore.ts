@@ -626,6 +626,7 @@ export class MarkdownMemoryStore {
     options: {
       mode?: 'replace' | 'append';
       replaceEntry?: string;
+      allowEviction?: boolean;
       reason?: string;
       subject?: string;
       now?: number;
@@ -689,7 +690,8 @@ export class MarkdownMemoryStore {
 
     map.set(targetSection, working);
     const evictedToArchive: Array<{ section: UserProfileSection; text: string }> = [];
-    let rendered = renderUserMarkdown(map);
+    let rendered = renderUserMarkdown(map, parsed);
+    if (options.allowEviction === false && rendered.length > MAX_USER_PROFILE_CHARS) return false;
     // 身份不参与淘汰。低优先级的新增内容也不能挤掉更稳定的偏好。
     for (const section of ['近期关注', '工作与本地环境', '沟通与输出习惯'] as const) {
       const arr = map.get(section)!;
@@ -699,7 +701,7 @@ export class MarkdownMemoryStore {
         const oldest = arr.reduce((a, b) => (touched(a) <= touched(b) ? a : b));
         arr.splice(arr.indexOf(oldest), 1);
         evictedToArchive.push({ section, text: oldest });
-        rendered = renderUserMarkdown(map);
+        rendered = renderUserMarkdown(map, parsed);
       }
       if (section === targetSection || rendered.length <= MAX_USER_PROFILE_CHARS) break;
     }
@@ -756,7 +758,11 @@ export class MarkdownMemoryStore {
   }
 
   archiveUserEntries(
-    entries: ReadonlyArray<{ section: UserProfileSection; text: string }>,
+    entries: ReadonlyArray<{
+      section: UserProfileSection;
+      text: string;
+      replacements?: readonly string[];
+    }>,
     reason = 'housekeeping:user-expire',
     now = Date.now(),
   ): number {
@@ -768,17 +774,32 @@ export class MarkdownMemoryStore {
       map.set(sec, cleanSectionLines(parsed.sections.get(sec) ?? []));
     }
 
-    const dropKeys = new Set(entries.map((e) => `${e.section}::${normalizeComparable(e.text)}`));
+    // 过期归档可直接移走。旧画像精简必须有逐条核实的替代事实，一次写入并保留整理前快照。
     const archived: Array<{ section: UserProfileSection; text: string }> = [];
-
     for (const sec of USER_PROFILE_SECTIONS) {
-      const list = map.get(sec) ?? [];
       const kept: string[] = [];
-      for (const line of list) {
-        if (dropKeys.has(`${sec}::${normalizeComparable(line)}`)) {
-          archived.push({ section: sec, text: line });
-        } else {
+      const additions: string[] = [];
+      for (const line of map.get(sec) ?? []) {
+        const match = entries.find((entry) => entry.section === sec && entry.text === line);
+        if (!match) {
           kept.push(line);
+          continue;
+        }
+        if (match.replacements) {
+          const facts = dedupeComparable(match.replacements.map(singleLine)).filter(
+            (fact) => isProfileFact(fact) && line.includes(fact),
+          );
+          if (!facts.length || facts.join('\n- ').length >= line.length) {
+            kept.push(line);
+            continue;
+          }
+          additions.push(...facts);
+        }
+        archived.push({ section: sec, text: line });
+      }
+      for (const fact of additions) {
+        if (!kept.some((line) => normalizeComparable(line) === normalizeComparable(fact))) {
+          kept.push(fact);
         }
       }
       map.set(sec, kept);
@@ -786,7 +807,7 @@ export class MarkdownMemoryStore {
 
     if (archived.length === 0) return 0;
     this.appendToExpiredUserArchive(archived, now);
-    this.writeDoc('USER.md', renderUserMarkdown(map), { reason, now });
+    this.writeDoc('USER.md', renderUserMarkdown(map, parsed), { reason, now });
     return archived.length;
   }
 
@@ -1413,7 +1434,8 @@ export class MarkdownMemoryStore {
           ]),
         );
       }
-      const rendered = renderUserMarkdown(merged);
+      const original = parseH2Document(this.readDoc('USER.md').content, '# 个人画像（USER.md）');
+      const rendered = renderUserMarkdown(merged, original);
       if (rendered.length > MAX_USER_PROFILE_CHARS) {
         return { ok: false, reason: '全部恢复将超出画像字数上限，已保留归档，请选择需要的内容手动补充' };
       }
@@ -2224,7 +2246,7 @@ export class MarkdownMemoryStore {
       if (removed) break;
     }
     if (!removed) return null;
-    this.writeDoc('USER.md', renderUserMarkdown(map), { reason });
+    this.writeDoc('USER.md', renderUserMarkdown(map, parsed), { reason });
     return removed;
   }
 }
@@ -2377,23 +2399,28 @@ function renderH2Document(
   return `${blocks.filter(Boolean).join('\n\n')}\n`;
 }
 
-function renderUserMarkdown(sections: ReadonlyMap<string, readonly string[]>): string {
+function renderUserMarkdown(
+  sections: ReadonlyMap<string, readonly string[]>,
+  original: ReturnType<typeof parseH2Document>,
+): string {
   const placeholders: Record<UserProfileSection, string> = {
     身份与角色: '<!-- 例如：全栈开发工程师 / 独立开发者，主导 OPC 工作台桌面端 -->',
     工作与本地环境: '<!-- 例如：Windows + PowerShell、仓库 E:\\code\\...、包管理器 pnpm -->',
     沟通与输出习惯: '<!-- 例如：结论先行、中文回复、不要客套话 -->',
     近期关注: '<!-- 例如：正在重构记忆系统、打磨桌面端体验 -->',
   };
-  const blocks: string[] = ['# 个人画像（USER.md）'];
+  // 结构化更新只替换已知小节，保留用户手写的标题、前言和额外小节。
+  const updated = new Map(original.sections);
   for (const sec of USER_PROFILE_SECTIONS) {
     const items = sections.get(sec) ?? [];
-    if (items.length > 0) {
-      blocks.push(`## ${sec}\n${items.map((l) => `- ${l}`).join('\n')}`);
-    } else {
-      blocks.push(`## ${sec}\n${placeholders[sec]}`);
+    const lines = original.sections.get(sec);
+    if (lines) {
+      const previous = cleanSectionLines(lines);
+      if (items.length === previous.length && items.every((item, i) => item === previous[i])) continue;
     }
+    updated.set(sec, items.length ? items.map((line) => '- ' + line) : [placeholders[sec]]);
   }
-  return `${blocks.join('\n\n')}\n`;
+  return renderH2Document(original.preamble, updated);
 }
 
 function matchUserSection(raw: string): UserProfileSection | null {

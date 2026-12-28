@@ -141,6 +141,123 @@ describe('MemoryReflector', () => {
     reflector.dispose();
   });
 
+  it.each([
+    {},
+    { userUpdates: [] },
+    { userUpdates: [{ section: '工作与本地环境', evidence: '家用 NAS', text: '常用 Linux' }] },
+    { userUpdates: [{ section: '沟通与输出习惯', evidence: '家用 NAS', text: '家用 NAS' }] },
+  ])('整份画像都是旧记录时，空结果或无效提取不能清空原文 %#', async (patch) => {
+    store.updateUserSection('工作与本地环境', ['2026-12-28 按用户要求配置家用 NAS，随后关闭服务']);
+    store.updateUserSection('沟通与输出习惯', ['2026-12-28 用户要求图片只在本地处理，随后改为自行选图']);
+    const before = store.readDoc('USER.md').content;
+    const snapshots = store.listSnapshots();
+    const reflector = makeReflector(async () => JSON.stringify(patch));
+    for (let i = 0; i < 2; i++) {
+      const run = await reflector.reflectNow();
+      expect(store.readDoc('USER.md').content).toBe(before);
+      expect(run.changedFiles).toEqual([]);
+      expect(run.summary).toContain('保留原文');
+    }
+    expect(store.listSnapshots()).toEqual(snapshots);
+    expect(store.listDocs().some((doc) => doc.relPath === 'archive/USER-expired.md')).toBe(false);
+    reflector.dispose();
+  });
+
+  it('逐条归档有依据的原文，一条可提炼多个事实，保留未命中和无法唯一定位的记录', async () => {
+    const first = '2026-12-28 按用户要求在家用 NAS 上安装应用，用户另有一台笔记本';
+    const second = '2026-12-27 用户要求检查笔记本，随后决定改用台式机';
+    const third = '2026-12-26 用户要求文件只在本地处理，随后取消任务';
+    store.updateUserSection('工作与本地环境', [first, second]);
+    store.updateUserSection('沟通与输出习惯', [third]);
+    const before = store.readDoc('USER.md').content;
+    const reflector = makeReflector(async () =>
+      JSON.stringify({
+        userUpdates: [
+          { section: '工作与本地环境', evidence: '在家用 NAS 上安装应用', text: '家用 NAS' },
+          { section: '工作与本地环境', evidence: '用户另有一台笔记本', text: '另有一台笔记本' },
+          { section: '工作与本地环境', evidence: '笔记本', text: '笔记本' },
+        ],
+      }),
+    );
+    const run = await reflector.reflectNow();
+    expect(run.changedFiles.sort()).toEqual(['USER.md', 'archive/USER-expired.md']);
+    expect(store.listUserEntriesWithMeta().map((e) => e.text)).toEqual([
+      second, '家用 NAS', '另有一台笔记本', third,
+    ]);
+    const archive = store.readDoc('archive/USER-expired.md').content;
+    expect(archive).toContain(first);
+    expect(archive).not.toContain(second);
+    expect(archive).not.toContain(third);
+    const snapshot = store.listSnapshots().find((s) => s.reason === 'housekeeping:profile-logs');
+    expect(store.rollbackSnapshot(snapshot!.id).ok).toBe(true);
+    expect(store.readDoc('USER.md').content).toBe(before);
+    reflector.dispose();
+  });
+
+  it('模型等待期间手动修改的旧记录不被覆盖，也不补回已删除的内容', async () => {
+    store.updateUserSection('工作与本地环境', ['2026-12-28 按用户要求配置家用 NAS']);
+    const reflector = makeReflector(async () => {
+      store.updateUserSection('工作与本地环境', ['平时用笔记本']);
+      return JSON.stringify({
+        userUpdates: [{ section: '工作与本地环境', evidence: '配置家用 NAS', text: '家用 NAS' }],
+      });
+    });
+    expect((await reflector.reflectNow()).changedFiles).toEqual([]);
+    expect(store.listUserEntriesWithMeta().map((e) => e.text)).toEqual(['平时用笔记本']);
+    reflector.dispose();
+  });
+
+  it('新对话提取的其他事实不能挤掉一整条待核实的旧记录', async () => {
+    const log = '2026-12-28 用户要求配置本地服务' + '补充资料'.repeat(235);
+    store.updateUserSection('工作与本地环境', [log]);
+    const before = store.readDoc('USER.md').content;
+    expect(before).toContain(log);
+    const text = '我常用' + '某工作软件'.repeat(18);
+    messages.push({ id: 'm1', senderId: 'user', text, createdAt: 1 });
+    const reflector = makeReflector(async () =>
+      JSON.stringify({ userUpdates: [{ section: '工作与本地环境', text, evidence: text }] }),
+    );
+    await reflector.reflectNow();
+    expect(store.readDoc('USER.md').content).toContain(log);
+    reflector.dispose();
+  });
+
+  it('旧版清空后的快照和归档均可恢复，重新整理不会再次移走无法提炼的内容', async () => {
+    const log = '2026-12-28 按用户要求安装本地工具，随后取消';
+    store.updateUserSection('工作与本地环境', [log]);
+    const original = store.readDoc('USER.md').content;
+    store.archiveUserEntries(store.listUserEntriesWithMeta(), 'housekeeping:profile-logs');
+    const snapshot = store.listSnapshots().find((s) => s.reason === 'housekeeping:profile-logs');
+    expect(store.listUserEntriesWithMeta()).toEqual([]);
+    expect(store.rollbackSnapshot(snapshot!.id).ok).toBe(true);
+    expect(store.readDoc('USER.md').content).toBe(original);
+    store.updateUserSection('工作与本地环境', []);
+    expect(store.restoreArchivedDoc('archive/USER-expired.md').ok).toBe(true);
+    const reflector = makeReflector(async () => '{}');
+    await reflector.reflectNow();
+    expect(store.readDoc('USER.md').content).toBe(original);
+    reflector.dispose();
+  });
+
+  it('与画像无关的任务不能充当撤销身份的依据，手写的小节和前言随正常更新保留', async () => {
+    const profile = '# 我的信息\n\n保留前言\n\n## 身份与角色\n- 教师\n\n## 其他\n- 手写内容\n';
+    store.writeDoc('USER.md', profile);
+    messages.push({ id: 'm1', senderId: 'user', text: '删除临时文件，我常用 Linux', createdAt: 1 });
+    const reflector = makeReflector(async () =>
+      JSON.stringify({
+        userUpdates: [
+          { section: '身份与角色', old: '教师', text: null, evidence: '删除临时文件' },
+          { section: '工作与本地环境', text: '常用 Linux', evidence: '我常用 Linux' },
+        ],
+      }),
+    );
+    await reflector.reflectNow();
+    const content = store.readDoc('USER.md').content;
+    expect(content).toContain(profile);
+    expect(content).toContain('常用 Linux');
+    reflector.dispose();
+  });
+
   it('任务过程、助手推测和内部信号不能成为身份或铁律，专题增量也不能覆盖旧正文', async () => {
     store.addRule('所有回复使用中文');
     store.upsertTopicDoc('album', '相册', '- 旧的命名方式');
