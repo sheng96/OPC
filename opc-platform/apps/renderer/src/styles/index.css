@@ -472,6 +472,15 @@
     height 320ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 420ms var(--buddy-spring);
 }
+.buddy-profile-slot:has(.buddy-companion-docked) + div > .buddy-mark {
+  visibility: hidden;
+}
+.buddy-companion-docked .buddy-companion-bubble {
+  bottom: calc(100% - 28px);
+}
+.buddy-companion-docked .buddy-mark-media {
+  filter: none;
+}
 .buddy-companion-dragging {
   transition: none;
 }

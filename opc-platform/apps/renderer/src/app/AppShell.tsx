@@ -36,6 +36,7 @@ export function AppShell() {
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [chatActivity, setChatActivity] = useState<AssistantActivity>();
   const [welcomeVisible, setWelcomeVisible] = useState(false);
+  const [companionSlot, setCompanionSlot] = useState<HTMLDivElement | null>(null);
   const outlet = useOutlet({ setChatActivity, setWelcomeVisible });
   // Keep the chat subtree mounted so Virtuoso retains its measured rows and scroll position.
   const cachedChatOutlet = useRef<ReactNode>(null);
@@ -110,12 +111,13 @@ export function AppShell() {
                   </div>
                 ) : null}
               </div>
-              {isChat ? <TaskWorkbench /> : null}
+              {isChat ? <TaskWorkbench companionRef={setCompanionSlot} /> : null}
             </div>
           </div>
         </div>
         <BuddyCompanion
           activity={chatActivity}
+          profileSlot={companionSlot}
           hidden={isChat && welcomeVisible}
           isOnChatPage={isChat}
         />

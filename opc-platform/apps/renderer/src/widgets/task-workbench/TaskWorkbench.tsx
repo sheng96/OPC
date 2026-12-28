@@ -1,301 +1,288 @@
+import { useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import {
+  Brain,
+  ChevronRight,
+  Fingerprint,
+  List,
+  Monitor,
+  PanelRightOpen,
+  Pencil,
+  Settings2,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useChatRuntime } from '@/features/chat/model/useChatRuntime';
-import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Clock3, ListTodo, X } from 'lucide-react';
-import { BuddyMark } from '@/shared/ui/BuddyMark';
 import { useWorkRuntime } from '@/features/task/model/useWorkRuntime';
-import { Avatar } from '@/entities/agent/ui/Avatar';
 import { assistantName } from '@/entities/company/model/options';
 import { useCompanyProfile } from '@/entities/company/model/useCompany';
-import { openDocPreview } from '@/shared/model/docPreviewStore';
-import { groupWorkbenchTasks, type WorkbenchAction } from './taskWorkbenchModel';
-import type { WorkTask } from '@opc/shared/domain';
+import { ServerContext } from '@/remote/ServerConnection';
+import { cn } from '@/shared/lib/cn';
+import { BuddyMark } from '@/shared/ui/BuddyMark';
+import { emitBuddySignal } from '@/shared/ui/buddyEvents';
+import { groupWorkbenchTasks } from './taskWorkbenchModel';
+import { ActionList, TaskActivity } from './TaskActivity';
 
-const STATUS: Record<WorkTask['status'], string> = {
-  open: '待开始',
-  running: '执行中',
-  review: '审核中',
-  accepted: '已完成',
-  delivered: '已交付',
-  rejected: '已退回',
-  failed: '执行失败',
-  cancelled: '已取消',
-};
+const tabs = [
+  { id: 'activity', icon: List },
+  { id: 'security', icon: ShieldCheck },
+  { id: 'identity', icon: Fingerprint },
+] as const;
+const wideScreen = '(min-width: 1120px)';
 
-function TaskRow({ task }: { task: WorkTask }) {
-  const [expanded, setExpanded] = useState(false);
-  const detail = task.error || task.steps.at(-1)?.text || task.deliverableSpec;
-  return (
-    <li className="overflow-hidden rounded-xl border border-line/70 bg-surface/75">
+interface WorkbenchProps {
+  companionRef?: Ref<HTMLDivElement>;
+}
+
+export function TaskWorkbench({ companionRef }: WorkbenchProps) {
+  const { t } = useTranslation();
+  const [wide, setWide] = useState(
+    () => typeof window === 'undefined' || window.matchMedia(wideScreen).matches,
+  );
+  const [pinned, setPinned] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [tab, setTab] = useState<(typeof tabs)[number]['id']>('activity');
+  const drawer = useRef<HTMLDialogElement>(null);
+  const { tasks, getSubtasks } = useWorkRuntime();
+  const { conversations, agents } = useChatRuntime();
+  const groups = useMemo(() => groupWorkbenchTasks(tasks, conversations), [tasks, conversations]);
+  const count = groups.waiting.length + groups.running.length;
+  const approvals = groups.waiting.filter((action) => action.kind === 'approval');
+  const visible = wide ? pinned : drawerOpen;
+  const dismiss = () => setDrawerOpen(false);
+
+  useEffect(() => {
+    const media = window.matchMedia(wideScreen);
+    const resize = () => {
+      setWide(media.matches);
+      setDrawerOpen(false);
+    };
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const dialog = drawer.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [drawerOpen]);
+
+  if (!visible)
+    return (
       <button
         type="button"
-        onClick={() => setExpanded((value) => !value)}
-        aria-expanded={expanded}
-        className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-surface-hover"
+        title={t('workbench.open')}
+        aria-label={t('workbench.open')}
+        onClick={() => (wide ? setPinned(true) : setDrawerOpen(true))}
+        className="absolute top-2 right-3 z-20 grid size-8 place-items-center rounded-full bg-surface text-ink-secondary shadow-card hover:bg-surface-hover"
       >
-        <Avatar
-          name={task.assigneeName || '执行体'}
-          size="xs"
-          status={task.status === 'running' ? 'working' : undefined}
-        />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-medium text-ink">{task.title}</span>
-          <span className="mt-0.5 block truncate text-2xs text-ink-tertiary">
-            {task.assigneeName || 'Buddy'} · {STATUS[task.status]}
+        <PanelRightOpen size={17} />
+        {count > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-accent px-1 text-3xs text-white">
+            {count}
           </span>
-          {task.status === 'running' && task.steps.length > 0 ? (
-            <span className="mt-1 block truncate text-2xs text-ink-secondary">
-              {task.steps.at(-1)?.text}
-            </span>
-          ) : null}
-        </span>
-        <ChevronDown
-          className={
-            'mt-0.5 size-3.5 shrink-0 text-ink-quaternary transition-transform ' +
-            (expanded ? 'rotate-180' : '')
-          }
-        />
+        )}
       </button>
-      {expanded ? (
-        <div className="border-t border-line/60 px-3 py-2.5 text-2xs leading-relaxed text-ink-secondary">
-          <p>{detail}</p>
-          {task.childCount > 0 ? (
-            <p className="mt-1 text-ink-tertiary">包含 {task.childCount} 个子任务</p>
-          ) : null}
-          {task.artifacts.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {task.artifacts.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    openDocPreview({
-                      source: { kind: 'artifact', taskId: task.id, relPath: item.relPath },
-                      fileName: item.relPath.split(/[\\/]/).pop() || item.relPath,
-                      bytes: item.bytes,
-                    })
-                  }
-                  className="max-w-full truncate rounded-md border border-line px-2 py-1 text-2xs text-accent hover:bg-surface-hover"
-                >
-                  查看 {item.relPath}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <p className="mt-1 text-ink-quaternary">
-            更新于{' '}
-            {new Date(task.updatedAt).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
-          </p>
-        </div>
-      ) : null}
-    </li>
+    );
+
+  const panel = (
+    <aside
+      aria-label={t('workbench.activity')}
+      className="relative flex h-full w-[min(320px,92vw)] shrink-0 flex-col border-l border-line-strong/80 bg-[var(--panel-bg-base)] text-ink"
+    >
+      <button
+        type="button"
+        aria-label={t('workbench.close')}
+        title={t('workbench.close')}
+        onClick={() => (wide ? setPinned(false) : dismiss())}
+        className="absolute top-2 right-2.5 z-10 grid size-8 place-items-center rounded-full hover:bg-surface-hover"
+      >
+        <X size={17} strokeWidth={1.6} />
+      </button>
+      <AssistantProfile onLeave={dismiss} companionRef={wide ? companionRef : undefined} />
+      <div
+        role="tablist"
+        aria-label={t('common.appName')}
+        className="mx-3.5 grid h-8 shrink-0 grid-cols-3 rounded-full bg-surface-hover/80 p-[3px]"
+      >
+        {tabs.map(({ id, icon: Icon }, index) => (
+          <button
+            type="button"
+            role="tab"
+            key={id}
+            id={'buddy-tab-' + id}
+            aria-controls="buddy-pane"
+            aria-selected={id === tab}
+            title={t('workbench.' + id)}
+            aria-label={t('workbench.' + id)}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              const next =
+                (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+              setTab(tabs[next]!.id);
+              event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+            }}
+            className={cn(
+              'relative grid place-items-center rounded-full transition-colors',
+              tab === id
+                ? 'bg-surface shadow-[0_1px_6px_rgba(0,0,0,0.14)]'
+                : 'text-ink-secondary hover:text-ink',
+              index > 0 &&
+                tab !== id &&
+                tab !== tabs[index - 1]?.id &&
+                'before:absolute before:left-0 before:h-3.5 before:w-px before:bg-line-strong',
+            )}
+          >
+            <Icon size={15} strokeWidth={1.7} />
+            {id === 'security' && approvals.length > 0 && (
+              <span className="absolute top-1 left-[calc(50%+8px)] size-1.5 rounded-full bg-warning" />
+            )}
+          </button>
+        ))}
+      </div>
+      <div
+        key={tab}
+        id="buddy-pane"
+        role="tabpanel"
+        aria-labelledby={'buddy-tab-' + tab}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pt-3 pb-6"
+      >
+        {tab === 'activity' ? (
+          <TaskActivity
+            groups={groups}
+            tasks={tasks}
+            agents={agents}
+            getSubtasks={getSubtasks}
+            onLeave={dismiss}
+          />
+        ) : tab === 'security' ? (
+          <>
+            {approvals.length ? (
+              <ActionList actions={approvals} onLeave={dismiss} />
+            ) : (
+              <p className="py-4 text-center text-sm text-ink-tertiary">
+                {t('workbench.noApprovals')}
+              </p>
+            )}
+            <SettingLink page="runtime" icon={ShieldCheck} />
+            <SettingLink page="localCapabilities" icon={Monitor} />
+            <SettingLink page="remote" icon={Settings2} />
+          </>
+        ) : (
+          <Preferences />
+        )}
+      </div>
+    </aside>
+  );
+  if (wide) return panel;
+  return (
+    <dialog
+      ref={drawer}
+      aria-label={t('workbench.activity')}
+      onCancel={dismiss}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
+      className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none bg-transparent p-0 shadow-xl backdrop:bg-black/25"
+    >
+      {panel}
+    </dialog>
   );
 }
 
-export function TaskWorkbench() {
-  const [open, setOpen] = useState(true);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const { tasks } = useWorkRuntime();
-  const profile = useCompanyProfile();
-  const name = assistantName(profile);
-  const { conversations } = useChatRuntime();
-  const groups = useMemo(() => groupWorkbenchTasks(tasks, conversations), [tasks, conversations]);
-  const count = groups.waiting.length + groups.running.length;
+function AssistantProfile({ onLeave, companionRef }: WorkbenchProps & { onLeave: () => void }) {
+  const { t } = useTranslation();
+  const name = assistantName(useCompanyProfile());
+  const connected = useContext(ServerContext)?.connection.phase === 'connected';
+  return (
+    <header className="flex shrink-0 flex-col items-center px-5 pt-5 pb-9 [@media(max-height:600px)]:pb-5">
+      <div className="relative size-[114px] [@media(max-height:560px)]:size-16">
+        <div ref={companionRef} className="buddy-profile-slot" />
+        <div className="flex size-full overflow-hidden rounded-full border border-line-strong/80 bg-surface [&_.buddy-mark-media]:filter-none">
+          <BuddyMark size="fill" animated={false} showShadow={false} showAura={false} />
+        </div>
+        <button
+          type="button"
+          title={t('workbench.avatar')}
+          aria-label={t('workbench.avatar')}
+          onClick={() => {
+            onLeave();
+            emitBuddySignal({ kind: 'edit-avatar' });
+          }}
+          className="absolute -right-1 -bottom-1 z-10 grid size-8 place-items-center rounded-full border-2 border-surface bg-surface-muted hover:bg-surface-active"
+        >
+          <Pencil size={13} />
+        </button>
+      </div>
+      <h2
+        title={name}
+        className="mt-1.5 max-w-full truncate text-[1.1875rem] leading-7 font-semibold"
+      >
+        {name}
+      </h2>
+      <Link
+        to="/settings?page=remote"
+        className="flex items-center gap-1 text-base leading-5 text-ink-secondary hover:text-ink"
+      >
+        <span
+          className={cn(
+            'grid size-3.5 place-items-center rounded-full text-white',
+            connected ? 'bg-accent' : 'bg-ink-tertiary',
+          )}
+        >
+          <Zap size={9} fill="currentColor" />
+        </span>
+        {t(connected ? 'workbench.connected' : 'workbench.disconnected')}
+      </Link>
+    </header>
+  );
+}
 
+function Preferences() {
+  const { t } = useTranslation();
+  const profile = useCompanyProfile();
   return (
     <>
-      <button
-        type="button"
-        aria-label="展开任务工作台"
-        onClick={() => {
-          setOpen(true);
-          setDrawerOpen(true);
-        }}
-        className={
-          'absolute right-2 top-2 z-20 flex size-8 items-center justify-center rounded-lg border border-line bg-surface text-ink-secondary shadow-card hover:bg-surface-hover ' +
-          (open ? 'xl:hidden' : '')
-        }
-      >
-        <ListTodo className="size-4" />
-        {count > 0 ? (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-accent px-1 text-center text-[9px] font-bold text-white">
-            {count}
-          </span>
-        ) : null}
-      </button>
-      <aside
-        className={
-          open
-            ? 'relative z-10 hidden w-[310px] shrink-0 flex-col border-l border-line/70 bg-panel/90 xl:flex'
-            : 'hidden'
-        }
-      >
-        <WorkbenchContent
-          name={name}
-          count={count}
-          waiting={groups.waiting}
-          running={groups.running}
-          recent={groups.recent}
-          onClose={() => setOpen(false)}
-        />
-      </aside>
-      {drawerOpen && open ? (
-        <div
-          className="fixed inset-0 z-[80] bg-black/35 xl:hidden"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setDrawerOpen(false);
-              setOpen(false);
-            }
-          }}
-        >
-          <aside className="absolute inset-y-0 right-0 flex w-[min(360px,90vw)] flex-col border-l border-line bg-panel shadow-xl">
-            <WorkbenchContent
-              name={name}
-              count={count}
-              waiting={groups.waiting}
-              running={groups.running}
-              recent={groups.recent}
-              onOpenAction={() => setDrawerOpen(false)}
-              onClose={() => {
-                setDrawerOpen(false);
-                setOpen(false);
-              }}
-            />
-          </aside>
+      <SettingLink page="company" icon={SlidersHorizontal} />
+      <dl className="mb-3 space-y-2 px-2 py-1 text-sm text-ink-secondary">
+        <div className="flex justify-between">
+          <dt>{t('settings.company.replyTone')}</dt>
+          <dd>{t('settings.company.tone.' + profile.replyTone)}</dd>
         </div>
-      ) : null}
+        <div className="flex justify-between">
+          <dt>{t('settings.company.replyDetail')}</dt>
+          <dd>{t('settings.company.detail.' + profile.replyDetail)}</dd>
+        </div>
+      </dl>
+      <SettingLink page="memory" icon={Brain} />
+      <SettingLink page="workspaceRules" icon={List} />
     </>
   );
 }
 
-function WorkbenchContent({
-  name,
-  count,
-  waiting,
-  running,
-  recent,
-  onOpenAction,
-  onClose,
+function SettingLink({
+  page,
+  icon: Icon,
 }: {
-  name: string;
-  count: number;
-  waiting: WorkbenchAction[];
-  onOpenAction?: () => void;
-  running: WorkTask[];
-  recent: WorkTask[];
-  onClose: () => void;
+  page: 'company' | 'memory' | 'workspaceRules' | 'runtime' | 'localCapabilities' | 'remote';
+  icon: typeof List;
 }) {
+  const { t } = useTranslation();
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2.5 border-b border-line/70 px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft">
-            <BuddyMark size="sm" animated={false} showShadow={false} showAura={false} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-ink">{name}</span>
-            <span className="block text-2xs text-ink-tertiary">
-              {count
-                ? running.length + ' 项进行中 · ' + waiting.length + ' 项待处理'
-                : '任务工作台'}
-            </span>
-          </span>
-        </div>
-        <button
-          type="button"
-          aria-label="收起任务工作台"
-          onClick={onClose}
-          className="hidden rounded-md p-1 text-ink-tertiary hover:bg-surface-hover xl:block"
-        >
-          <ChevronRight className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="关闭任务工作台"
-          onClick={onClose}
-          className="rounded-md p-1 text-ink-tertiary hover:bg-surface-hover xl:hidden"
-        >
-          <X className="size-4" />
-        </button>
-      </header>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
-        <TaskGroup
-          title="待你处理"
-          tasks={waiting}
-          onOpenAction={onOpenAction}
-          empty="目前没有需要你处理的任务"
-        />
-        <TaskGroup title="正在执行" tasks={running} empty="当前没有进行中的任务" />
-        <TaskGroup title="最近任务" tasks={recent} empty="完成的任务会显示在这里" recent />
-      </div>
-      <div className="flex items-center gap-1.5 border-t border-line/60 px-3 py-2 text-3xs text-ink-quaternary">
-        <Clock3 className="size-3" />
-        状态随任务更新
-      </div>
-    </div>
-  );
-}
-
-function TaskGroup({
-  title,
-  tasks,
-  empty,
-  onOpenAction,
-  recent = false,
-}: {
-  title: string;
-  tasks: (WorkTask | WorkbenchAction)[];
-  onOpenAction?: () => void;
-  empty: string;
-  recent?: boolean;
-}) {
-  return (
-    <section>
-      <h2 className="mb-2 flex items-center justify-between px-1 text-2xs font-semibold tracking-wide text-ink-tertiary">
-        <span>{title}</span>
-        {recent ? <span className="font-normal">最近 5 项</span> : null}
-      </h2>
-      {tasks.length ? (
-        <ul className="space-y-2">
-          {tasks.map((task) =>
-            'reportId' in task ? (
-              <li key={task.reportId}>
-                <Link
-                  to={
-                    '/chat/' +
-                    encodeURIComponent(task.conversationId) +
-                    '?' +
-                    new URLSearchParams({ message: task.messageId })
-                  }
-                  onClick={onOpenAction}
-                  className="flex items-center gap-2.5 rounded-xl border border-line/70 bg-surface/75 px-3 py-2.5 hover:bg-surface-hover"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium text-ink">
-                      {task.title}
-                    </span>
-                    <span className="mt-0.5 block text-2xs text-accent">
-                      {{ approval: '待审批', question: '待回答', report: '待确认' }[task.kind]} ·
-                      前往对话
-                    </span>
-                  </span>
-                  <ChevronRight className="size-3.5 shrink-0 text-ink-quaternary" />
-                </Link>
-              </li>
-            ) : (
-              <TaskRow key={task.id} task={task} />
-            ),
-          )}
-        </ul>
-      ) : (
-        <p className="rounded-lg border border-dashed border-line/80 px-3 py-3 text-2xs text-ink-quaternary">
-          {empty}
-        </p>
-      )}
-    </section>
+    <Link
+      className="flex items-center gap-3 rounded-xl px-2 py-3 text-base font-medium hover:bg-surface-muted"
+      to={'/settings?page=' + page}
+    >
+      <Icon size={16} />
+      {t('settings.page.' + page)}
+      <ChevronRight className="ml-auto text-ink-tertiary" size={15} />
+    </Link>
   );
 }

@@ -148,6 +148,20 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
 
   useEffect(() => {
     return subscribeBuddySignal((signal) => {
+      if (signal.kind === 'edit-avatar') {
+        // 只在空白输入框里准备请求，已有草稿和语音输入由用户继续编辑。
+        if (
+          !textRef.current &&
+          !voiceDraftRef.current &&
+          !quoteRef.current &&
+          !attachmentsRef.current.length
+        ) {
+          applyComposerText(t('workbench.avatarPrompt'));
+        } else {
+          window.requestAnimationFrame(() => inputRef.current?.focus());
+        }
+        return;
+      }
       if (signal.kind !== 'quote') return;
       if (!signal.text.trim()) return;
       setQuote((current) => {
@@ -166,7 +180,7 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
         input.setSelectionRange(len, len);
       });
     });
-  }, []);
+  }, [applyComposerText, t]);
   const resetHistory = () => {
     setHistoryIndex(null);
     setHistoryDraft('');

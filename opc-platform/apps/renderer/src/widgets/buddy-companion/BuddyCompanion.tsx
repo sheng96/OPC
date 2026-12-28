@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronRight, Maximize2, Minimize2, RotateCcw } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -30,6 +31,7 @@ import {
 
 interface BuddyCompanionProps {
   activity?: AssistantActivity;
+  profileSlot?: HTMLDivElement | null;
   /** Hide while WelcomeCanvas renders the centered 180px hero bear. */
   hidden?: boolean;
   /** True when the user is viewing the chat workspace. */
@@ -59,7 +61,7 @@ function clampPosition(
  * Reacts to chat activity, background workers, user typing/file drops, pointer
  * dragging, edge peeking, and poke easter eggs.
  */
-export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: BuddyCompanionProps) {
+export function BuddyCompanion({ activity, hidden = false, isOnChatPage, profileSlot }: BuddyCompanionProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const companion = useUiPrefs((state) => state.buddyCompanion);
@@ -107,6 +109,9 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
   const phase: AssistantActivityPhase = activity?.phase ?? 'idle';
   const runningWorkerCount = Object.keys(activeThreads).length;
   const isPeek = companion.dock === 'peek';
+  // 右栏展开时让默认伙伴充当头像，避免遮住动态。手动拖动过的位置仍由用户决定。
+  const home = !companion.position && !isPeek ? profileSlot : null;
+  const inProfile = home && !dragging;
   const busyNowRef = useRef(false);
   busyNowRef.current = flustered || runningWorkerCount > 0 || BUSY_PHASES.has(phase);
   const phaseRef = useRef<AssistantActivityPhase>(phase);
@@ -510,8 +515,8 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      startRight: dockedPos.right,
-      startBottom: dockedPos.bottom,
+      startRight: inProfile ? viewport.w - event.clientX - effectiveSize / 2 : dockedPos.right,
+      startBottom: inProfile ? viewport.h - event.clientY - effectiveSize / 2 : dockedPos.bottom,
       moved: false,
     };
   };
@@ -598,21 +603,22 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
     liveBubble: rawLiveBubble,
     hoverBubble: hoverStatusBubble,
   });
-  const alignBubbleLeft = activePos.right < 110;
+  const alignBubbleLeft = !inProfile && activePos.right < 110;
   const showSparkles = !isPeek && (poked || (celebrating && !rawLiveBubble));
   const [sparkleA, sparkleB, sparkleC] = getFestivalSparkleGlyphs(festivalTheme);
 
-  return (
+  const content = (
     <div
       className={[
-        'buddy-companion group pointer-events-none fixed z-30 select-none',
+        'buddy-companion group pointer-events-none select-none',
+        inProfile ? 'buddy-companion-docked absolute inset-px z-[1]' : 'fixed z-30',
         dragging ? 'buddy-companion-dragging' : '',
         isPeek ? 'buddy-companion-peek' : '',
         !isPeek && (listening || fileDragging) ? 'buddy-companion-listening' : '',
       ]
         .filter(Boolean)
         .join(' ')}
-      style={{
+      style={inProfile ? undefined : {
         right: `${activePos.right}px`,
         bottom: `${activePos.bottom}px`,
         width: `${effectiveSize}px`,
@@ -670,7 +676,8 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
           lookAt={!isPeek && !dragging}
           clipOverride={resolvedClip}
           replayNonce={replayNonce}
-          showShadow={!isPeek && !dragging}
+          showShadow={!isPeek && !dragging && !inProfile}
+          showAura={inProfile ? false : undefined}
         />
 
         {!isPeek ? (
@@ -687,7 +694,7 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
             >
               <ChevronRight size={13} strokeWidth={2.2} />
             </button>
-            <button
+            {!inProfile && <button
               type="button"
               onClick={() => updateBuddyCompanion({ size: NEXT_SIZE[companion.size] })}
               title={t('buddy.controls.cycleSize')}
@@ -699,7 +706,7 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
               ) : (
                 <Maximize2 size={12} strokeWidth={2.2} />
               )}
-            </button>
+            </button>}
             {companion.position ? (
               <button
                 type="button"
@@ -716,4 +723,5 @@ export function BuddyCompanion({ activity, hidden = false, isOnChatPage }: Buddy
       </div>
     </div>
   );
+  return home ? createPortal(content, home) : content;
 }

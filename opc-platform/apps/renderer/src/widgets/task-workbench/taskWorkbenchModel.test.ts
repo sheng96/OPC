@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatContentBlock, Conversation, WorkTask } from '@opc/shared/domain';
-import { groupWorkbenchTasks } from './taskWorkbenchModel';
+import { groupActivityDays, groupWorkbenchTasks } from './taskWorkbenchModel';
 
 function task(id: string, status: WorkTask['status'], updatedAt: number): WorkTask {
   return { id, status, updatedAt } as WorkTask;
@@ -52,7 +52,16 @@ describe('task workbench grouping', () => {
     const groups = groupWorkbenchTasks(history, [chat({ type: 'markdown', text: '已完成' })]);
     expect(groups.waiting).toEqual([]);
     expect(groups.running).toEqual([]);
-    expect(groups.recent.map((item) => item.id)).toEqual(['18', '17', '16', '15', '14']);
+    expect(groups.recent).toHaveLength(19);
+    const [day] = groupActivityDays(groups.recent, 20, 'UTC', 'zh-CN');
+    expect(day?.entries).toHaveLength(1);
+    expect(day?.entries[0]?.task.id).toBe('18');
+    expect(day?.entries[0]?.earlier.map((item) => item.id)).toEqual(
+      history
+        .slice(0, -1)
+        .reverse()
+        .map((item) => item.id),
+    );
   });
 
   it('counts pending cards once and releases the task when the card disappears', () => {
@@ -109,7 +118,7 @@ describe('task workbench grouping', () => {
     expect(groups.recent).toHaveLength(1);
   });
 
-  it('shows active work newest-first and limits recent finished tasks to five', () => {
+  it('keeps every loaded result and sorts active and completed work newest-first', () => {
     const tasks = [
       task('running-old', 'running', 1),
       task('running-new', 'open', 8),
@@ -124,6 +133,8 @@ describe('task workbench grouping', () => {
       'done-4',
       'done-3',
       'done-2',
+      'done-1',
+      'done-0',
     ]);
   });
 
@@ -133,5 +144,24 @@ describe('task workbench grouping', () => {
       task('cancelled', 'cancelled', 2),
     ]);
     expect(groups.recent.map(({ id }) => id)).toEqual(['cancelled', 'failed']);
+  });
+
+  it('uses the selected time zone and keeps other days, failures and unrelated work separate', () => {
+    const now = Date.parse('2026-03-31T16:00:00Z');
+    const same = { ...task('a', 'accepted', now), threadId: 'one', title: '短视频' };
+    const { recent } = groupWorkbenchTasks([
+      same,
+      { ...same, id: 'b', updatedAt: now - 1 },
+      { ...same, id: 'c', threadId: 'two' },
+      { ...same, id: 'd', status: 'failed' },
+      { ...same, id: 'e', title: '不同任务' },
+      { ...same, id: 'f', threadId: undefined },
+      { ...same, id: 'g', threadId: undefined },
+    ]);
+    const days = groupActivityDays(recent, now, 'Asia/Shanghai', 'zh-CN');
+    expect(days.map((day) => day.label)).toEqual(['今天', '昨天']);
+    expect(days[0]?.entries.map((entry) => entry.task.id)).toEqual(['a', 'c', 'd', 'e', 'f', 'g']);
+    expect(days[1]?.entries[0]?.task.id).toBe('b');
+    expect(groupActivityDays(recent, now, 'UTC', 'en-US')).toHaveLength(1);
   });
 });

@@ -34,7 +34,7 @@ import { ScheduleDialog, type ScheduleDraftSource } from './ScheduleDialog';
 import { isAttentionOrErrorFlow } from '../../realtime/lib/realtimeTemplates';
 import { RealtimeFlowsPanel } from '../../realtime/ui/RealtimeFlowsPanel';
 
-export function SchedulesView() {
+export function SchedulesView({ initialScheduleId = null }: { initialScheduleId?: string | null }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const isZh = locale.startsWith('zh');
@@ -51,7 +51,7 @@ export function SchedulesView() {
   const realtimeTabId = useId();
   const plansTabRef = useRef<HTMLButtonElement | null>(null);
   const realtimeTabRef = useRef<HTMLButtonElement | null>(null);
-  const [detailScheduleId, setDetailScheduleId] = useState<string | null>(null);
+  const [detailScheduleId, setDetailScheduleId] = useState(initialScheduleId);
   const [editing, setEditing] = useState<RouterSchedule | null>(null);
   const [seed, setSeed] = useState<ScheduleTemplatePreset | ScheduleDraftSource | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);

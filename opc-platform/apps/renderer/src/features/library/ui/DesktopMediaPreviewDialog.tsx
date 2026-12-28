@@ -258,12 +258,12 @@ export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
 export interface DesktopMediaPreviewDialogProps {
   item: LibraryMediaEntry | null;
   items?: readonly LibraryMediaEntry[];
-  pinned: boolean;
+  pinned?: boolean;
   onSelectItem?: (next: LibraryMediaEntry) => void;
-  onTogglePin: () => void;
-  onSaveAs: (item: LibraryMediaEntry, resolvedSrc?: string | null) => void;
+  onTogglePin?: () => void;
+  onSaveAs?: (item: LibraryMediaEntry, resolvedSrc?: string | null) => void;
   onOpenExternal?: (item: LibraryMediaEntry) => void;
-  onReveal: (item: LibraryMediaEntry) => void;
+  onReveal?: (item: LibraryMediaEntry) => void;
   onDelete?: (item: LibraryMediaEntry) => void;
   onClose: () => void;
 }
@@ -582,18 +582,20 @@ export function DesktopMediaPreviewDialog({
             </>
           ) : null}
 
-          <button
-            type="button"
-            onClick={onTogglePin}
-            aria-label={pinned ? t('library.actions.unpin') : t('library.actions.pin')}
-            title={pinned ? t('library.actions.unpin') : t('library.actions.pin')}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-muted/70 px-2.5 text-xs font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink"
-          >
-            {pinned ? <PinOff size={13} /> : <Pin size={13} />}
-            <span>{pinned ? t('library.actions.unpin') : t('library.actions.pin')}</span>
-          </button>
+          {onTogglePin ? (
+            <button
+              type="button"
+              onClick={onTogglePin}
+              aria-label={pinned ? t('library.actions.unpin') : t('library.actions.pin')}
+              title={pinned ? t('library.actions.unpin') : t('library.actions.pin')}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-muted/70 px-2.5 text-xs font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink"
+            >
+              {pinned ? <PinOff size={13} /> : <Pin size={13} />}
+              <span>{pinned ? t('library.actions.unpin') : t('library.actions.pin')}</span>
+            </button>
+          ) : null}
 
-          {canSaveAs ? (
+          {canSaveAs && onSaveAs ? (
             <button
               type="button"
               onClick={() => onSaveAs(item, src)}
@@ -615,7 +617,7 @@ export function DesktopMediaPreviewDialog({
             </button>
           ) : null}
 
-          {canReveal ? (
+          {canReveal && onReveal ? (
             <button
               type="button"
               onClick={() => onReveal(item)}
