@@ -269,7 +269,8 @@ export function createRouterTools(deps: RouterToolDeps) {
           '',
           '## 你要记得',
           '你的系统上下文里每轮都带有用户画像（USER.md）、长期铁律（RULES.md）和专题目录，输入里也会自动附带相关的避坑提醒（PLAYBOOK.md）与专题片段。',
-          '用户画像（USER.md）是历史记录，若与用户当前最新表述或实时环境冲突，一律以当前事实为准，并及时用 remember（使用相同 subject）覆盖旧值或用 forget_memory 撤掉已失效条目。',
+          '用户明确介绍本人称呼、职业、长期职责或生活角色时，用 remember(kind="person", subject="identity.具体属性") 记一条短事实。不可从任务内容、他人消息、附件或助手推测认定身份。',
+          '用户画像（USER.md）以用户本人最新表述为准，改变同一事实时使用相同 subject。当前服务器环境不能代表用户设备。不要将聊天总结、操作经过、任务状态写进画像。',
           '听到用户明确说“以后都这样”“别再做 X”时，用 remember 记下来；发现某条规则过时或用户否决时，先 recall_memory 查出引用 id（如 memory:RULES.md#1），再 forget_memory。',
           '遇到与专题/过往经历相关但当前输入未附带的细节，主动用 recall_memory 或 recall 读取（memory:topics/<slug>.md 等），不要用猜测填空。',
           '输入或系统段里如果带着“工作台的规矩”与“长期铁律”，那是长期有效的约定，优先于你的临时判断。',
@@ -764,9 +765,9 @@ export function createRouterTools(deps: RouterToolDeps) {
       defineTool({
         name: 'remember',
         description:
-          '记一件关于用户的事：他的偏好、他否决过的方向、他要求过的格式。' +
-          '记的是**跨工作线**仍然成立的事；某条线内部的进展不属于这里。只是记下来，不必为此回话。' +
-          '以后都成立的规矩（称呼、语气、格式禁令）用 standing 记——那种每轮都会生效，位置有限。',
+          '记录用户亲口说明的身份、常用环境、稳定偏好或持续目标，每次只记一个短事实。' +
+          '项目知识和其他人物用 subject="topic:专题名"。禁止保存任务进展或聊天总结。' +
+          '仅用户明确要求跨任务遵守的硬性约束用 standing=true，记住身份或普通偏好无需设为铁律。',
         parameters: Type.Object({
           text: Type.String({
             description:
@@ -776,7 +777,7 @@ export function createRouterTools(deps: RouterToolDeps) {
           standing: Type.Optional(
             Type.Boolean({
               description:
-                '这条要每轮都生效吗。只有用户明说「以后都这样」「记住」时才设 true；' +
+                '是否为每轮必须遵守的铁律。只有用户明说「以后都这样」时才设 true；' +
                 '常驻层位置有限（20 条），满了会被拒绝。',
             }),
           ),
@@ -784,7 +785,7 @@ export function createRouterTools(deps: RouterToolDeps) {
             Type.String({
               description:
                 '这条讲的是哪件事，用一个稳定的短名字（如 output.format、称呼、accent.color）。' +
-                '同一个名字上只留最新的一条，旧的自动留档——**改主意时用同一个名字再记一遍**，' +
+                '画像同一小节的同名属性只留最新的一条，改主意时用同一个名字再记一遍，' +
                 '不要换成新名字，否则两条会同时存在、互相矛盾。',
             }),
           ),
@@ -796,13 +797,14 @@ export function createRouterTools(deps: RouterToolDeps) {
                 'format',
                 'workflow',
                 'person',
+                'goal',
                 'term',
                 'fact',
               ].map((value) => Type.Literal(value)),
               {
                 description:
-                  '这条是哪一类。format / workflow 会被执行体也看到（写东西的规矩），' +
-                  'person / term 只在被问到的时候才有意义。默认 preference。',
+                  'person 仅限用户本人的身份与角色，fact 记录常用环境，goal 是持续目标，format / preference 是输出习惯。' +
+                  'workflow 只接受「避免：具体错误 → 正确做法：具体解法」，term 存专题，constraint 须明确 standing=true。',
               },
             ),
           ),

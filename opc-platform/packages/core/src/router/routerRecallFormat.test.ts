@@ -116,6 +116,7 @@ describe('routerRecallFormat', () => {
 
   it('forbids promoting internal runtime/approval assumptions into RULES.md or USER.md', () => {
     expect(MEMORY_REFLECTION_SYSTEM_PROMPT).toContain('用户端看不到授权弹窗');
-    expect(MEMORY_REFLECTION_SYSTEM_PROMPT).toContain('rulesRemove');
+    expect(MEMORY_REFLECTION_SYSTEM_PROMPT).toContain('ruleUpdates');
+    expect(MEMORY_REFLECTION_SYSTEM_PROMPT).toContain('text:null');
   });
 });

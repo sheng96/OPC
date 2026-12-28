@@ -1,5 +1,6 @@
 import { Type } from 'typebox';
 import { defineExtension, defineTool, type ToolExecutionResult } from '@earendil-works/pi-durable';
+import { isPlaybookLesson } from './markdownMemoryStore';
 
 export interface RememberToolDeps {
   ownerId: string;
@@ -45,6 +46,12 @@ export function createRememberToolExtension(deps: RememberToolDeps) {
             return { isError: true, output: [{ type: 'text' as const, text: '记忆内容太短，没有保存' }] };
           }
           const scope = args.scope === 'topic' ? 'topic' : 'playbook';
+          if (scope === 'playbook' && !isPlaybookLesson(content)) {
+            return {
+              isError: true,
+              output: [{ type: 'text', text: '避坑手册仅收录「避免：具体错误 → 正确做法：具体解法」，未保存' }],
+            };
+          }
           const savedRef = await deps.remember({
             content,
             scope,

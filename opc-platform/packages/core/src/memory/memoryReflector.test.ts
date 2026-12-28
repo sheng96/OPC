@@ -28,9 +28,224 @@ describe('MemoryReflector', () => {
     fs.rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it('applies whole-document JSON patches, advances cursor, consumes signals, and writes snapshots', async () => {
+  function makeReflector(complete: ConstructorParameters<typeof MemoryReflector>[0]['complete']) {
+    return new MemoryReflector({
+      store,
+      idleMs: 100,
+      complete,
+      readMessagesSince: (afterId, limit) => {
+        const start = messages.findIndex((item) => item.id === afterId) + 1;
+        return messages.slice(start).slice(-(limit ?? 40));
+      },
+    });
+  }
+
+  it('单条自述空闲后进入画像，多轮只更新明确点名的事实，漏写或空数组不清空小节', async () => {
+    vi.useFakeTimers();
+    const patches = [
+      {
+        userUpdates: [
+          { section: '身份与角色', text: '阿青', evidence: '我叫阿青' },
+          { section: '身份与角色', text: '建筑师', evidence: '我是建筑师' },
+        ],
+      },
+      {
+        userSections: { 身份与角色: [] },
+        userUpdates: [
+          { section: '身份与角色', old: '建筑师', text: '项目经理', evidence: '我现在是项目经理' },
+          { section: '身份与角色', old: '阿', text: null, evidence: '项目经理' },
+          { section: '工作与本地环境', text: '常用 Windows', evidence: '常用 Windows' },
+        ],
+      },
+      {
+        userUpdates: [
+          { section: '工作与本地环境', old: '常用 Windows', text: null, evidence: '不再用 Windows' },
+        ],
+      },
+    ];
+    const reflector = makeReflector(async () => JSON.stringify(patches.shift()));
+    try {
+      messages.push({ id: 'm1', senderId: 'user', text: '我叫阿青，我是建筑师', createdAt: 1 });
+      reflector.noteUserMessage();
+      await vi.advanceTimersByTimeAsync(110);
+      expect(store.renderRouterStandingBlock()).toContain('建筑师');
+      messages.push({
+        id: 'm2',
+        senderId: 'user',
+        text: '我现在是项目经理，常用 Windows',
+        createdAt: 2,
+      });
+      await reflector.reflectNow();
+      expect(store.listUserEntriesWithMeta().map((item) => item.text)).toEqual([
+        '阿青',
+        '项目经理',
+        '常用 Windows',
+      ]);
+      messages.push({ id: 'm3', senderId: 'user', text: '不再用 Windows', createdAt: 3 });
+      await reflector.reflectNow();
+      expect(store.listUserEntriesWithMeta().map((item) => item.text)).toEqual(['阿青', '项目经理']);
+    } finally {
+      reflector.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('手动整理已消费的历史时，只回看本人自述并无损归档旧流水账，不回放规则、专题和日志', async () => {
+    const log = '2026-12-28 按用户要求部署了本地模型，随后用户决定关闭服务，设备为家用 NAS。';
+    store.updateUserSection('工作与本地环境', [log, '常用 Windows']);
+    store.updateUserSection('沟通与输出习惯', ['结论先行']);
     messages.push(
-      { id: 'm1', senderId: 'user', text: '我平时主要在 Windows 上用 pnpm 开发', createdAt: 1 },
+      { id: 'old', senderId: 'user', text: '我是景观设计师。帮我导出报表', createdAt: 1 },
+      { id: 'bot', senderId: 'router', text: '我猜你是开发者', createdAt: 2 },
+      ...Array.from({ length: 65 }, (_, i) => ({
+        id: 'm' + i,
+        senderId: 'user',
+        text: '导出报表',
+        createdAt: i + 3,
+      })),
+    );
+    store.updateReflectionCursor('m64', 100);
+    const complete = vi.fn(async ({ userPrompt }: { userPrompt: string }) => {
+      expect(userPrompt).toContain('我是景观设计师');
+      expect(userPrompt).not.toContain('导出报表');
+      expect(userPrompt).not.toContain('我猜你是开发者');
+      return JSON.stringify({
+        userUpdates: [
+          { section: '身份与角色', text: '景观设计师', evidence: '我是景观设计师' },
+          { section: '工作与本地环境', text: '家用 NAS', evidence: '设备为家用 NAS' },
+          { section: '身份与角色', text: '开发者', evidence: '我猜你是开发者' },
+          { section: '沟通与输出习惯', text: null, old: '结论先行', evidence: '设备为家用 NAS' },
+        ],
+        ruleUpdates: [{ text: '必须使用 NAS', evidence: '设备为家用 NAS' }],
+        topicUpdates: [{ slug: 'old', content: '旧内容' }],
+        dailyNote: '重复的任务摘要',
+      });
+    });
+    const reflector = makeReflector(complete);
+    const run = await reflector.reflectNow();
+    expect(run.changedFiles.sort()).toEqual(['USER.md', 'archive/USER-expired.md']);
+    expect(store.readDoc('archive/USER-expired.md').content).toContain(log);
+    expect(store.listUserEntriesWithMeta().map((entry) => entry.text)).toEqual([
+      '景观设计师',
+      '常用 Windows',
+      '家用 NAS',
+      '结论先行',
+    ]);
+    expect(store.readState().lastReflectedMessageId).toBe('m64');
+    expect(store.readState().lastReflectedAt).toBe(100);
+    expect((await reflector.reflectNow()).status).toBe('skipped');
+    expect(store.forgetByRef('景观设计师').ok).toBe(true);
+    expect((await reflector.reflectNow()).status).toBe('skipped');
+    expect(store.readDoc('USER.md').content).not.toContain('景观设计师');
+    expect(complete).toHaveBeenCalledTimes(1);
+    reflector.dispose();
+  });
+
+  it('任务过程、助手推测和内部信号不能成为身份或铁律，专题增量也不能覆盖旧正文', async () => {
+    store.addRule('所有回复使用中文');
+    store.upsertTopicDoc('album', '相册', '- 旧的命名方式');
+    const log = '2026-12-28 用户要求本地筛选照片，随后用户决定自己选图';
+    messages.push(
+      { id: 'm1', senderId: 'user', text: '帮我筛选照片，我同事是设计师，这次用表格', createdAt: 1 },
+      { id: 'm2', senderId: 'router', text: '用户是摄影师', createdAt: 2 },
+    );
+    const reflector = makeReflector(async () =>
+      JSON.stringify({
+        userUpdates: [
+          { section: '身份与角色', text: '摄影师', evidence: '用户是摄影师' },
+          { section: '身份与角色', text: '摄影爱好者', evidence: '帮我筛选照片' },
+          { section: '身份与角色', text: '设计师', evidence: '我同事是设计师' },
+          { section: '工作与本地环境', text: log, evidence: '筛选照片' },
+          { section: '沟通与输出习惯', text: '照片'.repeat(100), evidence: '筛选照片' },
+        ],
+        ruleUpdates: [
+          { text: '禁止使用云端', evidence: '内部改道' },
+          { text: '一律用表格', evidence: '这次用表格' },
+          { text: null, old: '中文', evidence: '筛选照片' },
+        ],
+        playbookUpserts: [{ section: '经验', entry: '今天筛选了照片' }],
+        topicUpdates: [
+          { slug: 'album', content: '- 新的存储位置', mode: 'replace' },
+          { slug: 'album', content: ' ', mode: 'replace' },
+        ],
+        dailyNote: log,
+      }),
+    );
+    reflector.recordSignal({ origin: 'steering', text: '内部改道' });
+    const run = await reflector.reflectNow();
+    expect(store.listUserEntriesWithMeta()).toEqual([]);
+    expect(store.listRules()).toEqual(['所有回复使用中文']);
+    expect(store.countPlaybookEntries()).toBe(0);
+    expect(store.readDoc('topics/album.md').content).toContain('旧的命名方式');
+    expect(store.readDoc('topics/album.md').content).toContain('新的存储位置');
+    expect(run.changedFiles.some((rel) => rel.startsWith('daily/'))).toBe(true);
+    messages.push({ id: 'm3', senderId: 'user', text: '帮我筛选照片', createdAt: 3 });
+    expect((await reflector.reflectNow()).changedFiles).toEqual([]);
+    reflector.dispose();
+  });
+
+  it('无效响应保留游标、信号和原画像，下一轮仍能补记', async () => {
+    const log = '2026-12-28 用户要求部署了本地服务';
+    store.updateUserSection('工作与本地环境', [log]);
+    messages.push({ id: 'm1', senderId: 'user', text: '我是教师', createdAt: 1 });
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce('无法整理')
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          userUpdates: [{ section: '身份与角色', text: '教师', evidence: '我是教师' }],
+        }),
+      );
+    const reflector = makeReflector(complete);
+    reflector.recordSignal({ origin: 'correction', text: '重新确认' });
+    expect((await reflector.reflectNow()).status).toBe('failed');
+    expect(store.readState().lastReflectedMessageId).toBeNull();
+    expect(store.readState().pendingSignals).toHaveLength(1);
+    expect(store.readDoc('USER.md').content).toContain(log);
+    expect((await reflector.reflectNow()).status).toBe('done');
+    expect(store.readState().lastReflectedMessageId).toBe('m1');
+    expect(store.readState().pendingSignals).toHaveLength(0);
+    expect(store.renderRouterStandingBlock()).toContain('教师');
+    reflector.dispose();
+  });
+
+  it('整理期间到达的新自述在上一轮结束后处理，旧规则必须精确匹配才可替换', async () => {
+    store.addRule('默认用中文回答');
+    store.addRule('默认用中文写报告');
+    messages.push({ id: 'm1', senderId: 'user', text: '你好', createdAt: 1 });
+    const first = Promise.withResolvers<string>();
+    const complete = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          userUpdates: [{ section: '身份与角色', text: '会计', evidence: '我是会计' }],
+          ruleUpdates: [
+            { old: '默认用中文', text: '默认用英语', evidence: '以后报告用英语' },
+            { old: '默认用中文写报告', text: '默认用英语写报告', evidence: '以后报告用英语' },
+          ],
+        }),
+      );
+    const reflector = makeReflector(complete);
+    const initial = reflector.flushBeforeCompact();
+    messages.push({ id: 'm2', senderId: 'user', text: '我是会计，以后报告用英语', createdAt: 2 });
+    const next = reflector.reflectNow();
+    first.resolve('{}');
+    await Promise.all([initial, next]);
+    expect(store.readState().lastReflectedMessageId).toBe('m2');
+    expect(store.renderRouterStandingBlock()).toContain('会计');
+    expect(store.listRules()).toEqual(['默认用中文回答', '默认用英语写报告']);
+    reflector.dispose();
+  });
+
+  it('按用户原话逐条更新记忆，并推进游标、消费信号和保存快照', async () => {
+    messages.push(
+      {
+        id: 'm1',
+        senderId: 'user',
+        text: '我平时在 Windows + PowerShell 上用 pnpm 开发，以后所有回复先给结论，不写客套废话',
+        createdAt: 1,
+      },
       { id: 'm2', senderId: 'router', text: '明白，已记住你的开发环境。', createdAt: 2 },
     );
 
@@ -46,15 +261,29 @@ describe('MemoryReflector', () => {
         expect(userPrompt).toContain('现有 USER.md');
         expect(userPrompt).toContain('用户退回返工');
         return JSON.stringify({
-          userSections: {
-            工作与本地环境: ['Windows + PowerShell 环境，包管理器使用 pnpm'],
-          },
-          rulesAdd: ['所有回复先给结论，不写客套废话'],
+          userUpdates: [
+            {
+              section: '工作与本地环境',
+              text: 'Windows + PowerShell 环境，包管理器使用 pnpm',
+              evidence: '在 Windows + PowerShell 上用 pnpm 开发',
+            },
+          ],
+          ruleUpdates: [
+            { text: '所有回复先给结论，不写客套废话', evidence: '以后所有回复先给结论，不写客套废话' },
+          ],
           playbookUpserts: [
-            { section: '数据可视化', entry: '避免：图表遗漏坐标轴单位 → 正确做法：所有图表必须在轴标题标注单位' },
+            {
+              section: '数据可视化',
+              entry: '避免：图表遗漏坐标轴单位 → 正确做法：所有图表必须在轴标题标注单位',
+            },
           ],
           topicUpdates: [
-            { slug: 'opc-workbench', title: 'OPC 工作台', content: '- 使用 Electron + React 19 + Markdown-First 记忆体系', mode: 'append' },
+            {
+              slug: 'opc-workbench',
+              title: 'OPC 工作台',
+              content: '- 使用 Electron + React 19 + Markdown-First 记忆体系',
+              mode: 'append',
+            },
           ],
           dailyNote: '确定了基于本地 Markdown 的全新记忆工作台方案',
         });
@@ -132,10 +361,9 @@ describe('MemoryReflector', () => {
 
   it('parses fenced JSON defensively and ignores malformed output', () => {
     const parsed = parseReflectionPatch(
-      '这里有一些思考...\n```json\n{"rulesAdd": ["测试规则"], "userConfirm": ["Windows"], "playbookRemove": ["旧坑"], "playbookReplace": [{"section": "测试", "old": ["a", "b"], "next": "合并"}]}\n```',
+      '这里有一些思考...\n```json\n{"ruleUpdates": [{"text":"测试规则","evidence":"以后测试规则"}], "playbookRemove": ["旧坑"], "playbookReplace": [{"section": "测试", "old": ["a", "b"], "next": "避免：旧错误 → 正确做法：合并"}]}\n```',
     );
-    expect(parsed.rulesAdd).toEqual(['测试规则']);
-    expect(parsed.userConfirm).toEqual(['Windows']);
+    expect(parsed.ruleUpdates).toEqual([{ text: '测试规则', evidence: '以后测试规则' }]);
     expect(parsed.playbookRemove).toEqual(['旧坑']);
     expect(parsed.playbookReplace).toHaveLength(1);
     expect(parseReflectionPatch('not json at all')).toEqual({});

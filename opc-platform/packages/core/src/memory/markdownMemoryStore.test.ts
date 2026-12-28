@@ -96,6 +96,51 @@ describe('MarkdownMemoryStore', () => {
     expect(content).toContain('Windows 11 + PowerShell 7');
   });
 
+  it('画像容量不足时保留全部身份，超出预算的偏好可从归档找回', () => {
+    const roles = ['负责国内销售渠道管理', '负责海外销售渠道管理'];
+    for (const role of roles) store.rememberFromRouter(role, { kind: 'person' });
+    const habits = Array.from({ length: 24 }, (_, i) => '输出模板' + i + ' | ' + '说明'.repeat(25));
+    store.updateUserSection('沟通与输出习惯', habits);
+    expect(store.readDoc('USER.md').content.length).toBeLessThanOrEqual(MAX_USER_PROFILE_CHARS);
+    expect(store.readDoc('archive/USER-expired.md').content).toContain(habits[0]);
+    expect(
+      store
+        .listUserEntriesWithMeta()
+        .filter((item) => item.section === '身份与角色')
+        .map((item) => item.text),
+    ).toEqual(roles);
+    const original = store.readDoc('USER.md').content;
+    const archive = store.readDoc('archive/USER-expired.md').content;
+    expect(store.restoreArchivedDoc('archive/USER-expired.md').ok).toBe(false);
+    expect(store.readDoc('archive/USER-expired.md').content).toBe(archive);
+    expect(store.updateUserSection('身份与角色', ['角色'.repeat(700)], { mode: 'append' })).toBe(false);
+    expect(store.readDoc('USER.md').content).toEqual(original);
+  });
+
+  it('直接记忆也区分本人身份、输出习惯、专题、目标与跨任务约束，拒绝任务流水账', () => {
+    store.rememberFromRouter('正在任职的景观设计师', {
+      kind: 'person',
+      subject: 'identity.role',
+      standing: true,
+    });
+    store.rememberFromRouter('代码示例用 Python', { kind: 'format' });
+    store.rememberFromRouter('持续学习法语', { kind: 'goal' });
+    store.rememberFromRouter('项目联系人是小张', { kind: 'person', subject: 'topic:项目成员' });
+    store.rememberFromRouter('项目中的术语定义', { kind: 'term' });
+    expect(store.rememberFromRouter('仅本次使用表格', { kind: 'constraint' }).ok).toBe(false);
+    expect(store.rememberFromRouter('这次制作了表格', { kind: 'workflow' }).ok).toBe(false);
+    expect(store.rememberFromRouter('2026-12-28 按用户要求安装服务，随后用户决定关闭').ok).toBe(false);
+    expect(store.listUserEntriesWithMeta().map(({ section }) => section)).toEqual([
+      '身份与角色',
+      '沟通与输出习惯',
+      '近期关注',
+    ]);
+    expect(store.readDoc('topics/项目成员.md').content).toContain('小张');
+    expect(store.readDoc('topics/术语.md').content).toContain('术语定义');
+    expect(store.countPlaybookEntries()).toBe(0);
+    expect(store.listRules()).toEqual([]);
+  });
+
   it('routes Router remember/forget and renders Router & Worker core blocks', () => {
     const r1 = store.rememberFromRouter('回答一律先给结论，不超过三句', { standing: true });
     expect(r1.ok).toBe(true);

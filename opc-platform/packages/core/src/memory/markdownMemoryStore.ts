@@ -29,6 +29,7 @@ import {
 
 export const MAX_RULES = 20;
 export const MAX_USER_PROFILE_CHARS = 1200;
+export const MAX_PROFILE_FACT_CHARS = 100;
 export const MAX_SNAPSHOTS = 50;
 export const MAX_RECENT_RUNS = 30;
 export const MAX_PENDING_SIGNALS = 50;
@@ -42,6 +43,27 @@ export const USER_PROFILE_SECTIONS = [
 ] as const;
 
 export type UserProfileSection = (typeof USER_PROFILE_SECTIONS)[number];
+
+// 旧版会把带日期的任务复盘整段写进画像。仅归档有明显过程特征的旧条目。
+export function isProfileTaskLog(text: string): boolean {
+  const dated = /(?:19|20)\d{2}[-年/.]\d{1,2}[-月/.]\d{1,2}/.test(text);
+  const hasActions =
+    /按用户要求|用户(?:要求|决定|改口|先选|随后)|助手(?:已|刚)|本次(?:任务|对话)|随后|最终|实测|重试|部署了|已(?:完成|执行|删除|部署|修复|关闭|安装)|待用户/.test(
+      text,
+    );
+  return (dated && hasActions) || (text.length > MAX_PROFILE_FACT_CHARS && (dated || hasActions));
+}
+
+export function isProfileFact(text: string): boolean {
+  return (
+    Boolean(text.trim()) &&
+    text.length <= MAX_PROFILE_FACT_CHARS &&
+    !/[\r\n]|<!--|^#{1,6}\s|^(?:今天|昨天|本次|这次|刚才|按用户要求|助手已|用户随后|用户改口|(?:19|20)\d{2}[-年/.]\d{1,2}[-月/.]\d{1,2})/.test(
+      text.trim(),
+    ) &&
+    !isProfileTaskLog(text)
+  );
+}
 
 export type MemorySignalOrigin =
   | 'rework'
@@ -62,6 +84,7 @@ export interface PendingMemorySignal {
 }
 
 export interface MemoryRuntimeState {
+  identityHistoryReviewed?: boolean;
   lastReflectedMessageId: string | null;
   lastReflectedAt: number | null;
   pendingSignals: PendingMemorySignal[];
@@ -154,6 +177,10 @@ export function sanitizePlaybookEntry(raw: string): string {
   if (!line) return '';
   const stripped = line.replace(PLAYBOOK_META_PREFIX, '').trim();
   return stripped || line;
+}
+
+export function isPlaybookLesson(text: string): boolean {
+  return /避免[：:]?\s*\S.+正确做法[：:]\s*\S/.test(sanitizePlaybookEntry(text));
 }
 
 const CROSS_SECTION_SIMILARITY_THRESHOLD = 0.72;
@@ -535,16 +562,18 @@ export class MarkdownMemoryStore {
     let nextBullets = [...bullets];
     if (options.replace) {
       const normReplace = normalizeComparable(options.replace);
-      const replaceIdx = nextBullets.findIndex(
-        (item) => normalizeComparable(item) === normReplace || normalizeComparable(item).includes(normReplace),
-      );
+      const replaceIdx = nextBullets.findIndex((item) => normalizeComparable(item) === normReplace);
       if (replaceIdx >= 0) {
+        if (nextBullets[replaceIdx] === clean) {
+          return { ok: true, index: replaceIdx + 1, rules: nextBullets, changed: false };
+        }
         nextBullets[replaceIdx] = clean;
         const rebuilt = buildRulesMarkdown(headerLines, dedupeComparable(nextBullets));
         this.writeDoc('RULES.md', rebuilt, { reason: options.reason ?? 'replace-rule' });
         const finalRules = extractRuleBullets(rebuilt);
         return { ok: true, index: finalRules.findIndex((r) => r === clean) + 1 || 1, rules: finalRules, changed: true };
       }
+      return { ok: false, reason: '未找到要替换的铁律原文' };
     }
 
     const existingIndex = nextBullets.findIndex((item) => normalizeComparable(item) === normNew);
@@ -594,13 +623,20 @@ export class MarkdownMemoryStore {
   updateUserSection(
     sectionTitle: string,
     nextItems: readonly string[],
-    options: { mode?: 'replace' | 'append'; reason?: string; subject?: string; now?: number } = {},
+    options: {
+      mode?: 'replace' | 'append';
+      replaceEntry?: string;
+      reason?: string;
+      subject?: string;
+      now?: number;
+    } = {},
   ): boolean {
     const targetSection = matchUserSection(sectionTitle);
     if (!targetSection) return false;
 
     const now = options.now ?? Date.now();
     const cleanItems = dedupeComparable(nextItems.map(singleLine).filter(Boolean));
+    if (nextItems.length > 0 && cleanItems.length === 0) return false;
     const current = this.readDoc('USER.md').content;
     const parsed = parseH2Document(current, '# 个人画像（USER.md）');
 
@@ -615,140 +651,71 @@ export class MarkdownMemoryStore {
       ? normalizeEntryText(options.subject.trim())
       : undefined;
 
-    let subjectReplaced = false;
-    if (normSubject && cleanItems.length > 0) {
-      for (const sec of USER_PROFILE_SECTIONS) {
-        const list = map.get(sec) ?? [];
-        const matchIdx = list.findIndex((line) => {
-          const key = entryMetaKey('USER.md', sec, line);
-          return nextMeta[key]?.subject === normSubject;
-        });
-        if (matchIdx >= 0) {
-          const [oldLine] = list.splice(matchIdx, 1);
-          if (oldLine) {
-            delete nextMeta[entryMetaKey('USER.md', sec, oldLine)];
-          }
-          map.set(sec, list);
-          subjectReplaced = true;
-          break;
-        }
-      }
-    }
-
     const previous = map.get(targetSection) ?? [];
-    let merged: string[];
-    let refreshedOnly = false;
-    if (options.mode === 'append') {
-      const working = [...previous];
-      for (const item of cleanItems) {
-        const exactIdx = working.findIndex(
-          (line) => normalizeComparable(line) === normalizeComparable(item),
-        );
-        if (exactIdx >= 0) {
-          const key = entryMetaKey('USER.md', targetSection, working[exactIdx]!);
-          const existing = nextMeta[key];
-          nextMeta[key] = {
-            createdAt: existing?.createdAt ?? now,
-            lastTouchedAt: now,
-            hits: existing?.hits ?? 0,
-            ...(normSubject ? { subject: normSubject } : existing?.subject ? { subject: existing.subject } : {}),
-          };
-          refreshedOnly = true;
-          continue;
-        }
-        const simIdx = working.findIndex((line) => textOverlapSimilarity(line, item) >= 0.72);
-        if (simIdx >= 0) {
-          const oldLine = working[simIdx]!;
-          const oldKey = entryMetaKey('USER.md', targetSection, oldLine);
-          const oldMeta = nextMeta[oldKey];
-          delete nextMeta[oldKey];
-          working[simIdx] = item;
-          const newKey = entryMetaKey('USER.md', targetSection, item);
-          nextMeta[newKey] = {
-            createdAt: oldMeta?.createdAt ?? now,
-            lastTouchedAt: now,
-            hits: oldMeta?.hits ?? 0,
-            ...(normSubject ? { subject: normSubject } : oldMeta?.subject ? { subject: oldMeta.subject } : {}),
-          };
-          continue;
-        }
-        working.push(item);
-        const newKey = entryMetaKey('USER.md', targetSection, item);
-        nextMeta[newKey] = {
-          createdAt: now,
-          lastTouchedAt: now,
-          hits: 0,
-          ...(normSubject ? { subject: normSubject } : {}),
-        };
+    const appending = options.mode === 'append';
+    const working = appending ? [...previous] : [];
+    // 两条相似的身份或偏好可能同时成立，只有原文或同节的明确主题可定位要改的那一条。
+    const replaceIndex =
+      options.replaceEntry !== undefined
+        ? working.indexOf(options.replaceEntry)
+        : normSubject && cleanItems.length === 1
+          ? working.findIndex(
+              (line) => nextMeta[entryMetaKey('USER.md', targetSection, line)]?.subject === normSubject,
+            )
+          : -1;
+    if (options.replaceEntry !== undefined && (replaceIndex < 0 || cleanItems.length > 1)) return false;
+    const replaced = replaceIndex >= 0 ? working.splice(replaceIndex, 1)[0] : undefined;
+    const priorMeta = replaced ? nextMeta[entryMetaKey('USER.md', targetSection, replaced)] : undefined;
+    for (const item of cleanItems) {
+      const same = working.find((line) => normalizeComparable(line) === normalizeComparable(item));
+      if (!same) {
+        if (replaceIndex >= 0) working.splice(replaceIndex, 0, item);
+        else working.push(item);
       }
-      merged = dedupeComparable(working);
-    } else {
-      merged = cleanItems;
-      for (const item of merged) {
-        const key = entryMetaKey('USER.md', targetSection, item);
-        const existing = nextMeta[key];
-        nextMeta[key] = {
-          createdAt: existing?.createdAt ?? now,
-          lastTouchedAt: existing ? existing.lastTouchedAt : now,
-          hits: existing?.hits ?? 0,
-          ...(normSubject ? { subject: normSubject } : existing?.subject ? { subject: existing.subject } : {}),
-        };
-      }
+      const key = entryMetaKey('USER.md', targetSection, same ?? item);
+      const existing = nextMeta[key] ?? priorMeta;
+      const subject = normSubject ?? existing?.subject;
+      nextMeta[key] = {
+        createdAt: existing?.createdAt ?? now,
+        lastTouchedAt: appending ? now : (existing?.lastTouchedAt ?? now),
+        hits: existing?.hits ?? 0,
+        ...(subject ? { subject } : {}),
+      };
     }
-
-    const unchanged =
-      !subjectReplaced &&
-      previous.length === merged.length &&
-      previous.every((line, i) => line === merged[i]);
-    if (unchanged) {
-      if (refreshedOnly) {
-        this.writeState({ ...state, entryMeta: nextMeta });
-      }
+    if (previous.length === working.length && previous.every((line, i) => line === working[i])) {
+      if (appending && cleanItems.length) this.writeState({ ...state, entryMeta: nextMeta });
       return false;
     }
 
-    map.set(targetSection, merged);
+    map.set(targetSection, working);
     const evictedToArchive: Array<{ section: UserProfileSection; text: string }> = [];
     let rendered = renderUserMarkdown(map);
-
-    if (rendered.length > MAX_USER_PROFILE_CHARS) {
-      const evictionOrder: ReadonlyArray<{ section: UserProfileSection; minKeep: number; archive: boolean }> = [
-        { section: '近期关注', minKeep: 0, archive: true },
-        { section: '工作与本地环境', minKeep: 1, archive: true },
-        { section: '沟通与输出习惯', minKeep: 1, archive: false },
-        { section: '身份与角色', minKeep: 1, archive: false },
-      ];
-      for (const rule of evictionOrder) {
-        const arr = [...(map.get(rule.section) ?? [])];
-        while (rendered.length > MAX_USER_PROFILE_CHARS && arr.length > rule.minKeep) {
-          // Pick oldest lastTouchedAt entry instead of blindly shifting index 0.
-          let oldestIdx = 0;
-          let oldestTs = Infinity;
-          for (let i = 0; i < arr.length; i += 1) {
-            const key = entryMetaKey('USER.md', rule.section, arr[i]!);
-            const ts = nextMeta[key]?.lastTouchedAt ?? 0;
-            if (ts < oldestTs) {
-              oldestTs = ts;
-              oldestIdx = i;
-            }
-          }
-          const [removed] = arr.splice(oldestIdx, 1);
-          if (removed && rule.archive) {
-            evictedToArchive.push({ section: rule.section, text: removed });
-          }
-          map.set(rule.section, arr);
-          rendered = renderUserMarkdown(map);
-        }
+    // 身份不参与淘汰。低优先级的新增内容也不能挤掉更稳定的偏好。
+    for (const section of ['近期关注', '工作与本地环境', '沟通与输出习惯'] as const) {
+      const arr = map.get(section)!;
+      while (rendered.length > MAX_USER_PROFILE_CHARS && arr.length > 0) {
+        const touched = (line: string) =>
+          nextMeta[entryMetaKey('USER.md', section, line)]?.lastTouchedAt ?? 0;
+        const oldest = arr.reduce((a, b) => (touched(a) <= touched(b) ? a : b));
+        arr.splice(arr.indexOf(oldest), 1);
+        evictedToArchive.push({ section, text: oldest });
+        rendered = renderUserMarkdown(map);
       }
+      if (section === targetSection || rendered.length <= MAX_USER_PROFILE_CHARS) break;
     }
-
-    // Persist metadata before writeDoc so reconcile retains subjects & timestamps.
-    this.writeState({ ...state, entryMeta: nextMeta });
-    this.writeDoc('USER.md', rendered, { reason: options.reason ?? 'update-user', now });
+    if (rendered.length > MAX_USER_PROFILE_CHARS) return false;
+    if (
+      appending &&
+      cleanItems.length === 1 &&
+      evictedToArchive.some((entry) => entry.section === targetSection && entry.text === cleanItems[0])
+    )
+      return false;
 
     if (evictedToArchive.length > 0) {
       this.appendToExpiredUserArchive(evictedToArchive, now);
     }
+    this.writeState({ ...state, entryMeta: nextMeta });
+    this.writeDoc('USER.md', rendered, { reason: options.reason ?? 'update-user', now });
     return true;
   }
 
@@ -818,8 +785,8 @@ export class MarkdownMemoryStore {
     }
 
     if (archived.length === 0) return 0;
-    this.writeDoc('USER.md', renderUserMarkdown(map), { reason, now });
     this.appendToExpiredUserArchive(archived, now);
+    this.writeDoc('USER.md', renderUserMarkdown(map), { reason, now });
     return archived.length;
   }
 
@@ -1434,9 +1401,23 @@ export class MarkdownMemoryStore {
         arr.push(text);
         grouped.set(sec, arr);
       }
-      for (const [sec, items] of grouped.entries()) {
-        this.updateUserSection(sec, items, { mode: 'append', reason, now });
+      // 整份恢复前先校验容量，避免恢复时淘汰的条目随同一个归档文件被删除。
+      const active = this.listUserEntriesWithMeta(now);
+      const merged = new Map<UserProfileSection, string[]>();
+      for (const section of USER_PROFILE_SECTIONS) {
+        merged.set(
+          section,
+          dedupeComparable([
+            ...active.filter((item) => item.section === section).map((item) => item.text),
+            ...(grouped.get(section) ?? []),
+          ]),
+        );
       }
+      const rendered = renderUserMarkdown(merged);
+      if (rendered.length > MAX_USER_PROFILE_CHARS) {
+        return { ok: false, reason: '全部恢复将超出画像字数上限，已保留归档，请选择需要的内容手动补充' };
+      }
+      this.writeDoc('USER.md', rendered, { reason, now });
       this.createSnapshot(relPath, content, reason);
       fs.unlinkSync(fullPath);
       this.docCache.delete(relPath);
@@ -1451,26 +1432,21 @@ export class MarkdownMemoryStore {
     title: string,
     bodyMarkdown: string,
     options: { mode?: 'replace' | 'append'; reason?: string } = {},
-  ): MemoryDocDetail {
+  ): MemoryDocDetail & { changed: boolean } {
     this.ensureInitialized();
     const slug = sanitizeSlug(rawSlug || title);
     const relPath = `topics/${slug}.md`;
     const cleanTitle = sanitizeHeading(title) || slug;
     const body = bodyMarkdown.trim();
-    const exists = fs.existsSync(this.resolveWithinRoot(relPath));
-
-    if (exists && options.mode === 'append' && body) {
-      const prev = this.readDoc(relPath).content.trimEnd();
-      if (prev.includes(body)) return this.readDoc(relPath);
-      return this.writeDoc(relPath, `${prev}\n${body.startsWith('-') || body.startsWith('#') ? body : `- ${body}`}\n`, {
-        reason: options.reason ?? 'append-topic',
-      });
+    const prev = fs.existsSync(this.resolveWithinRoot(relPath)) ? this.readDoc(relPath) : null;
+    let formatted = body.startsWith('# ') ? body : `# ${cleanTitle}\n\n${body}`;
+    if (prev && options.mode === 'append') {
+      if (!body || prev.content.includes(body)) return { ...prev, changed: false };
+      const line = body.startsWith('-') || body.startsWith('#') ? body : '- ' + body;
+      formatted = prev.content.trimEnd() + '\n' + line;
     }
-
-    const formatted = body.startsWith('# ')
-      ? `${body}\n`
-      : `# ${cleanTitle}\n\n${body}\n`;
-    return this.writeDoc(relPath, formatted, { reason: options.reason ?? 'upsert-topic' });
+    const saved = this.writeDoc(relPath, formatted, { reason: options.reason ?? 'upsert-topic' });
+    return { ...saved, changed: saved.content !== prev?.content };
   }
 
   appendDailyNote(line: string, date = new Date(), reason = 'daily-note'): MemoryDocDetail | null {
@@ -1485,7 +1461,7 @@ export class MarkdownMemoryStore {
       : `# ${stamp} 日志与摘要\n\n`;
     const existingBullets = extractRuleBullets(existing);
     if (existingBullets.some((item) => normalizeComparable(item) === normalizeComparable(clean))) {
-      return this.readDoc(relPath);
+      return null;
     }
     const next = `${existing.trimEnd()}\n- ${clean}\n`;
     return this.writeDoc(relPath, next, { snapshot: true, reason });
@@ -1500,34 +1476,57 @@ export class MarkdownMemoryStore {
     if (!clean) return { ok: false, reason: '内容是空的' };
 
     const kind = options.kind ?? 'preference';
-    if (options.standing === true || kind === 'constraint') {
+    const topic = options.subject?.trim().match(/^(?:topic|project):(.+)$/i);
+    if (!topic && options.standing && !['person', 'term', 'fact', 'goal'].includes(kind)) {
+      if (isProfileTaskLog(clean)) return { ok: false, reason: '任务记录不能写入长期铁律' };
       const added = this.addRule(clean, { reason: 'router:remember' });
       if (!added.ok) return added;
       return { ok: true, id: `memory:RULES.md#${added.index}` };
     }
 
-    if (kind === 'workflow' || kind === 'format') {
-      const section = options.subject?.trim() || (kind === 'format' ? '输出格式习惯' : '工作流与经验');
+    if (topic || kind === 'term') {
+      const slug = topic?.[1]?.trim() || '术语';
+      const detail = this.upsertTopicDoc(slug, slug, '- ' + clean, {
+        mode: 'append',
+        reason: 'router:remember',
+      });
+      return { ok: true, id: 'memory:' + detail.relPath };
+    }
+
+    if (kind === 'workflow') {
+      if (!isPlaybookLesson(clean)) {
+        return {
+          ok: false,
+          reason: '请写清可复用的经验，格式为「避免：具体错误 → 正确做法：具体解法」',
+        };
+      }
+      const section = options.subject?.trim() || '工作流与经验';
       const saved = this.upsertPlaybookEntry(section, clean, 'router:remember');
       if (!saved.ok) return saved;
       return { ok: true, id: `memory:PLAYBOOK.md#${saved.section}` };
     }
 
-    if (options.subject && /^(topic|project):/i.test(options.subject.trim())) {
-      const slug = options.subject.trim().replace(/^(topic|project):/i, '').trim() || 'general';
-      const detail = this.upsertTopicDoc(slug, slug, `- ${clean}`, {
-        mode: 'append',
-        reason: 'router:remember',
-      });
-      return { ok: true, id: `memory:${detail.relPath}` };
+    if (kind === 'constraint') {
+      return { ok: false, reason: '只有用户明确要求跨任务遵守的约束才可设为 standing' };
+    }
+    if (!isProfileFact(clean)) {
+      return { ok: false, reason: '画像只接受一条简短的长期事实，不能保存任务经过' };
     }
 
     const section = inferUserSection(clean, kind, options.subject);
-    this.updateUserSection(section, [clean], {
+    const updated = this.updateUserSection(section, [clean], {
       mode: 'append',
       reason: 'router:remember',
       ...(options.subject?.trim() ? { subject: options.subject.trim() } : {}),
     });
+    if (
+      !updated &&
+      !this.listUserEntriesWithMeta().some(
+        (item) =>
+          item.section === section && normalizeComparable(item.text) === normalizeComparable(clean),
+      )
+    )
+      return { ok: false, reason: '画像空间不足，请先精简旧条目' };
     return { ok: true, id: `memory:USER.md#${section}` };
   }
 
@@ -1979,8 +1978,14 @@ export class MarkdownMemoryStore {
         }
       }
 
-      if (changed) {
-        this.writeState({ ...state, entryMeta: nextMeta });
+      // 用户删掉最后一条身份后，手动整理不能从旧对话再次填回。
+      const identityReviewed =
+        state.identityHistoryReviewed ||
+        (relPath === 'USER.md' &&
+          (cleanSectionLines(parsed.sections.get('身份与角色') ?? []).length > 0 ||
+            Object.keys(state.entryMeta).some((key) => key.startsWith('USER.md::身份与角色::'))));
+      if (changed || (identityReviewed && !state.identityHistoryReviewed)) {
+        this.writeState({ ...state, identityHistoryReviewed: identityReviewed, entryMeta: nextMeta });
       }
       return;
     }
@@ -2404,9 +2409,16 @@ function matchUserSection(raw: string): UserProfileSection | null {
 }
 
 function inferUserSection(text: string, kind: string, subject?: string): UserProfileSection {
+  if (kind === 'person' || /^(identity|profile|身份|职业|姓名)(?:[.:]|$)/i.test(subject ?? ''))
+    return '身份与角色';
+  if (kind === 'format') return '沟通与输出习惯';
   if (kind === 'goal' || /最近|正在|本周|本月|项目推进/.test(text)) return '近期关注';
-  if (kind === 'person' || /我是|职业|岗位|工程师|设计师|负责/.test(text)) return '身份与角色';
-  if (/windows|mac|linux|powershell|bash|node|pnpm|python|端口|目录|path|repo|分支|git/i.test(text + (subject ?? ''))) {
+  if (/我叫|我是|职业|岗位|工程师|设计师|长期负责/.test(text)) return '身份与角色';
+  if (
+    /环境|设备|电脑|显卡|主机|nas\b|workspace|windows|mac|linux|powershell|bash|node|pnpm|python|端口|目录|path|repo|分支|git/i.test(
+      text + (subject ?? ''),
+    )
+  ) {
     return '工作与本地环境';
   }
   return '沟通与输出习惯';
@@ -2512,6 +2524,7 @@ function normalizeRuntimeState(parsed: Partial<MemoryRuntimeState>): MemoryRunti
     lastReflectedMessageId:
       typeof parsed.lastReflectedMessageId === 'string' ? parsed.lastReflectedMessageId : null,
     lastReflectedAt: typeof parsed.lastReflectedAt === 'number' ? parsed.lastReflectedAt : null,
+    identityHistoryReviewed: parsed.identityHistoryReviewed === true,
     pendingSignals: Array.isArray(parsed.pendingSignals) ? parsed.pendingSignals : [],
     recentRuns: Array.isArray(parsed.recentRuns) ? parsed.recentRuns : [],
     entryMeta,

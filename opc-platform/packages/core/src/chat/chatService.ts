@@ -705,7 +705,8 @@ export class ChatService {
         const out: Array<{ id: string; senderId: string; text: string; createdAt: number }> = [];
         for (const row of rows.reverse()) {
           const message = JSON.parse(row.payload) as Message;
-          if (message.kind === 'text' && message.text?.trim()) {
+          // 外部渠道的镜像消息也标记为 user，可能来自其他人，不能用来推断本人的画像与铁律。
+          if (!message.channelMeta && message.kind === 'text' && message.text?.trim()) {
             out.push({
               id: message.id,
               senderId: message.senderId,
@@ -718,7 +719,7 @@ export class ChatService {
       }
     }
     return this.readRecentTranscript(conversationId, safeLimit)
-      .filter((message) => message.kind === 'text' && Boolean(message.text?.trim()))
+      .filter((message) => !message.channelMeta && message.kind === 'text' && Boolean(message.text?.trim()))
       .map((message) => ({
         id: message.id,
         senderId: message.senderId,

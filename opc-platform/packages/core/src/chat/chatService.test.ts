@@ -16,6 +16,24 @@ describe('ChatService：Router 是聊天的对面', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('外部渠道镜像的他人自述不会混入本人记忆整理', () => {
+    const chat = new ChatService({ agents: [], conversations: [] });
+    const id = chat.ensureAssistant();
+    chat.sendMessage({ conversationId: id, text: '我是设计师' });
+    chat.appendMirroredUserMessage({
+      text: '我是会计',
+      channelMeta: {
+        channelId: 'group',
+        channelName: '项目群',
+        chatKind: 'group',
+        chatId: '123',
+        direction: 'inbound',
+      },
+    });
+    expect(chat.readRecentTranscript(id)).toHaveLength(2);
+    expect(chat.readRecentTranscriptForReflection(id).map((m) => m.text)).toEqual(['我是设计师']);
+  });
+
   it('没有执行体也能开出一条会话——Router 常驻，不需要谁来当门面', () => {
     const chat = new ChatService({ agents: [], conversations: [] });
     const id = chat.ensureAssistant();
