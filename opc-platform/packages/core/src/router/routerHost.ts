@@ -59,7 +59,8 @@ import {
   formatReportStatusTag,
   summarizeThreadLatestActivity,
 } from "./routerRecallFormat";
-import type { RouterWorkerCapability } from "./routerCapabilities";
+import { renderRouterMcpAlerts, type RouterWorkerCapability } from "./routerCapabilities";
+import { RouterContextDeltaTracker, type RouterDynamicContextBlocks } from "./routerContextDelta";
 import type { RealtimeFlowService } from "../realtime/service";
 
 /**
@@ -623,7 +624,6 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
       threads.retireWorker(worker.id);
       deps.onWorkerRetired?.(worker.id);
     }
-    void session.collapseThreadTurns(threadId, summary, { minUsageRatio: 0.35 });
     return { ok: true };
   };
 
@@ -810,22 +810,10 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
               const result = await deps.abortLine!(threadId, reason, options);
               if (result.ok) {
                 handledAsyncActionThisTurn = true;
-                void session.collapseThreadTurns(threadId, `已中止：${reason}`, { minUsageRatio: 0.35 });
               }
               return result;
             }
           : undefined,
-        rulesSection: () => {
-          const items = rules();
-          if (items.length === 0) return undefined;
-          return [
-            `## 工作台的规矩（${items.length}，长期有效）`,
-            ...items.map((item) => `- ${item}`),
-          ].join("\n");
-        },
-        standingSection: () => standingBlock(),
-        // Active-lines board is injected per-turn in `deliver()` rather than inside the
-        // system prompt so volatile thread status/trace updates never bust LLM prompt prefix caching.
         askUser,
         closeLine,
         remember,
@@ -890,16 +878,23 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
           .map((fact) => fact.statement)
       : [];
 
-  /**
-   * 常驻个人画像与长期铁律：直接由 Markdown 记忆目录与用户回复设置拼装，每轮在场。
-   */
-  const standingBlock = (): string | undefined => {
+  const deltaSettingKey = "router.context.delta_state.v1";
+  const contextDelta = new RouterContextDeltaTracker({
+    read: () => {
+      const row = deps.db.prepare("SELECT value FROM app_setting WHERE key = ?").get(deltaSettingKey) as
+        { value: string } | undefined;
+      return row ? JSON.parse(row.value) : null;
+    },
+    write: (state) => {
+      deps.db.prepare(
+        "INSERT INTO app_setting (key, value, updated_at) VALUES (?, ?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      ).run(deltaSettingKey, JSON.stringify(state), Date.now());
+    },
+  });
+
+  const preferenceBlock = (): string | undefined => {
     const preferences = deps.personalPreferences?.();
-    if (deps.memoryStore) {
-      return deps.memoryStore.renderRouterStandingBlock(preferences, {
-        platform: process.platform,
-      });
-    }
     if (!preferences) return undefined;
     const tone: Record<string, string> = {
       friendly: "友好自然",
@@ -924,9 +919,41 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
     return lines.join("\n");
   };
 
-  /** Live active-lines board attached per-turn (keeps system prompt prefix cacheable). */
+  const buildDynamicContextBlocks = async (): Promise<RouterDynamicContextBlocks> => {
+    const memory = deps.memoryStore
+      ? deps.memoryStore.renderRouterDynamicBlocks(deps.personalPreferences?.(), { platform: process.platform })
+      : { prefs: preferenceBlock() };
+    const items = rules();
+    let mcpAlerts: string | undefined;
+    if (deps.workerCapabilities) {
+      try {
+        mcpAlerts = renderRouterMcpAlerts(await deps.workerCapabilities());
+      } catch {
+        mcpAlerts = '## 外部服务（MCP）状态暂时无法读取，使用前需要核实';
+      }
+    }
+    return {
+      ...memory,
+      facts: items.length ? [`## 工作台的规矩（${items.length} 条，长期有效）`,
+        ...items.map((item) => `- ${item}`)].join("\n") : undefined,
+      mcpAlerts,
+      board: buildActiveLinesBoard(),
+      schedules: buildActiveSchedulesBlock(),
+    };
+  };
+
+  const buildActiveSchedulesBlock = (): string | undefined => {
+    const active = deps.schedules?.list().filter((row) => row.status === "active" || row.status === "paused") ?? [];
+    if (!active.length) return undefined;
+    return ['## 当前定时计划摘要（更多细节可调用 schedule）', ...active.slice(0, 10).map((row) =>
+      `- ${row.id} · 「${row.title}」 · ${row.status} · 下次=${row.nextRunAt
+        ? new Date(row.nextRunAt).toLocaleString("zh-CN", { timeZone: row.timezone }) : "无"} (${row.timezone})`,
+    )].join("\n");
+  };
+
+  /** 看板只在内容变化时追加，已完成的工作线仍可按 ID 召回。 */
   const buildActiveLinesBoard = (): string | undefined => {
-    const recent = threads.listThreads({ limit: 8 }).filter((t) => t.state !== "archived");
+    const recent = threads.listThreads({ limit: 8 }).filter((t) => t.state !== "archived" && t.state !== "done");
     if (recent.length === 0) return undefined;
     const rows = recent.map((thread) => {
       const latest = tasks.latestBoardSummaryForThread(thread.id);
@@ -973,8 +1000,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
     prefilter: fastPath,
     semantic,
     recallContext,
-    // rules & standing now live in dynamic PromptSections (workspace-rules / user-standing)
-    // instead of being duplicated into every per-turn pi.user message!
+    // 偏好、记忆和看板通过增量消息同步，历史消息保持不变以复用前缀缓存。
     abortCurrent: (reason) => {
       deps.streamReply?.({ type: "clear" });
       return session.abortCurrent(reason).then(() => undefined);
@@ -1002,8 +1028,11 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
         ok: true,
       });
       try {
-        const board = buildActiveLinesBoard();
-        let directText = (await session.deliver(board ? `${board}\n\n${text}` : text)).trim();
+        const baseline = await session.activeBaselineKey();
+        const delta = contextDelta.prepare(baseline, await buildDynamicContextBlocks());
+        let directText = (await session.deliver(delta.prefix ? `${delta.prefix}\n\n${text}` : text)).trim();
+        delta.commit();
+        if (baseline === "empty") contextDelta.bindBaselineKey(await session.activeBaselineKey());
         if (
           shouldRepairMissingReply(
             Boolean(pendingResponse),
@@ -1239,6 +1268,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
       try {
         await deps.memoryReflector?.flushBeforeCompact();
         const res = await session.compactNow();
+        if (res.ok) contextDelta.reset();
         traceCollector.setPhase("idle", { error: null });
         traceCollector.record({
           kind: "lifecycle",
@@ -1265,6 +1295,7 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
         await deps.memoryReflector?.flushBeforeCompact();
       }
       const res = await session.resetTopic(normalized.handoff);
+      if (res.ok) contextDelta.reset();
       traceCollector.setPhase("idle", { error: null });
       traceCollector.record({
         kind: "lifecycle",
@@ -1472,16 +1503,11 @@ async function openRouterHarness(
     {
       models,
       registry,
-      ...(deps.modelConfig
-        ? {
-            settings: () => ({
-              compaction: getCachedRouterCompaction(),
-              stream: { cacheRetention: "short" as const },
-            }),
-          }
-        : {
-            settings: { stream: { cacheRetention: "short" as const } },
-          }),
+      settings: () => ({
+        ...(deps.modelConfig ? { compaction: getCachedRouterCompaction() } : {}),
+        stream: { cacheRetention: "short" as const },
+        progress: { partialIntervalMs: 50, outputIntervalMs: 100, persistWithinMs: 1_000 },
+      }),
       env: ({ cwd }: { cwd?: string }) => {
         const resolvedCwd = cwd ?? deps.workspaceDir;
         let cached = envCache.get(resolvedCwd);

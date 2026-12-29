@@ -27,6 +27,7 @@ socket.close();
 const base = `http://${host}:${port}`;
 const key = randomBytes(32).toString('hex');
 let requests = 0;
+const modelBodies = [];
 const avatarPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5n0AAAAASUVORK5CYII=';
 const avatarPrompt = '请用 AVATAR_SMOKE_TEST 小狐狸替换 Buddy 的头像';
 const afterAvatarPrompt = '请回复 AFTER_AVATAR_OK_TEST_REQUEST';
@@ -45,6 +46,7 @@ const mock = createServer(async (req, res) => {
   }
   if (req.url !== '/v1/chat/completions') return res.writeHead(400).end();
   requests++;
+  modelBodies.push(body);
   const last = body.messages.at(-1);
   const toolNames = body.tools?.map(tool => tool.function?.name) ?? [];
   const avatarToolOffered = toolNames.includes('set_buddy_avatar');
@@ -237,6 +239,30 @@ try {
   await waitFor(async () => (await client.call('chat.getSnapshot')).conversations[0].messages.at(-1)?.text === 'SERVER_OK', 'quoted reply');
   const quotedFeedback = (await invoke(office, 'chat:getSnapshot')).conversations[0].messages.find(message => message.text === '> Home message\n\n引用回复测试');
   assert.deepEqual(quotedFeedback.quoteMeta, feedbackQuote);
+  async function sendCachePrompt(text) {
+    await waitFor(async () => !(await client.call('chat.getContextStats')).busy, 'router idle before cache test');
+    const start = modelBodies.length;
+    assert.ok((await client.call('chat.sendMessage', { conversationId, text })).ok);
+    const body = await waitFor(() => modelBodies.slice(start).find(body =>
+      body.messages.at(-1)?.role === 'user' && JSON.stringify(body.messages.at(-1)).includes(text)), 'cache model request');
+    await waitFor(async () => !(await client.call('chat.getContextStats')).busy, 'router idle after cache test');
+    return body;
+  }
+  const firstCache = await sendCachePrompt('CACHE_PREFIX_ONE');
+  const secondCache = await sendCachePrompt('CACHE_PREFIX_TWO');
+  assert.deepEqual(secondCache.messages.slice(0, firstCache.messages.length), firstCache.messages);
+  assert.ok(!JSON.stringify(secondCache.messages.at(-1)).includes('会话初始上下文'));
+  assert.ok(!JSON.stringify(secondCache.messages.at(-1)).includes('[上下文更新]'));
+  const preferences = await invoke(home, 'company:get');
+  await invoke(home, 'company:update', { replyInstructions: 'CACHE_REPLY_PREFERENCE' });
+  const changedCache = await sendCachePrompt('CACHE_PREFIX_CHANGED');
+  assert.deepEqual(changedCache.messages[0], secondCache.messages[0]);
+  assert.ok(JSON.stringify(changedCache.messages.at(-1)).includes('CACHE_REPLY_PREFERENCE'));
+  assert.ok(JSON.stringify(changedCache.messages.at(-1)).includes('[上下文更新]'));
+  await invoke(home, 'company:update', { replyInstructions: preferences.replyInstructions });
+  const clearedCache = await sendCachePrompt('CACHE_PREFIX_CLEARED');
+  assert.ok(JSON.stringify(clearedCache.messages.at(-1)).includes('[上下文更新]'));
+  assert.ok(!JSON.stringify(clearedCache.messages.at(-1)).includes('CACHE_REPLY_PREFERENCE'));
   for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
     await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
   }
@@ -272,9 +298,15 @@ try {
   assert.equal(restoredFeedback.reactions, undefined);
   assert.deepEqual(restoredQuote.quoteMeta, feedbackQuote);
   assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('SERVER_OK_TEST_REQUEST'));
+  const restartedCache = await sendCachePrompt('CACHE_AFTER_RESTART');
+  assert.ok(!JSON.stringify(restartedCache.messages.at(-1)).includes('会话初始上下文'));
+  assert.equal((await client.call('chat.resetContext', { reflectMemory: false, clearHistory: false, abortRunningTasks: false })).ok, true);
+  const resetCache = await sendCachePrompt('CACHE_AFTER_RESET');
+  assert.ok(JSON.stringify(resetCache.messages.at(-1)).includes('会话初始上下文'));
+  assert.ok(JSON.stringify(resetCache.messages.at(-1)).includes('当前日期'));
   assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
   assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
-  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, restart, schedules, history, revocation');
+  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, cache prefix, context delta, restart, reset, schedules, history, revocation');
 } finally {
   for (const extra of extraClients) extra.disconnect();
   client.disconnect();

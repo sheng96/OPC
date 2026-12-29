@@ -130,55 +130,45 @@ export function renderRouterWorkerCapabilities(capabilities: readonly RouterWork
     ].join('\n');
   }
 
+  const sortedCapabilities = [...capabilities].sort((a, b) => a.name.localeCompare(b.name));
   const lines = [
-    '当前可派发的 Worker 能力（动态只读目录；Router 不能直接调用这些工具）：',
+    '当前可派发的 Worker 能力（静态只读目录；Router 不能直接调用这些工具）：',
   ];
-  for (const capability of capabilities) {
-    const tools = capability.tools.length > 0 ? capability.tools.join('、') : '无可展示工具';
+  for (const capability of sortedCapabilities) {
+    const orderedTools = summarizeWorkerTools(capability.tools).tools;
+    const tools = orderedTools.length > 0 ? orderedTools.join('、') : '无可展示工具';
     const suffix = capability.omittedTools ? `（另有 ${capability.omittedTools} 个工具未列出）` : '';
     const desktop = capability.desktop || capability.tools.some((tool) => tool.startsWith('mcp__agent_desktop_'));
     lines.push(`- ${capability.name} · ${capability.template}${desktop ? '（含桌面应用控制能力）' : ''}：${tools}${suffix}`);
     if (capability.skills && capability.skills.length > 0) {
-      const skillLabels = capability.skills.map((skill) => skill.name).join('、');
+      const skillLabels = [...capability.skills].sort((a, b) => a.name.localeCompare(b.name))
+        .map((skill) => skill.name).join('、');
       lines.push(`  已启用技能（可通过 read_skill 读取说明）：${skillLabels}`);
     }
     if (capability.mcpServers && capability.mcpServers.length > 0) {
-      const readyMcpNames = capability.mcpServers
-        .filter((server) => server.status === 'ready')
-        .map((server) => server.name);
-      if (readyMcpNames.length > 0) {
-        lines.push(`  可调用 MCP 服务（通过 tool_search 按需发现）：${readyMcpNames.join('、')}`);
+      const mcpNames = [...new Set(capability.mcpServers.map((server) => server.name))].sort();
+      if (mcpNames.length > 0) {
+        lines.push(`  已配置 MCP 服务（通过 tool_search 按需发现）：${mcpNames.join('、')}`);
       }
     }
   }
 
-  // Deduplicated MCP directory across workers so Router can match user intent to connected services.
+  // 实时状态放入增量上下文，避免连接恢复时改写系统提示。
   const mcpByName = new Map<string, RouterMcpServerCapability>();
-  for (const capability of capabilities) {
-    for (const server of capability.mcpServers ?? []) {
-      const existing = mcpByName.get(server.name);
-      if (!existing || (existing.status !== 'ready' && server.status === 'ready')) {
-        mcpByName.set(server.name, server);
-      }
+  for (const capability of sortedCapabilities) {
+    for (const server of [...(capability.mcpServers ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!mcpByName.has(server.name)) mcpByName.set(server.name, server);
     }
   }
   if (mcpByName.size > 0) {
     lines.push('已接入的外部服务（MCP，仅 Worker 可调用；Router 匹配意图后通过 open_line_of_work 派给具备该 MCP 的 Worker）：');
-    for (const server of mcpByName.values()) {
-      const titlePart = server.title && server.title !== server.name ? `${server.title} · ` : '';
-      const statusPart =
-        server.status === 'ready'
-          ? '就绪'
-          : server.status === 'needs-auth'
-            ? '待授权（需用户到「设置 → 技能与工具 → MCP」完成 OAuth 授权）'
-            : server.status === 'needs-secret'
-              ? '缺少密钥（需用户到「设置 → 技能与工具 → MCP」配置 Key）'
-              : `暂不可用${server.error ? `：${server.error}` : ''}`;
+    for (const server of [...mcpByName.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+      const titlePart = server.title && server.title !== server.name ? `（${server.title}）` : '';
       const summaryPart = server.summary ? `：${server.summary}` : '';
-      lines.push(`- ${server.name}（${titlePart}${statusPart}）${summaryPart}`);
+      lines.push(`- ${server.name}${titlePart}${summaryPart}`);
     }
     lines.push(
-      '当用户请求涉及以上已就绪的外部服务（例如查餐品/优惠券/点餐、地图搜店/路线、酒店比价、待办/笔记等）时，应调用 open_line_of_work 派给 Worker 执行，并在任务说明中明确指明使用对应 MCP 服务；若对应服务待授权或缺少密钥，直接简明告知用户先到「设置 → 技能与工具 → MCP」完成配置。',
+      '当用户请求涉及以上外部服务时，应调用 open_line_of_work 派给 Worker 执行，并在任务说明中指明对应 MCP 服务；若最新上下文提示该服务待授权或缺少密钥，先引导用户到「设置 → 技能与工具 → MCP」完成配置。',
     );
   }
   if (capabilities.some((capability) => capability.skills?.some((skill) => skill.name === 'skill-creator'))) {
@@ -212,4 +202,26 @@ export function renderRouterWorkerCapabilities(capabilities: readonly RouterWork
     '涉及文件读写、脚本执行、办公技能、浏览器/桌面自动化、生图视频或外部 MCP 时，应调用 open_line_of_work 交给 Worker；能力目录不授予 Router 本身执行权限。',
   );
   return lines.join('\n');
+}
+
+export function renderRouterMcpAlerts(capabilities: readonly RouterWorkerCapability[]): string | undefined {
+  const byName = new Map<string, RouterMcpServerCapability>();
+  const ordered = [...capabilities].sort((a, b) => a.name.localeCompare(b.name));
+  for (const capability of ordered) {
+    for (const server of capability.mcpServers ?? []) {
+      const previous = byName.get(server.name);
+      if (!previous || server.status === 'ready') byName.set(server.name, server);
+    }
+  }
+  const alerts = [...byName.values()].filter((server) => server.status !== 'ready')
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (alerts.length === 0) return undefined;
+  return ['## 外部服务（MCP）状态告警', ...alerts.map((server) => {
+    const detail = server.status === 'needs-auth'
+      ? '待授权，请到「设置 → 技能与工具 → MCP」完成 OAuth 授权'
+      : server.status === 'needs-secret'
+        ? '缺少密钥，请到「设置 → 技能与工具 → MCP」配置 Key'
+        : `暂不可用${server.error ? `，${server.error}` : ''}`;
+    return `- ${server.name}（${server.title}） ${detail}`;
+  })].join('\n');
 }

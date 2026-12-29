@@ -265,6 +265,7 @@ export class HarnessBrain implements TaskBrain {
   private readonly conversations = new Map<string, Conversation>();
   /** Work task id -> durable task id so task completion releases cached handles cleanly. */
   private readonly durableIdByTask = new Map<string, string>();
+  private standingByConversation = new WeakMap<Conversation, { baseline?: string; block: string }>();
   private static readonly MAX_CACHED_CONVERSATIONS = 32;
 
   constructor(private readonly deps: HarnessBrainDeps) {}
@@ -281,6 +282,7 @@ export class HarnessBrain implements TaskBrain {
   clearConversations = (): void => {
     this.conversations.clear();
     this.durableIdByTask.clear();
+    this.standingByConversation = new WeakMap();
   };
 
   /**
@@ -556,6 +558,7 @@ export class HarnessBrain implements TaskBrain {
       }
     }
 
+    let promptBaseline: string | undefined;
     // Record pre-turn checkpoint entry id so a future pivot can cleanly prune this turn.
     // On warm reuse, also evict previous turns' inline tool images and compact oversized pivots.
     if (typeof conversation.context === 'function') {
@@ -635,6 +638,7 @@ export class HarnessBrain implements TaskBrain {
         }
       }
 
+      promptBaseline = checkpointView?.head ? String(checkpointView.head.id) : undefined;
       const lastEntry = checkpointView?.entries[checkpointView.entries.length - 1];
       const checkpointId = lastEntry ? Number(lastEntry.id) : null;
       this.deps.onTaskCheckpoint?.(task.id, checkpointId);
@@ -708,11 +712,20 @@ export class HarnessBrain implements TaskBrain {
       }
     }
 
+    const standingBlock = workerStandingContextBlock(promptTask);
+    const previousStanding = this.standingByConversation.get(conversation);
+    const standingChanged = reusedWarmConversation && (
+      task.turnMode === 'pivot' || !promptBaseline || previousStanding?.baseline !== promptBaseline || previousStanding?.block !== standingBlock
+    );
+    const standingUpdate = standingChanged
+      ? ['以下内容完整替换之前的用户画像、长期铁律与工作台规定，未列出的旧信息已移除。',
+          standingBlock || '用户画像、长期铁律与工作台规定已清空，以用户最新说明为准。'].join('\n')
+      : undefined;
     const promptContent =
       reusedWarmConversation && feedback
-        ? buildRetryFeedbackPrompt(promptTask, feedback)
+        ? [standingUpdate ? `[上下文更新]\n${standingUpdate}` : undefined, buildRetryFeedbackPrompt(promptTask, feedback)].filter(Boolean).join('\n\n')
         : reusedWarmConversation && (task.turnMode === 'append' || task.turnMode === 'pivot') && !feedback
-          ? buildDeltaPrompt(promptTask, missing)
+          ? buildDeltaPrompt(promptTask, missing, standingUpdate)
           : buildPrompt(promptTask, feedback, missing);
 
     this.live.set(task.id, conversation);
@@ -722,6 +735,11 @@ export class HarnessBrain implements TaskBrain {
         ctx,
       );
       const settled = await submission.wait(ctx);
+      if (settled.status === 'done') {
+        this.standingByConversation.set(conversation, { baseline: promptBaseline, block: standingBlock });
+      } else {
+        this.standingByConversation.delete(conversation);
+      }
 
       const after = await harness.usage(ctx);
       const delta = diffTokenDetails(before, after);
@@ -846,6 +864,18 @@ export class HarnessBrain implements TaskBrain {
  * 一次尝试的提示词。导出是因为它是**契约**：你改的方向、工作台规定、验收反馈各自
  * 以什么顺序、什么口吻进到执行体眼前，是这套系统对外承诺的一部分，值得单独测。
  */
+export function workerStandingContextBlock(task: WorkTask): string {
+  const sections: string[] = [];
+  if (task.memoryCore?.trim()) {
+    sections.push('用户环境、习惯与长期铁律（必须遵守）：', task.memoryCore.trim());
+  }
+  if (task.facts?.length) {
+    sections.push('工作台的规定（必须遵守，优先级高于你的习惯）：',
+      ...task.facts.map((fact) => `- ${fact.statement}`));
+  }
+  return sections.join('\n');
+}
+
 export function buildPrompt(
   task: WorkTask,
   feedback?: AcceptanceFeedback,
@@ -859,7 +889,10 @@ export function buildPrompt(
   const objectiveText = contract.objective.trim();
   const briefText = task.brief.trim();
   const deliverableText = contract.deliverable.trim();
+  const standing = workerStandingContextBlock(task);
+  // 稳定约束位于任务详情之前，相同环境下的新任务可复用更长的前缀。
   const lines = [
+    ...(standing ? [standing, ''] : []),
     `你要完成下面的交付契约。可以自由选择工具、文件和最终回答来完成，不要为了满足系统要求创建无关文件。`,
     '',
     `任务：${task.title}`,
@@ -946,18 +979,9 @@ export function buildPrompt(
     for (const entry of steers) lines.push(`- ${entry.note}`);
   }
 
-  if (task.memoryCore?.trim()) {
-    lines.push('', '用户环境、习惯与长期铁律（必须遵守）：', task.memoryCore.trim());
-  }
-
   if (task.memoryPlaybook && task.memoryPlaybook.length > 0) {
     lines.push('', '历史避坑提醒（动手前务必先核对，避免重复踩坑）：');
     for (const tip of task.memoryPlaybook) lines.push(`- ${tip}`);
-  }
-
-  if (task.facts && task.facts.length > 0) {
-    lines.push('', '工作台的规定（必须遵守，优先级高于你的习惯）：');
-    for (const fact of task.facts) lines.push(`- ${fact.statement}`);
   }
 
   if (task.memoryTopics && task.memoryTopics.length > 0) {
@@ -1038,6 +1062,7 @@ export function buildRetryFeedbackPrompt(task: WorkTask, feedback: AcceptanceFee
 export function buildDeltaPrompt(
   task: WorkTask,
   missingAttachments: ReadonlyArray<{ name: string; path: string; reason: string }> = [],
+  standingUpdate?: string,
 ): string {
   const contract = task.contract ?? {
     objective: task.brief,
@@ -1049,6 +1074,7 @@ export function buildDeltaPrompt(
       ? '用户调整了方向（已清理上一轮跑偏尝试，请保留工作区中仍有用的部分并按新方向继续）：'
       : '用户基于你当前的工作区和成果提出了增量要求（直接在此基础上修改/追加即可，无需从头推倒）：';
   const lines = [
+    ...(standingUpdate?.trim() ? ['[上下文更新]', standingUpdate.trim(), ''] : []),
     header,
     '',
     `新指令：${contract.objective}`,

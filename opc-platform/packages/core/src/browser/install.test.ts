@@ -14,6 +14,36 @@ afterEach(() => {
 });
 
 describe('browser settings normalization', () => {
+  it('保留受限域名和模拟人工输入的默认配置', () => {
+    expect(normalizeBrowserSettings({})).toMatchObject({ allowAllDomains: false, inputMode: 'human' });
+  });
+
+  it('优先使用本机可执行文件，缺失时回退到脚本包装器', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'opc-browser-native-'));
+    cleanupDirs.push(dir);
+    const db = openCompanyDatabase(path.join(dir, 'company.db'));
+    try {
+      const runtime = path.join(dir, 'browser', 'runtime', AGENT_BROWSER_VERSION, 'node_modules');
+      const nativeDir = path.join(runtime, 'agent-browser', 'bin');
+      const shimDir = path.join(runtime, '.bin');
+      mkdirSync(nativeDir, { recursive: true });
+      mkdirSync(shimDir, { recursive: true });
+      const shim = path.join(shimDir, process.platform === 'win32' ? 'agent-browser.cmd' : 'agent-browser');
+      writeFileSync(shim, 'echo ok');
+      const osKey = process.platform === 'linux' ? 'linux' : process.platform;
+      const native = path.join(nativeDir, `agent-browser-${osKey}-${process.arch}${process.platform === 'win32' ? '.exe' : ''}`);
+      writeFileSync(native, 'native-placeholder');
+      const service = new BrowserInstallService(db, dir);
+      expect(service.refresh().binary).toBe(native);
+      rmSync(native);
+      expect(service.refresh().binary).toBe(shim);
+      mkdirSync(native);
+      expect(service.refresh().binary).toBe(shim);
+    } finally {
+      db.close();
+    }
+  });
+
   it('preserves an explicitly empty approval policy', () => {
     expect(normalizeBrowserSettings({ requireApprovalFor: [] }).requireApprovalFor).toEqual([]);
   });

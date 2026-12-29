@@ -268,7 +268,7 @@ export function createRouterTools(deps: RouterToolDeps) {
           '收到来自飞书、钉钉、Slack 等外部渠道的消息且带有 reply_target 时，调用 reply_to_user 并传入对应的 reply_target 即可原路回复该会话；如需主动向外部群/频道或联系人推送消息（例如定时汇报），先用 channel_list_targets 查询真实已知地址，再用 channel_send_message 发送，禁止编造外部会话地址。',
           '',
           '## 你要记得',
-          '你的系统上下文里每轮都带有用户画像（USER.md）、长期铁律（RULES.md）和专题目录，输入里也会自动附带相关的避坑提醒（PLAYBOOK.md）与专题片段。',
+          '用户画像（USER.md）、长期铁律（RULES.md）和专题目录在会话初始上下文里提供，后续通过上下文更新完整替换同名部分。未列出的旧条目不再适用，清空提示表示撤销该部分旧信息。输入里也会自动附带相关的避坑提醒（PLAYBOOK.md）与专题片段。',
           '用户明确介绍本人称呼、职业、长期职责或生活角色时，用 remember(kind="person", subject="identity.具体属性") 记一条短事实。不可从任务内容、他人消息、附件或助手推测认定身份。',
           '用户画像（USER.md）以用户本人最新表述为准，改变同一事实时使用相同 subject。当前服务器环境不能代表用户设备。不要将聊天总结、操作经过、任务状态写进画像。',
           '听到用户明确说“以后都这样”“别再做 X”时，用 remember 记下来；发现某条规则过时或用户否决时，先 recall_memory 查出引用 id（如 memory:RULES.md#1），再 forget_memory。',

@@ -275,6 +275,18 @@ describe('MarkdownMemoryStore', () => {
     expect(block).toContain('共 13 篇');
   });
 
+  it('跨日仅更新日期块，保留画像和长期规则', () => {
+    const now = new Date(2026, 11, 14, 12, 0).getTime();
+    store.updateUserSection('近期关注', ['打磨记忆稳定性'], { mode: 'replace', now });
+    const before = store.renderRouterDynamicBlocks(undefined, { now, platform: 'win32' });
+    const after = store.renderRouterDynamicBlocks(undefined, { now: now + DAY_MS, platform: 'win32' });
+    expect(before.user).toEqual(after.user);
+    expect(before.rules).toEqual(after.rules);
+    expect(before.date).not.toEqual(after.date);
+    expect(after.date).toContain('2026-12-15');
+    expect(after.date).toContain('Windows');
+  });
+
   it('supports PLAYBOOK near-duplicate dedupe, multi-entry replace, archive, restore, and health summary', () => {
     const now = Date.UTC(2026, 11, 14);
     const a = store.upsertPlaybookEntry(

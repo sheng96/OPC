@@ -455,16 +455,20 @@ describe('ModelRuntime.createModels', () => {
       sendSessionAffinityHeaders: true,
       promptCacheKeyMode: 'enabled',
       requiresReasoningContentOnAssistantMessages: true,
+      supportsLongCacheRetention: false,
+      supportsReasoningEffort: false,
     });
     expect(wordlessDs?.compat).toEqual(customDs?.compat);
     expect(customGpt?.compat).toEqual({
       sendSessionAffinityHeaders: true,
       promptCacheKeyMode: 'enabled',
+      supportsLongCacheRetention: false,
     });
     expect(customClaude?.compat).toEqual({
       sendSessionAffinityHeaders: true,
       promptCacheKeyMode: 'enabled',
       cacheControlFormat: 'anthropic',
+      supportsLongCacheRetention: false,
     });
 
     // Known strict direct non-OpenAI hosts do not get injected with prompt_cache_key.
@@ -627,5 +631,119 @@ describe('ModelRuntime.createModels', () => {
       api: 'openai-completions',
       baseUrl: 'https://root-relay.example/v1',
     });
+  });
+
+  it('propagates thinkingLevelMap and safe protocol compat to built-in and custom third-party relays across completions, responses, and anthropic APIs', async () => {
+    const configs: ProviderConfig[] = [
+      {
+        id: 'custom-oneapi',
+        name: 'Custom OneAPI',
+        baseUrl: 'https://relay.custom-oneapi.test/v1',
+        api: 'openai-completions',
+        isCustom: true,
+        hasKey: true,
+        models: [
+          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', capability: 'chat', api: 'openai-completions' },
+          { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner', capability: 'chat', api: 'openai-completions' },
+          { id: 'gpt-5.4', name: 'GPT-5.4', capability: 'chat', api: 'openai-responses' },
+          { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', capability: 'chat', api: 'anthropic-messages' },
+        ],
+        updatedAt: 0,
+      },
+      {
+        id: 'anthropic',
+        name: 'Anthropic Official',
+        baseUrl: 'https://api.anthropic.com',
+        api: 'anthropic-messages',
+        isCustom: false,
+        hasKey: true,
+        models: [
+          { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', capability: 'chat', api: 'anthropic-messages' },
+        ],
+        updatedAt: 0,
+      },
+    ];
+    const repository = { listProviders: () => configs } as unknown as ModelConfigRepository;
+    const runtime = new ModelRuntime(repository, () => 'relay-key');
+    const models = await runtime.createModels();
+
+    const relayClaude = models.getModel('custom-oneapi', 'claude-sonnet-4-6') as unknown as {
+      compat?: Record<string, unknown>;
+      thinkingLevelMap?: Record<string, string | null>;
+    };
+    expect(relayClaude.compat).toMatchObject({
+      cacheControlFormat: 'anthropic',
+      sendSessionAffinityHeaders: true,
+      promptCacheKeyMode: 'enabled',
+      supportsLongCacheRetention: false,
+    });
+
+    const relayDeepSeek = models.getModel('custom-oneapi', 'deepseek-reasoner') as unknown as {
+      compat?: Record<string, unknown>;
+    };
+    expect(relayDeepSeek.compat).toMatchObject({
+      requiresReasoningContentOnAssistantMessages: true,
+      sendSessionAffinityHeaders: true,
+      promptCacheKeyMode: 'enabled',
+      supportsLongCacheRetention: false,
+    });
+
+    const relayResponses = models.getModel('custom-oneapi', 'gpt-5.4') as unknown as {
+      compat?: Record<string, unknown>;
+      thinkingLevelMap?: Record<string, string | null>;
+    };
+    expect(relayResponses.compat).toMatchObject({
+      promptCacheKeyMode: 'enabled',
+      supportsLongCacheRetention: false,
+    });
+
+    const relayAnthropic = models.getModel('custom-oneapi', 'claude-opus-4-6') as unknown as {
+      compat?: Record<string, unknown>;
+    };
+    expect(relayAnthropic.compat?.supportsLongCacheRetention).toBe(false);
+
+    // 官方接口保留思考档位映射和自身的缓存策略。
+    const officialClaude = models.getModel('anthropic', 'claude-sonnet-4-6') as unknown as {
+      compat?: Record<string, unknown>;
+      thinkingLevelMap?: Record<string, string | null>;
+    };
+    expect(officialClaude.compat?.supportsLongCacheRetention).not.toBe(false);
+    // 内置目录提供思考档位映射时，运行时需原样传递。
+    const { getBuiltinModels } = await import('@earendil-works/pi-ai/providers/all');
+    const builtinOfficial = (getBuiltinModels('anthropic' as never) as unknown as Array<{
+      id: string;
+      thinkingLevelMap?: Record<string, string | null>;
+    }>).find((m) => m.id === 'claude-sonnet-4-6');
+    if (builtinOfficial?.thinkingLevelMap) {
+      expect(officialClaude.thinkingLevelMap).toEqual(builtinOfficial.thinkingLevelMap);
+    }
+  });
+
+  it('infers reasoning=true for Wordless catalog and newly released point-version reasoning models without overriding explicit false', async () => {
+    const configs: ProviderConfig[] = [
+      {
+        id: 'wordless',
+        name: 'Wordless',
+        baseUrl: 'https://newapi.example/v1',
+        api: 'openai-completions',
+        isCustom: false,
+        hasKey: true,
+        models: [
+          { id: 'kimi-k3.2-flash', name: 'kimi-k3.2-flash', capability: 'chat', contextWindow: 1_048_576 },
+          { id: 'deepseek-v4.2-flash', name: 'deepseek-v4.2-flash', capability: 'chat', contextWindow: 1_000_000 },
+          { id: 'custom-non-reasoning-v1', name: 'NonReasoning', capability: 'chat', contextWindow: 128_000 },
+          { id: 'kimi-k3.9-explicit-off', name: 'ExplicitOff', capability: 'chat', reasoning: false, contextWindow: 128_000 },
+        ],
+        updatedAt: 0,
+      },
+    ];
+    const repository = { listProviders: () => configs } as unknown as ModelConfigRepository;
+    const runtime = new ModelRuntime(repository, () => 'wordless-key');
+    const models = await runtime.createModels();
+
+    expect(models.getModel('wordless', 'kimi-k3.2-flash')?.reasoning).toBe(true);
+    expect(models.getModel('wordless', 'deepseek-v4.2-flash')?.reasoning).toBe(true);
+    expect(models.getModel('wordless', 'custom-non-reasoning-v1')?.reasoning).toBe(false);
+    expect(models.getModel('wordless', 'kimi-k3.9-explicit-off')?.reasoning).toBe(false);
   });
 });

@@ -392,11 +392,61 @@ export class BrowserInstallService {
     return this.refresh();
   };
 
+  private resolveNativeBinary(root: string): string | undefined {
+    const pkgBinDir = path.join(root, 'node_modules', 'agent-browser', 'bin');
+    const osKey =
+      process.platform === 'win32'
+        ? 'win32'
+        : process.platform === 'darwin'
+          ? 'darwin'
+          : process.platform === 'linux'
+            ? fs.existsSync('/lib/ld-musl-x86_64.so.1') || fs.existsSync('/lib/ld-musl-aarch64.so.1')
+              ? 'linux-musl'
+              : 'linux'
+            : null;
+    if (!osKey) return undefined;
+    const ext = process.platform === 'win32' ? '.exe' : '';
+    const archCandidates =
+      process.platform === 'win32' && process.arch === 'arm64'
+        ? ['arm64', 'x64']
+        : process.arch === 'x64' || process.arch === 'arm64'
+          ? [process.arch]
+          : [];
+    for (const archKey of archCandidates) {
+      const candidate = path.join(pkgBinDir, `agent-browser-${osKey}-${archKey}${ext}`);
+      let isFile: boolean;
+      try {
+        isFile = fs.statSync(candidate, { throwIfNoEntry: false })?.isFile() === true;
+      } catch {
+        continue;
+      }
+      if (isFile) {
+        if (process.platform !== 'win32') {
+          try {
+            fs.accessSync(candidate, fs.constants.X_OK);
+          } catch {
+            try {
+              fs.chmodSync(candidate, 0o755);
+              fs.accessSync(candidate, fs.constants.X_OK);
+            } catch {
+              continue;
+            }
+          }
+        }
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
   private findBinary(root = this.runtimeDir): string | undefined {
+    // 优先直接启动本机程序，减少每条命令经由脚本包装器启动的开销。
+    const native = this.resolveNativeBinary(root);
+    if (native) return native;
     const local = path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'agent-browser.cmd' : 'agent-browser');
     if (fs.existsSync(local)) return local;
     if (root !== this.runtimeDir) return undefined;
-    const candidates = process.platform === 'win32' ? ['agent-browser.cmd', 'agent-browser'] : ['agent-browser'];
+    const candidates = process.platform === 'win32' ? ['agent-browser.exe', 'agent-browser.cmd', 'agent-browser'] : ['agent-browser'];
     for (const candidate of candidates) {
       const dirs = (process.env.PATH ?? '').split(path.delimiter);
       for (const dir of dirs) {
@@ -408,7 +458,10 @@ export class BrowserInstallService {
     const npx = path.join(home, '.npm', '_npx');
     if (fs.existsSync(npx)) {
       for (const entry of fs.readdirSync(npx)) {
-        const target = path.join(npx, entry, 'node_modules', '.bin', process.platform === 'win32' ? 'agent-browser.cmd' : 'agent-browser');
+        const npxRoot = path.join(npx, entry);
+        const npxNative = this.resolveNativeBinary(npxRoot);
+        if (npxNative) return npxNative;
+        const target = path.join(npxRoot, 'node_modules', '.bin', process.platform === 'win32' ? 'agent-browser.cmd' : 'agent-browser');
         if (fs.existsSync(target)) return target;
       }
     }

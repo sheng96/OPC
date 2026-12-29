@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderRouterWorkerCapabilities, summarizeWorkerTools } from './routerCapabilities';
+import { renderRouterMcpAlerts, renderRouterWorkerCapabilities, summarizeWorkerTools, type RouterWorkerCapability } from './routerCapabilities';
 
 describe('Router Worker capability directory', () => {
   it('keeps only useful task tools and caps the list', () => {
@@ -91,7 +91,7 @@ describe('Router Worker capability directory', () => {
     ]);
 
     expect(text).toContain('已启用技能');
-    expect(text).toContain('PDF 工具箱、表格工具箱');
+    expect(text).toContain('表格工具箱、PDF 工具箱');
   });
 
   it('exposes browser_request_takeover in Router capability summary', () => {
@@ -173,15 +173,42 @@ describe('Router Worker capability directory', () => {
       },
     ]);
 
-    expect(text).toContain('可调用 MCP 服务（通过 tool_search 按需发现）：mcdonalds');
+    expect(text).toContain('已配置 MCP 服务（通过 tool_search 按需发现）：mcdonalds');
     expect(text).toContain('已接入的外部服务（MCP');
-    // Ready MCP servers intentionally omit dynamic tool counts to keep Router's system-prompt KV cache stable.
-    expect(text).toContain('mcdonalds（麦当劳中国 · 就绪）');
-    expect(text).toContain('notion（Notion · 待授权');
-    expect(text).toContain('amap（高德地图 · 缺少密钥');
-    expect(text).toContain('明确指明使用对应 MCP 服务');
+    // 授权状态通过增量块注入，静态目录仅保留服务的用途。
+    expect(text).toContain('mcdonalds（麦当劳中国）');
+    expect(text).toContain('notion（Notion）');
+    expect(text).toContain('amap（高德地图）');
+    expect(text).toContain('指明对应 MCP 服务');
     // Deduplicated in the summary directory: `mcdonalds（麦当劳中国` appears only once.
     expect(text.match(/mcdonalds（麦当劳中国/g)).toHaveLength(1);
+  });
+
+  it('目录顺序与 MCP 连接状态变化不会改写系统提示', () => {
+    const capabilities: RouterWorkerCapability[] = [
+      { name: 'B', template: 'research', tools: ['write', 'read'],
+        skills: [{ name: 'z', summary: 'Z' }, { name: 'a', summary: 'A' }],
+        mcpServers: [{ name: 'notion', title: 'Notion', status: 'needs-auth', tools: 3 }] },
+      { name: 'A', template: 'code', tools: ['bash'] },
+    ];
+    const stable = renderRouterWorkerCapabilities(capabilities);
+    expect(renderRouterMcpAlerts(capabilities)).toContain('待授权');
+    const connected: RouterWorkerCapability[] = [...capabilities].reverse().map((capability) => ({
+      ...capability, tools: [...capability.tools].reverse(), skills: capability.skills?.slice().reverse(),
+      mcpServers: capability.mcpServers?.map((server) => ({ ...server, status: 'ready', tools: 8, error: '旧错误' })),
+    }));
+    expect(renderRouterWorkerCapabilities(connected)).toEqual(stable);
+    expect(renderRouterMcpAlerts(connected)).toBeUndefined();
+    expect(stable).not.toContain('旧错误');
+  });
+
+  it('任一执行体可用时不把同名服务误报为待授权', () => {
+    const capabilities: RouterWorkerCapability[] = [
+      { name: 'A', template: 'research', tools: [], mcpServers: [{ name: 'shared', title: '共享服务', status: 'needs-auth' }] },
+      { name: 'B', template: 'code', tools: [], mcpServers: [{ name: 'shared', title: '共享服务', status: 'ready' }] },
+    ];
+    expect(renderRouterMcpAlerts(capabilities)).toBeUndefined();
+    expect(renderRouterMcpAlerts(capabilities.reverse())).toBeUndefined();
   });
 
   it('keeps douyin_* tools inside Router tool limit ahead of legacy desktop tools and omits Douyin guidance when inactive', () => {

@@ -6,7 +6,7 @@ import type { TaskRepository } from '../data/taskRepository';
 import { isUnverified } from './acceptanceGate';
 import { classifyTerminal, FAILURE_LABEL } from './failure';
 import { runtimeIdentityFor, type RuntimeIdentity } from './runtimeIdentity';
-import { WorkTaskDefinition, type WorkTaskInput, type WorkTaskResult } from './workTaskDefinition';
+import { waitForTaskTerminal, WorkTaskDefinition, type WorkTaskInput, type WorkTaskResult } from './workTaskDefinition';
 
 export interface DurableWorkRunnerDeps {
   repository: TaskRepository;
@@ -166,23 +166,31 @@ export class DurableWorkRunner {
       // not in this process's live set (the normal case right after `resume()`), so
       // poll until the committed state is actually terminal.
       const startedAt = Date.now();
-      let record = await harness.waitForTask(durableId, context);
       let pollDelayMs = 250;
+      let record;
 
-      while (record.state.status !== 'terminal') {
+      while (true) {
         // 在等子任务的父，等的是**别人的算力**，不是自己的：额度按它的处境放宽。
         // 否则一次正常的团队协作会被当成"卡住十分钟"判掉——那是这一层最不该犯的错。
         const approvalWaiting = this.deps.isApprovalPending?.(taskId) ?? false;
-        const limit = approvalWaiting
-          ? 24 * 60 * 60_000
-          : this.deps.repository.hasChildren(taskId)
-            ? 45 * 60_000
-            : timeoutMs;
-        if (Date.now() - startedAt > limit) throw new Error('等待 durable 任务超时');
         const waitMs = approvalWaiting ? 1_500 : pollDelayMs;
-        pollDelayMs = Math.min(2_000, Math.round(pollDelayMs * 1.5));
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-        record = await harness.waitForTask(durableId, context);
+        const controller = new AbortController();
+        // 先订阅再读终态，避免任务恰好在查询与等待之间完成而丢失通知。
+        const changed = waitForTaskTerminal(taskId, waitMs, controller.signal);
+        try {
+          record = await harness.waitForTask(durableId, context);
+          if (record.state.status === 'terminal') break;
+          const limit = approvalWaiting
+            ? 24 * 60 * 60_000
+            : this.deps.repository.hasChildren(taskId)
+              ? 45 * 60_000
+              : timeoutMs;
+          if (Date.now() - startedAt > limit) throw new Error('等待 durable 任务超时');
+          await changed;
+          pollDelayMs = Math.min(2_000, Math.round(pollDelayMs * 1.5));
+        } finally {
+          controller.abort();
+        }
       }
 
       const terminal = record.state.outcome;

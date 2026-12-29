@@ -9,6 +9,7 @@ import {
   type RouterContextStats,
 } from "@opc/shared/domain";
 import { diffCostBreakdown, diffTokenDetails } from "../work/usage";
+import { estimateActiveContextTokens } from "../work/contextHygiene";
 
 export const ROUTER_COMPACT_INSTRUCTIONS = [
   "你正在压缩常驻 Personal Agent Router 的控制面上下文。",
@@ -133,6 +134,15 @@ export class RouterSession {
   };
 
   constructor(private readonly deps: RouterSessionDeps) {}
+
+  /** 重置或压缩会改变上下文起点，此时需要补回完整的动态信息。 */
+  activeBaselineKey = async (): Promise<string> => {
+    const conversation = await this.ensure();
+    const context = await this.deps.context();
+    const view = await this.readContext(conversation, context);
+    if (!view || view.entries.length === 0) return "empty";
+    return `${String(conversation.id)}:${String(view.head?.id ?? view.entries[0]!.id)}`;
+  };
 
   /** Records that the current Router turn interacted with a thread (for later collapse). */
   noteThreadTouched(threadId: string): void {
@@ -730,7 +740,7 @@ export class RouterSession {
   private async refreshStats(conversation: Conversation, context: unknown): Promise<RouterContextStats> {
     const view = await this.readContext(conversation, context);
     const contextWindow = this.resolveContextWindow();
-    const estimatedTokens = view ? estimateMessagesTokens(view.messages) : 0;
+    const estimatedTokens = view ? estimateActiveContextTokens(view) : 0;
     const stats: RouterContextStats = {
       estimatedTokens,
       contextWindow,

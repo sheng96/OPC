@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import type { WorkTask } from '@opc/shared/domain';
 import {
   buildPrompt,
+  buildDeltaPrompt,
   buildRetryFeedbackPrompt,
   extractMcpHints,
   HarnessBrain,
@@ -68,8 +69,8 @@ describe('执行体看到的提示词', () => {
 
     expect(steeringAt).toBeGreaterThan(briefAt);
     expect(prompt).toContain('- 改成 8080，不要 3000');
-    // 规定排在最后：它是长期约束，改方向是"这一次"的话。
-    expect(factsAt).toBeGreaterThan(steeringAt);
+    // 长期约束先进入稳定前缀，局部转向仍排在原始说明之后。
+    expect(factsAt).toBeLessThan(briefAt);
     expect(prompt).toContain('以这里为准');
   });
 
@@ -83,7 +84,7 @@ describe('执行体看到的提示词', () => {
     expect(prompt).not.toContain('历史避坑提醒');
   });
 
-  it('顺序：改过的方向 > 核心画像与铁律 > 历史避坑 > 工作台的规定 > 相关专题', () => {
+  it('稳定画像和工作台规定在前，任务转向和专题保持在后', () => {
     const prompt = buildPrompt(
       task({
         steering: [{ note: '改成 8080', at: 1 }],
@@ -95,10 +96,20 @@ describe('执行体看到的提示词', () => {
     );
 
     const at = (needle: string) => prompt.indexOf(needle);
-    expect(at('用户在做这件事的过程中改了方向')).toBeLessThan(at('用户环境、习惯与长期铁律'));
-    expect(at('用户环境、习惯与长期铁律')).toBeLessThan(at('历史避坑提醒'));
-    expect(at('历史避坑提醒')).toBeLessThan(at('工作台的规定'));
-    expect(at('工作台的规定')).toBeLessThan(at('相关专题与背景知识'));
+    expect(at('用户环境、习惯与长期铁律')).toBeLessThan(at('工作台的规定'));
+    expect(at('工作台的规定')).toBeLessThan(at('任务：'));
+    expect(at('任务：')).toBeLessThan(at('用户在做这件事的过程中改了方向'));
+    expect(at('用户在做这件事的过程中改了方向')).toBeLessThan(at('历史避坑提醒'));
+    expect(at('历史避坑提醒')).toBeLessThan(at('相关专题与背景知识'));
+  });
+
+  it('相同约束下不同任务共享首段，续跑仅在约束变化时携带更新', () => {
+    const standing = { memoryCore: '长期约束', facts: [{ statement: '必须自检', scopeType: 'global' as const }] };
+    const first = buildPrompt(task({ ...standing, title: '任务一' }));
+    const second = buildPrompt(task({ ...standing, title: '任务二' }));
+    expect(first.slice(0, first.indexOf('任务：'))).toEqual(second.slice(0, second.indexOf('任务：')));
+    expect(buildDeltaPrompt(task({ turnMode: 'append' }))).not.toContain('[上下文更新]');
+    expect(buildDeltaPrompt(task({ turnMode: 'append' }), [], '新约束')).toContain('[上下文更新]\n新约束');
   });
 
   it('没有避坑与核心记忆时不留空标题', () => {
@@ -461,6 +472,57 @@ describe('把话插进正在跑的活', () => {
     expect(String(submitted[1]?.content)).toContain('思考过长触及输出上限被截断');
     expect(String(submitted[1]?.content)).toContain('output/b.pdf');
     expect(String(submitted[1]?.content)).not.toContain('你要完成下面的交付契约');
+  });
+
+  it('热会话约束按变化同步，清空、压缩和失败重试后都不会遗漏更新', async () => {
+    const submitted: string[] = [];
+    let head = 1;
+    let fail = false;
+    let interrupted = false;
+    const conversation = {
+      id: 'standing-test', configure: async () => undefined, commit: async () => undefined,
+      context: async () => ({ head: { id: head }, entries: [], messages: [], contributions: [] }),
+      submit: async (draft: { content: string }) => {
+        submitted.push(draft.content);
+        return { wait: async () => {
+          if (fail) throw new Error('本轮失败');
+          return { type: 'input', status: interrupted ? 'aborted' : 'done' };
+        } };
+      },
+    };
+    const harness = { createConversation: async () => conversation, commit: async () => undefined, usage: async () => ({}) };
+    const brain = new HarnessBrain({
+      harnessFor: async () => ({ harness: harness as never }), context: async () => ({}) as never,
+      model: () => ({ providerId: 'p', modelId: 'm' }), thinking: () => 'low',
+      price: () => ({ inputUsdPerM: 0, outputUsdPerM: 0 }), onTokens: () => undefined,
+    });
+    const execute = (memoryCore: string, turnMode: 'append' | 'pivot' = 'append') => brain.execute({
+      task: task({ turnMode, memoryCore }), workspaceDir: tmpdir(),
+      durableTaskId: 'durable-standing-test', log: () => undefined,
+    });
+    await execute('原画像');
+    await execute('原画像');
+    expect(submitted[1]).not.toContain('[上下文更新]');
+    await execute('新画像');
+    expect(submitted[2]).toContain('[上下文更新]');
+    expect(submitted[2]).toContain('新画像');
+    await execute('');
+    expect(submitted[3]).toContain('已清空');
+    head = 2;
+    await execute('');
+    expect(submitted[4]).toContain('[上下文更新]');
+    fail = true;
+    await expect(execute('失败后仍需同步')).rejects.toThrow('本轮失败');
+    fail = false;
+    await execute('失败后仍需同步');
+    expect(submitted[5]).toEqual(submitted[6]);
+    await execute('失败后仍需同步', 'pivot');
+    expect(submitted[7]).toContain('[上下文更新]');
+    interrupted = true;
+    await expect(execute('中断后仍需同步')).rejects.toThrow('pi 循环未完成（aborted）');
+    interrupted = false;
+    await execute('中断后仍需同步');
+    expect(submitted[8]).toEqual(submitted[9]);
   });
 
   it('静态执行规范挂在 WORKER_ROLE_SECTION，buildPrompt 不再每轮重复', () => {

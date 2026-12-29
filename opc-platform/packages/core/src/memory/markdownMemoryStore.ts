@@ -1601,7 +1601,7 @@ export class MarkdownMemoryStore {
 
   // ── Prompt Rendering ─────────────────────────────────────────────────────
 
-  renderRouterStandingBlock(
+  renderRouterDynamicBlocks(
     personalPreferences?: {
       tone: string;
       detail: string;
@@ -1609,12 +1609,14 @@ export class MarkdownMemoryStore {
       assistantName?: string;
     },
     runtimeHints?: { now?: number; platform?: string },
-  ): string | undefined {
+  ): { prefs?: string; user?: string; rules?: string; topics?: string; date: string } {
     this.ensureInitialized();
     const now = runtimeHints?.now ?? Date.now();
     const today = formatLocalDateFromMs(now);
     const platform = formatRuntimePlatform(runtimeHints?.platform);
-    const blocks: string[] = [];
+    const blocks: { prefs?: string; user?: string; rules?: string; topics?: string; date: string } = {
+      date: `## 当前环境\n- 当前日期：${today} · 运行平台：${platform}`,
+    };
 
     if (personalPreferences) {
       const toneMap: Record<string, string> = {
@@ -1636,7 +1638,7 @@ export class MarkdownMemoryStore {
       if (personalPreferences.instructions.trim()) {
         prefLines.push(`补充回复要求：${personalPreferences.instructions.trim()}`);
       }
-      blocks.push('## 回复偏好（设置）\n' + prefLines.map((l) => `- ${l}`).join('\n'));
+      blocks.prefs = '## 回复偏好（设置）\n' + prefLines.map((l) => `- ${l}`).join('\n');
     }
 
     const userDoc = this.readDoc('USER.md');
@@ -1661,17 +1663,13 @@ export class MarkdownMemoryStore {
       }
     }
     if (populatedUser.length > 0) {
-      blocks.push(
-        `## 用户画像（USER.md，历史记录；当前 ${today} · ${platform}，若与本轮对话或实时环境冲突以当前事实为准）\n${populatedUser.join('\n')}`,
-      );
+      blocks.user = `## 用户画像（USER.md，历史记录；若与本轮对话或实时环境冲突以当前事实为准）\n${populatedUser.join('\n')}`;
     }
 
     const rules = this.listRules();
     if (rules.length > 0) {
-      blocks.push(
-        `## 长期铁律（RULES.md，共 ${rules.length}/${MAX_RULES} 条，每轮必须遵守）\n` +
-          rules.map((rule, idx) => `- [memory:RULES.md#${idx + 1}] ${rule}`).join('\n'),
-      );
+      blocks.rules = `## 长期铁律（RULES.md，共 ${rules.length}/${MAX_RULES} 条，必须遵守）\n` +
+        rules.map((rule, idx) => `- [memory:RULES.md#${idx + 1}] ${rule}`).join('\n');
     }
 
     const topics = this.listTopicSummaries().sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1685,12 +1683,19 @@ export class MarkdownMemoryStore {
         .map((doc) => `${doc.title} (${doc.relPath})`)
         .join('、');
       const countHint = topics.length > 12 ? `，共 ${topics.length} 篇、显示最近活跃前 12 篇` : '';
-      blocks.push(
-        `## 专题记忆目录（需要详情可用 recall_memory 或 recall memory:topics/<slug>.md${countHint}）\n- ${compactIndex}`,
-      );
+      blocks.topics = `## 专题记忆目录（需要详情可用 recall_memory 或 recall memory:topics/<slug>.md${countHint}）\n- ${compactIndex}`;
     }
 
-    return blocks.length > 0 ? blocks.join('\n\n') : undefined;
+    return blocks;
+  }
+
+  renderRouterStandingBlock(
+    personalPreferences?: { tone: string; detail: string; instructions: string; assistantName?: string },
+    runtimeHints?: { now?: number; platform?: string },
+  ): string {
+    const blocks = this.renderRouterDynamicBlocks(personalPreferences, runtimeHints);
+    return [blocks.prefs, blocks.user, blocks.rules, blocks.topics, blocks.date]
+      .filter(Boolean).join('\n\n');
   }
 
   renderWorkerCoreBlock(runtimeHints?: { platform?: string }): string | undefined {
