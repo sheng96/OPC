@@ -101,6 +101,7 @@ export interface RemoteGatewayStatus {
 export type RemoteEventTopic =
   | 'chat:snapshot'
   | 'chat:delta'
+  | 'chat:messageUpdated'
   | 'company:changed'
   | 'avatar:changed'
   | 'work:taskChanged'
@@ -114,6 +115,8 @@ export type RemoteEventTopic =
 export interface RemoteNegotiatedCapabilities {
   /** Supports incremental `chat:delta` events (with streaming `textAppend`). */
   chatDelta?: boolean;
+  /** 支持幂等表情操作、消息更新通知和按 ID 查询消息。 */
+  messageReactions?: boolean;
   /** Supports `chat.getSnapshot({ knownRev })` revision-aware delta/unchanged sync. */
   snapshotRevision?: boolean;
   /** Supports `chat.sendMessage({ clientMessageId })` server-side idempotency. */

@@ -1021,6 +1021,10 @@ async function start() {
     }
   }
   chat.subscribe((snapshot) => eventHub.publish("chat:snapshot", snapshot));
+  chat.subscribeMessageUpdates((update) => {
+    eventHub.publish('chat:messageUpdated', update);
+    publishDesktop(IPC.chat.messageUpdatedEvent, encodeDesktopValue(update));
+  });
   work.subscribe((task) => {
     eventHub.publish("work:taskChanged", task);
     syncWatchdogDemand();

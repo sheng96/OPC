@@ -9,6 +9,7 @@ import type {
   BillingSettingsPatch,
   Conversation,
   Message,
+  MessageQuoteMeta,
   CreateTaskInput,
   CreateTaskResult,
   CatalogProvider,
@@ -91,7 +92,7 @@ import type {
   QQChannelSettingsPatch,
   GitHubChannelSettingsPatch,
   SystemNotificationAlert,
-} from "./domain";
+} from './domain';
 
 /**
  * The typed surface between Electron main and renderer.
@@ -106,6 +107,9 @@ export const IPC = {
     loadOlderMessages: "chat:loadOlderMessages",
     searchMessages: "chat:searchMessages",
     sendMessage: "chat:sendMessage",
+    setReaction: 'chat:setReaction',
+    getMessages: 'chat:getMessages',
+    messageUpdatedEvent: 'chat:messageUpdated',
     markRead: "chat:markRead",
     ensureAssistant: "chat:ensureAssistant",
     archive: "chat:archive",
@@ -534,6 +538,22 @@ export interface SendMessageInput {
   text: string;
   mentionIds?: string[];
   attachments?: ChatAttachmentRef[];
+  quoteMeta?: MessageQuoteMeta;
+}
+
+export interface SetMessageReactionInput {
+  conversationId: string;
+  messageId: string;
+  emoji: string;
+  active: boolean;
+}
+
+export type SetMessageReactionResult =
+  { ok: true; message: Message } | { ok: false; reason: string };
+
+export interface ChatMessageUpdate {
+  conversationId: string;
+  message: Message;
 }
 
 /** Node/Electron platform strings, minus the dependency on @types/node. */
@@ -590,6 +610,10 @@ export interface ChatBridge {
   searchMessages(input: ChatSearchInput): Promise<ChatSearchPage>;
   onSnapshot(listener: (snapshot: ChatSnapshot) => void): () => void;
   sendMessage(input: SendMessageInput): Promise<void>;
+  setReaction(input: SetMessageReactionInput): Promise<SetMessageReactionResult>;
+  getMessages(conversationId: string, messageIds: string[]): Promise<Message[]>;
+  onMessageUpdated(listener: (update: ChatMessageUpdate | null) => void): () => void;
+  supportsReactions(): boolean;
   chooseAttachments(): Promise<ChatAttachmentRef[]>;
   resolveDroppedFiles?(files: File[]): Promise<ChatAttachmentRef[]>;
   materializeClipboardAttachment(input: {

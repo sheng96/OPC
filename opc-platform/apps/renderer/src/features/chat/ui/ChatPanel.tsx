@@ -13,6 +13,7 @@ import {
 } from '../lib/messageList';
 import {
   buildHistoryMatchEntries,
+  createSearchJumpNonce,
   reconcileHistoryMatchCount,
   serializeSearchFilters,
   type HistoryMatchEntry,
@@ -24,7 +25,10 @@ import { getFestivalThemePreset } from '@/shared/theme/presets';
 import { useResolvedFestivalTheme } from '@/shared/theme/useResolvedFestivalTheme';
 import { BuddyMark } from '@/shared/ui/BuddyMark';
 import { subscribeShortcutCommand } from '@/shared/shortcuts/shortcutEvents';
-import type { ChatAttachmentRef } from '@opc/shared/domain';
+import type { ChatAttachmentRef, MessageQuoteMeta } from '@opc/shared/domain';
+import { mergeMessageReactionUpdate } from '@opc/shared/reactions';
+import type { Message } from '@opc/shared/domain';
+import type { ChatMessageUpdate, SetMessageReactionResult } from '@opc/shared/ipc';
 import type { AssistantActivityPhase, ChatMessagePage, ChatSearchResult } from '@opc/shared/ipc';
 
 const HISTORY_SEARCH_PAGE_SIZE = 200;
@@ -41,7 +45,19 @@ interface ChatPanelProps {
   onNavigateSearchJump?: (next: SearchJumpTarget) => void;
   onClearSearchJump?: () => void;
   onWelcomeVisibilityChange?: (visible: boolean) => void;
-  onSend: (text: string, mentionIds: string[], attachments?: ChatAttachmentRef[]) => void;
+  onSend: (
+    text: string,
+    mentionIds: string[],
+    attachments?: ChatAttachmentRef[],
+    quoteMeta?: MessageQuoteMeta,
+  ) => void;
+  onToggleReaction?: (
+    messageId: string,
+    emoji: string,
+    active: boolean,
+  ) => Promise<SetMessageReactionResult>;
+  subscribeMessageUpdates?: (listener: (update: ChatMessageUpdate | null) => void) => () => void;
+  getMessages?: (conversationId: string, messageIds: string[]) => Promise<Message[]>;
 }
 
 const BUSY_PHASES: ReadonlySet<AssistantActivityPhase> = new Set([
@@ -65,7 +81,11 @@ export function ChatPanel({
   onClearSearchJump,
   onWelcomeVisibilityChange,
   onSend,
+  onToggleReaction,
+  subscribeMessageUpdates,
+  getMessages,
 }: ChatPanelProps) {
+  const { t } = useTranslation();
   const [streamState, setStreamState] = useState<MessageStreamState>(() => ({
     messages: conversation.messages,
     firstItemIndex: INITIAL_FIRST_ITEM_INDEX,
@@ -149,18 +169,43 @@ export function ChatPanel({
   }, [loadOlderMessages]);
 
   const [locatingTarget, setLocatingTarget] = useState(false);
+  const [localQuoteJump, setLocalQuoteJump] = useState<SearchJumpTarget | null>(null);
   const [historyMatches, setHistoryMatches] = useState<readonly HistoryMatchEntry[]>([]);
   const [historyTruncated, setHistoryTruncated] = useState(false);
   const [historyIndexing, setHistoryIndexing] = useState(false);
+  const effectiveSearchJump = searchJump ?? localQuoteJump;
   const hasLoadedMessages = streamState.messages.length > 0;
-  const targetMessageId = searchJump?.messageId;
-  const targetJumpNonce = searchJump?.nonce;
-  const searchQuery = searchJump?.query.trim() ?? '';
-  const searchFilters = searchJump?.filters;
+  const targetMessageId = effectiveSearchJump?.messageId;
+  const targetJumpNonce = effectiveSearchJump?.nonce;
+  const searchQuery = effectiveSearchJump?.query.trim() ?? '';
+  const searchFilters = effectiveSearchJump?.filters;
   const searchFiltersKey = serializeSearchFilters(searchFilters);
   const searchFiltersRef = useRef(searchFilters);
   searchFiltersRef.current = searchFilters;
   const reconciledCountsRef = useRef<Map<string, number>>(new Map());
+
+  const handleClearJump = useCallback(() => {
+    setLocalQuoteJump(null);
+    onClearSearchJump?.();
+  }, [onClearSearchJump]);
+
+  const handleJumpToMessage = useCallback(
+    (messageId: string) => {
+      const nextTarget: SearchJumpTarget = {
+        messageId,
+        query: '',
+        nonce: createSearchJumpNonce(),
+        reason: 'quote',
+      };
+      if (onNavigateSearchJump) {
+        setLocalQuoteJump(null);
+        onNavigateSearchJump(nextTarget);
+      } else {
+        setLocalQuoteJump(nextTarget);
+      }
+    },
+    [onNavigateSearchJump],
+  );
 
   // Fetch all matching messages across the entire conversation history (beyond the modal's page size)
   // so the in-chat floating match bar can jump seamlessly across every historical match.
@@ -258,6 +303,7 @@ export function ChatPanel({
       setLocatingTarget(false);
       return undefined;
     }
+
     let cancelled = false;
     setLocatingTarget(true);
     void (async () => {
@@ -281,17 +327,34 @@ export function ChatPanel({
           if (foundInPage || !page.hasMore) break;
           cursor = page.messages[0]?.id;
         }
+        if (
+          !cancelled &&
+          !searchQuery &&
+          !streamStateRef.current.messages.some((message) => message.id === targetMessageId)
+        ) {
+          handleClearJump();
+        }
       } finally {
         if (!cancelled) setLocatingTarget(false);
       }
     })();
-    return () => { cancelled = true; };
-  }, [hasLoadedMessages, loadOlderMessages, targetJumpNonce, targetMessageId]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    handleClearJump,
+    hasLoadedMessages,
+    loadOlderMessages,
+    searchQuery,
+    targetJumpNonce,
+    targetMessageId,
+  ]);
 
   // Reclaim memory from deeply scrolled / search-jumped history once the user returns to the bottom.
   const handleAtBottomChange = useCallback(
     (atBottom: boolean) => {
-      if (!atBottom || locatingTarget || searchJump) return;
+      if (!atBottom || locatingTarget || effectiveSearchJump) return;
       const MAX_RETAINED_AT_BOTTOM = 200;
       const KEEP_RECENT_MESSAGES = 120;
       if (streamStateRef.current.messages.length <= MAX_RETAINED_AT_BOTTOM) return;
@@ -307,15 +370,89 @@ export function ChatPanel({
       });
       setTrimmedOlder(true);
     },
-    [locatingTarget, searchJump],
+    [effectiveSearchJump, locatingTarget],
   );
 
   const handleSendMessage = useCallback(
-    (text: string, mentionIds: string[], attachments?: ChatAttachmentRef[]) => {
-      onClearSearchJump?.();
-      onSend(text, mentionIds, attachments);
+    (
+      text: string,
+      mentionIds: string[],
+      attachments?: ChatAttachmentRef[],
+      quoteMeta?: MessageQuoteMeta,
+    ) => {
+      handleClearJump();
+      onSend(text, mentionIds, attachments, quoteMeta);
     },
-    [onClearSearchJump, onSend],
+    [handleClearJump, onSend],
+  );
+
+  const [reactionError, setReactionError] = useState<string | null>(null);
+  const pendingReactions = useRef(new Set<string>());
+  const mergeReactionMessages = useCallback((messages: readonly Message[]) => {
+    const updates = new Map(messages.map((message) => [message.id, message]));
+    setStreamState((current) => {
+      const next = {
+        ...current,
+        messages: current.messages.map((message) => {
+          const update = updates.get(message.id);
+          return update ? mergeMessageReactionUpdate(message, update) : message;
+        }),
+      };
+      streamStateRef.current = next;
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!subscribeMessageUpdates) return undefined;
+    let alive = true;
+    const stop = subscribeMessageUpdates((update) => {
+      if (update) {
+        if (update.conversationId === conversation.id) mergeReactionMessages([update.message]);
+        return;
+      }
+      if (!getMessages || !onToggleReaction) return;
+      const ids = streamStateRef.current.messages.map((message) => message.id);
+      void (async () => {
+        for (let i = 0; alive && i < ids.length; i += 200) {
+          const messages = await getMessages(conversation.id, ids.slice(i, i + 200));
+          if (alive) mergeReactionMessages(messages);
+        }
+      })().catch(() => {});
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [
+    conversation.id,
+    getMessages,
+    mergeReactionMessages,
+    onToggleReaction,
+    subscribeMessageUpdates,
+  ]);
+
+  const handleToggleReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      if (!onToggleReaction || pendingReactions.current.has(messageId)) return;
+      const target = streamStateRef.current.messages.find((message) => message.id === messageId);
+      if (!target) return;
+      const active = !target.reactions?.some(
+        (reaction) => reaction.actor === 'user' && reaction.emoji === emoji,
+      );
+      pendingReactions.current.add(messageId);
+      setReactionError(null);
+      void onToggleReaction(messageId, emoji, active)
+        .then((result) => {
+          if (!result.ok) throw new Error(result.reason);
+          mergeReactionMessages([result.message]);
+        })
+        .catch((error: unknown) => {
+          setReactionError(error instanceof Error ? error.message : t('chat.reactions.failed'));
+        })
+        .finally(() => pendingReactions.current.delete(messageId));
+    },
+    [mergeReactionMessages, onToggleReaction, t],
   );
 
   // Newest first; the composer walks it backwards on ArrowUp / ArrowDown.
@@ -351,15 +488,23 @@ export function ChatPanel({
             hasOlderMessages={hasOlderMessages || trimmedOlder}
             onLoadOlder={handleLoadOlder}
             onAtBottomChange={handleAtBottomChange}
-            searchJump={searchJump}
+            searchJump={effectiveSearchJump}
             historyMatches={historyMatches}
             historyTruncated={historyTruncated}
             historyLoading={locatingTarget || historyIndexing}
             onNavigateSearchJump={onNavigateSearchJump}
             onReconcileMatchCount={handleReconcileMatchCount}
-            onClearSearchJump={onClearSearchJump}
+            onClearSearchJump={handleClearJump}
+            onJumpToMessage={handleJumpToMessage}
+            onToggleReaction={onToggleReaction ? handleToggleReaction : undefined}
           />
         )}
+
+        {reactionError ? (
+          <p role="alert" className="px-6 text-sm text-red-500">
+            {reactionError}
+          </p>
+        ) : null}
 
         <Composer
           key={conversation.id}
@@ -391,7 +536,9 @@ function WelcomeCanvas({ onSend }: { onSend: (text: string) => void }) {
           <span>{t('chat.welcome.online')}</span>
           {festivalPreset ? (
             <>
-              <span aria-hidden className="opacity-45">·</span>
+              <span aria-hidden className="opacity-45">
+                ·
+              </span>
               <span>{t(festivalPreset.labelKey)}</span>
             </>
           ) : null}
@@ -412,19 +559,36 @@ function WelcomeCanvas({ onSend }: { onSend: (text: string) => void }) {
               <Compass size={22} strokeWidth={1.7} />
             </span>
             <span className="min-w-0 flex-1 space-y-2">
-              <span className="buddy-starter-title block text-[14px] font-medium leading-snug">“{t('chat.welcome.prompts.plan.title')}”</span>
+              <span className="buddy-starter-title block text-[14px] font-medium leading-snug">
+                “{t('chat.welcome.prompts.plan.title')}”
+              </span>
               <span className="flex items-center justify-between gap-2">
-                <span className="buddy-welcome-result inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium"><span className="flex size-4 items-center justify-center rounded-full bg-success text-white"><Check size={10} strokeWidth={3} /></span>{t('chat.welcome.prompts.plan.description')}</span>
-                <span className="buddy-welcome-action inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium opacity-80 transition group-hover:translate-x-0.5 group-hover:opacity-100">{t('chat.welcome.tryIt')}<ArrowRight size={14} /></span>
+                <span className="buddy-welcome-result inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium">
+                  <span className="flex size-4 items-center justify-center rounded-full bg-success text-white">
+                    <Check size={10} strokeWidth={3} />
+                  </span>
+                  {t('chat.welcome.prompts.plan.description')}
+                </span>
+                <span className="buddy-welcome-action inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium opacity-80 transition group-hover:translate-x-0.5 group-hover:opacity-100">
+                  {t('chat.welcome.tryIt')}
+                  <ArrowRight size={14} />
+                </span>
               </span>
             </span>
           </button>
           <button type="button" onClick={() => onSend(t('chat.welcome.prompts.organize.message'))} className="buddy-starter group flex w-full flex-col items-center justify-between gap-4 rounded-[16px] border p-3.5 text-left transition-all sm:flex-row">
             <span className="min-w-0 flex-1 space-y-2">
-              <span className="buddy-starter-title block text-[14px] font-medium leading-snug">“{t('chat.welcome.prompts.organize.title')}”</span>
+              <span className="buddy-starter-title block text-[14px] font-medium leading-snug">
+                “{t('chat.welcome.prompts.organize.title')}”
+              </span>
               <span className="flex items-center justify-between gap-3">
-                <span className="buddy-starter-description text-[12px]">{t('chat.welcome.prompts.organize.description')}</span>
-                <span className="buddy-welcome-action inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium opacity-80 transition group-hover:translate-x-0.5 group-hover:opacity-100">{t('chat.welcome.tryIt')}<ArrowRight size={14} /></span>
+                <span className="buddy-starter-description text-[12px]">
+                  {t('chat.welcome.prompts.organize.description')}
+                </span>
+                <span className="buddy-welcome-action inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium opacity-80 transition group-hover:translate-x-0.5 group-hover:opacity-100">
+                  {t('chat.welcome.tryIt')}
+                  <ArrowRight size={14} />
+                </span>
               </span>
             </span>
             <LandscapeIllustration className="h-[74px] w-[116px]" />
@@ -472,13 +636,28 @@ function StarterPrompt({
 }
 
 function LandscapeIllustration({ className }: { className: string }) {
-  return <span aria-hidden className={`buddy-landscape relative block shrink-0 overflow-hidden rounded-[11px] border ${className}`}>
-    <svg viewBox="0 0 160 104" className="block size-full">
-      <defs><linearGradient id="buddy-landscape-sky" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#cbe2ee" /><stop offset="1" stopColor="#deeff5" /></linearGradient></defs>
-      <rect width="160" height="104" fill="url(#buddy-landscape-sky)" /><circle cx="44" cy="30" r="10" fill="#eae6d3" />
-      <path d="M108 36c0-6 6-10 12-8 3-6 13-6 17 0 5 0 9 4 9 9s-4 6-9 6h-24c-4 0-5-3-5-7Z" fill="white" />
-      <path d="m58 104 48-62 50 62Z" fill="#78bca1" /><path d="m-8 104 50-56 56 56Z" fill="#59a889" />
-      <path d="M-10 104q50-30 102-14 38 8 74-8v22Z" fill="#8ed1b5" opacity=".75" />
-    </svg>
-  </span>;
+  return (
+    <span
+      aria-hidden
+      className={`buddy-landscape relative block shrink-0 overflow-hidden rounded-[11px] border ${className}`}
+    >
+      <svg viewBox="0 0 160 104" className="block size-full">
+        <defs>
+          <linearGradient id="buddy-landscape-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#cbe2ee" />
+            <stop offset="1" stopColor="#deeff5" />
+          </linearGradient>
+        </defs>
+        <rect width="160" height="104" fill="url(#buddy-landscape-sky)" />
+        <circle cx="44" cy="30" r="10" fill="#eae6d3" />
+        <path
+          d="M108 36c0-6 6-10 12-8 3-6 13-6 17 0 5 0 9 4 9 9s-4 6-9 6h-24c-4 0-5-3-5-7Z"
+          fill="white"
+        />
+        <path d="m58 104 48-62 50 62Z" fill="#78bca1" />
+        <path d="m-8 104 50-56 56 56Z" fill="#59a889" />
+        <path d="M-10 104q50-30 102-14 38 8 74-8v22Z" fill="#8ed1b5" opacity=".75" />
+      </svg>
+    </span>
+  );
 }

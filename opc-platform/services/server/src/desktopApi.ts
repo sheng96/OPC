@@ -90,6 +90,8 @@ const routes = {
   'chat:loadOlderMessages': ['chat', 'loadOlderMessages', 'ss'],
   'chat:searchMessages': ['chat', 'searchMessages', 'o'],
   'chat:sendMessage': ['chatActions', 'sendMessage', 'o'],
+  'chat:setReaction': ['chat', 'setReaction', 'o'],
+  'chat:getMessages': ['chat', 'getMessages', 'sa'],
   'chat:interrupt': ['routerControls', 'interrupt', 'S'],
   'chat:getContextStats': ['routerControls', 'getContextStats', ''],
   'chat:compactContext': ['routerControls', 'compactContext', ''],

@@ -723,7 +723,7 @@ export class RemoteGatewayServer {
         return;
       }
 
-      if (this.deps.handleExtraHttp && await this.deps.handleExtraHttp(req, res)) return;
+      if (this.deps.handleExtraHttp && (await this.deps.handleExtraHttp(req, res))) return;
       this.sendJson(res, 404, { ok: false, error: 'Not Found' });
     } catch (error) {
       if (!res.headersSent && !res.destroyed) {
@@ -998,6 +998,7 @@ export class RemoteGatewayServer {
             const offered = wire.capabilities ?? {};
             const capabilities: RemoteNegotiatedCapabilities = {
               ...(offered.chatDelta ? { chatDelta: true } : {}),
+              ...(offered.messageReactions ? { messageReactions: true } : {}),
               ...(offered.snapshotRevision ? { snapshotRevision: true } : {}),
               ...(offered.idempotentSend ? { idempotentSend: true } : {}),
             };

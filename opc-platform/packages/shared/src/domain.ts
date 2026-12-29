@@ -1628,6 +1628,25 @@ export interface MessageChannelMeta {
   direction: 'inbound' | 'outbound';
 }
 
+export type MessageReactionActor = 'router' | 'user';
+
+export interface MessageReaction {
+  emoji: string;
+
+  actor: MessageReactionActor;
+  createdAt: number;
+}
+
+export type MessageQuoteActor = 'assistant' | 'user' | 'agent';
+
+export interface MessageQuoteMeta {
+  /** Author category of the quoted message so UI renders "你回复了{助手名}" or "你回复了自己". */
+  actor: MessageQuoteActor;
+
+  sourceLabel?: string;
+  messageId?: string;
+}
+
 export interface Message {
   id: string;
   kind: MessageKind;
@@ -1652,6 +1671,12 @@ export interface Message {
   attachments?: ChatAttachmentRef[];
   /** Present when mirrored to/from an external app channel (e.g. Feishu). */
   channelMeta?: MessageChannelMeta;
+
+  reactions?: MessageReaction[];
+  /** 用于忽略晚到的表情操作响应。 */
+  reactionVersion?: number;
+
+  quoteMeta?: MessageQuoteMeta;
 }
 
 /**

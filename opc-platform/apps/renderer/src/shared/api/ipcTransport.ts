@@ -1,4 +1,9 @@
-import type { ChatSnapshot, OpcBridge, SendMessageInput } from '@opc/shared/ipc';
+import type {
+  ChatSnapshot,
+  OpcBridge,
+  SendMessageInput,
+  SetMessageReactionInput,
+} from '@opc/shared/ipc';
 import { EMPTY_SNAPSHOT, type ChatTransport } from './chatTransport';
 
 /**
@@ -44,6 +49,14 @@ export class IpcChatTransport implements ChatTransport {
   sendMessage = (input: SendMessageInput): void => {
     void this.bridge.chat.sendMessage(input);
   };
+
+  setReaction = (input: SetMessageReactionInput) => this.bridge.chat.setReaction(input);
+
+  getMessages = (conversationId: string, messageIds: string[]) =>
+    this.bridge.chat.getMessages(conversationId, messageIds);
+  supportsReactions = () => this.bridge.chat.supportsReactions();
+  subscribeMessageUpdates: ChatTransport['subscribeMessageUpdates'] = (listener) =>
+    this.bridge.chat.onMessageUpdated(listener);
 
   markRead = (conversationId: string): void => {
     void this.bridge.chat.markRead(conversationId);

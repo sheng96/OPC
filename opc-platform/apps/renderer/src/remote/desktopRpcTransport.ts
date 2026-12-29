@@ -118,6 +118,12 @@ export class DesktopRpcTransport {
       return { ...metadata, ...(audioBase64 ? { bytes: Uint8Array.from(atob(audioBase64), char => char.charCodeAt(0)) } : {}) };
     }],
     [IPC.chat.sendMessage, (args) => this.remote.call('chat.sendMessage', args[0])],
+    [IPC.chat.setReaction, (args) => this.remote.call('chat.setReaction', args[0])],
+    [
+      IPC.chat.getMessages,
+      (args) =>
+        this.remote.call('chat.getMessages', { conversationId: args[0], messageIds: args[1] }),
+    ],
     [IPC.chatMedia.register, async (args) => {
       const { kind } = args[0] as Parameters<ChatMediaBridge['register']>[0];
       const options = args[1] as Parameters<ChatMediaBridge['register']>[1];
@@ -299,5 +305,4 @@ export class DesktopRpcTransport {
       ...(typeof payload.text === 'string' ? { text: payload.text, bom: options.bom === true } : {}),
     });
   }
-
 }

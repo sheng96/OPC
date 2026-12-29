@@ -12,6 +12,8 @@ export interface SearchJumpTarget {
   filters?: SearchFilterCriteria;
   /** When stepping upwards into an older message, land on its last match instead of the first. */
   matchPosition?: 'first' | 'last';
+
+  reason?: 'search' | 'quote';
 }
 
 export interface HistoryMatchEntry {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BuddyAvatarImage } from '@opc/shared/buddyAvatar';
+import { normalizeMessageQuoteMeta } from '@opc/shared/quotes';
 import type {
   ApprovalPermitScope,
   ChatAttachmentRef,
@@ -160,7 +161,11 @@ export class CoreRpcRouter {
     return this.execute(method, params, ctx);
   }
 
-  private async execute(method: RemoteMethod, params: unknown, ctx: RemoteRpcContext): Promise<unknown> {
+  private async execute(
+    method: RemoteMethod,
+    params: unknown,
+    ctx: RemoteRpcContext,
+  ): Promise<unknown> {
     const p = isObject(params) ? params : {};
 
     switch (method) {
@@ -207,6 +212,28 @@ export class CoreRpcRouter {
       case 'chat.searchMessages':
         return this.deps.chat.searchMessages(p as ChatSearchInput);
 
+      case 'chat.getMessages': {
+        if (typeof p.conversationId !== 'string' || !Array.isArray(p.messageIds))
+          throw new Error('消息查询参数无效');
+        return this.deps.chat.getMessages(p.conversationId, p.messageIds as string[]);
+      }
+
+      case 'chat.setReaction': {
+        if (
+          typeof p.conversationId !== 'string' ||
+          typeof p.messageId !== 'string' ||
+          typeof p.emoji !== 'string' ||
+          typeof p.active !== 'boolean'
+        )
+          throw new Error('表情回应参数无效');
+        return this.deps.chat.setReaction({
+          conversationId: p.conversationId,
+          messageId: p.messageId,
+          emoji: p.emoji,
+          active: p.active,
+        });
+      }
+
       case 'chat.sendMessage': {
         const conversationId = String(p.conversationId ?? '').trim() || this.deps.chat.ensureAssistant();
         const text = typeof p.text === 'string' ? p.text : '';
@@ -224,10 +251,12 @@ export class CoreRpcRouter {
         if (clientMessageId && this.checkAndRecordClientMessage(ctx.deviceId, clientMessageId)) {
           return { ok: true, deduplicated: true };
         }
+        const quoteMeta = normalizeMessageQuoteMeta(p.quoteMeta);
         const input: SendMessageInput = {
           conversationId,
           text,
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
+          ...(quoteMeta ? { quoteMeta } : {}),
         };
         this.deps.chat.sendMessage(input);
         return { ok: true };

@@ -19,6 +19,14 @@ function createTransport(httpBaseUrl: string | null) {
 }
 
 describe('DesktopRpcTransport media', () => {
+  it('传递幂等表情操作和指定消息查询参数', async () => {
+    const { rpc, call } = createTransport('https://server.test');
+    const reaction = { conversationId: 'c', messageId: 'm', emoji: '👍', active: true };
+    await rpc.invoke(IPC.chat.setReaction, reaction);
+    expect(call).toHaveBeenLastCalledWith('chat.setReaction', reaction);
+    await rpc.invoke(IPC.chat.getMessages, 'c', ['m']);
+    expect(call).toHaveBeenLastCalledWith('chat.getMessages', { conversationId: 'c', messageIds: ['m'] });
+  });
   it('does not request a video thumbnail over the relay', async () => {
     const { rpc, call } = createTransport(null);
     expect(await rpc.invoke(IPC.chatMedia.register, { kind: 'video' }, { thumbnail: true })).toEqual({ ok: false });

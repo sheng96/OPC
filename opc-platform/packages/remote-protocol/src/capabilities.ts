@@ -17,6 +17,8 @@ export const REMOTE_STANDARD_METHODS = [
   'chat.loadOlderMessages',
   'chat.searchMessages',
   'chat.sendMessage',
+  'chat.setReaction',
+  'chat.getMessages',
   'chat.markRead',
   'chat.ensureAssistant',
   'chat.interrupt',

@@ -8,6 +8,8 @@ import type {
   WorkTask,
 } from '@opc/shared/domain';
 import type { CompanyDatabase } from '../data/companyDatabase';
+import { normalizeMessageQuoteMeta } from '@opc/shared/quotes';
+import { applyMessageReactionChange } from '@opc/shared/reactions';
 import type {
   AssistantActivity,
   AssistantActivityPhase,
@@ -16,6 +18,9 @@ import type {
   ChatSearchPage,
   ChatSnapshot,
   SendMessageInput,
+  SetMessageReactionInput,
+  SetMessageReactionResult,
+  ChatMessageUpdate,
 } from '@opc/shared/ipc';
 import type { ChatAttachmentRef } from '@opc/shared/domain';
 
@@ -53,7 +58,11 @@ interface Speaker {
 }
 
 function isActionCard(block: ChatContentBlock, type: 'approval' | 'workflow', id: string): boolean {
-  return (block.type === 'approval' || block.type === 'workflow') && block.type === type && block.reportId === id;
+  return (
+    (block.type === 'approval' || block.type === 'workflow') &&
+    block.type === type &&
+    block.reportId === id
+  );
 }
 
 function isStoredActionCard(block: ChatContentBlock): block is StoredActionCard {
@@ -102,6 +111,7 @@ export class ChatService {
    */
   onUserMessage?: (input: { conversationId: string; text: string; attachments?: ChatAttachmentRef[] }) => void;
   private readonly listeners = new Set<(snapshot: ChatSnapshot) => void>();
+  private readonly messageUpdateListeners = new Set<(update: ChatMessageUpdate) => void>();
   private activeConversationId: string | null = null;
   private lastBroadcastAt = 0;
   private streamBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -656,8 +666,12 @@ export class ChatService {
         return rows.map((row) => JSON.parse(row.payload) as Message).filter((message) => message.kind !== 'task' && message.kind !== 'deliverable');
       }
     }
-    return this.snapshot.conversations.find((item) => item.id === conversationId)?.messages
-      .filter((message) => message.kind !== 'task' && message.kind !== 'deliverable').slice() ?? [];
+    return (
+      this.snapshot.conversations
+        .find((item) => item.id === conversationId)
+        ?.messages.filter((message) => message.kind !== 'task' && message.kind !== 'deliverable')
+        .slice() ?? []
+    );
   };
 
   /**
@@ -850,7 +864,8 @@ export class ChatService {
   };
 
   /** Stores one user-authored message, persists and notifies listeners. */
-  sendMessage = ({ conversationId, text, attachments }: SendMessageInput): void => {
+  sendMessage = ({ conversationId, text, attachments, quoteMeta }: SendMessageInput): void => {
+    const normalizedQuoteMeta = normalizeMessageQuoteMeta(quoteMeta);
     const conversation = this.snapshot.conversations.find((item) => item.id === conversationId);
     if (!conversation) return;
 
@@ -866,6 +881,7 @@ export class ChatService {
         timestamp: now,
         text,
         ...(attachments?.length ? { attachments } : {}),
+        ...(normalizedQuoteMeta ? { quoteMeta: normalizedQuoteMeta } : {}),
       },
       { read: true },
     );
@@ -1105,10 +1121,7 @@ export class ChatService {
     });
   };
 
-  private removeActionCard(
-    type: 'approval' | 'workflow',
-    reportId: string,
-  ): void {
+  private removeActionCard(type: 'approval' | 'workflow', reportId: string): void {
     if (this.db) {
       const rows = this.actionCardRows(type, reportId);
       const changedByConversation = new Map<string, Set<string>>();
@@ -1142,7 +1155,10 @@ export class ChatService {
       );
       for (const conversationId of changedByConversation.keys()) {
         const row = latestQuery.get(conversationId) as { payload: string } | undefined;
-        latestByConversation.set(conversationId, row ? JSON.parse(row.payload) as Message : undefined);
+        latestByConversation.set(
+          conversationId,
+          row ? (JSON.parse(row.payload) as Message) : undefined,
+        );
       }
       this.commit({ conversations: this.snapshot.conversations.map((conversation) => {
         const changedIds = changedByConversation.get(conversation.id);
@@ -1337,6 +1353,95 @@ export class ChatService {
       ),
     });
   }
+
+  subscribeMessageUpdates = (listener: (update: ChatMessageUpdate) => void): (() => void) => {
+    this.messageUpdateListeners.add(listener);
+    return () => this.messageUpdateListeners.delete(listener);
+  };
+
+  getMessages = (conversationId: string, messageIds: string[]): Message[] => {
+    if (
+      !Array.isArray(messageIds) ||
+      messageIds.length > 200 ||
+      messageIds.some((id) => typeof id !== 'string' || !id || id.length > 120)
+    ) {
+      throw new Error('消息查询参数无效');
+    }
+    const conversation = this.snapshot.conversations.find((item) => item.id === conversationId);
+    if (!conversation) return [];
+    const inMemory = new Map(conversation.messages.map((message) => [message.id, message]));
+    const result: Message[] = [];
+    for (const id of new Set(messageIds)) {
+      const hot = inMemory.get(id);
+      if (hot) {
+        result.push(hot);
+        continue;
+      }
+      const row = this.db
+        ?.prepare('SELECT payload FROM message WHERE conversation_id = ? AND id = ?')
+        .get(conversationId, id) as { payload: string } | undefined;
+      if (!row) continue;
+      try {
+        const message = JSON.parse(row.payload) as Message;
+        if (message && message.id === id) result.push(message);
+      } catch {
+        /* 损坏的旧消息不阻断其余消息的刷新。 */
+      }
+    }
+    return result;
+  };
+
+  setReaction = (input: SetMessageReactionInput): SetMessageReactionResult => {
+    if (
+      !input ||
+      typeof input.conversationId !== 'string' ||
+      typeof input.messageId !== 'string' ||
+      typeof input.emoji !== 'string' ||
+      typeof input.active !== 'boolean' ||
+      !input.messageId ||
+      input.messageId.length > 120 ||
+      !input.conversationId
+    ) {
+      return { ok: false, reason: '表情回应参数无效' };
+    }
+    const message = this.getMessages(input.conversationId, [input.messageId])[0];
+    if (!message) return { ok: false, reason: '找不到目标消息' };
+    if (message.streaming || message.kind !== 'text')
+      return { ok: false, reason: '此消息暂不支持表情回应' };
+    const change = applyMessageReactionChange(message.reactions, {
+      emoji: input.emoji,
+      actor: 'user',
+      mode: input.active ? 'add' : 'remove',
+    });
+    if (!change.ok) return { ok: false, reason: change.reason ?? '无法更新表情回应' };
+    if (change.action === 'unchanged') return { ok: true, message };
+    const next: Message = {
+      ...message,
+      reactionVersion: (message.reactionVersion ?? 0) + 1,
+    };
+    if (change.reactions.length) next.reactions = change.reactions;
+    else delete next.reactions;
+    const conversation = this.snapshot.conversations.find(
+      (item) => item.id === input.conversationId,
+    )!;
+    if (conversation.messages.some((item) => item.id === input.messageId)) {
+      this.patchConversation(conversation.id, (current) => ({
+        ...current,
+        messages: current.messages.map((item) => (item.id === next.id ? next : item)),
+      }));
+    } else {
+      const serialized = JSON.stringify(next);
+      this.db!.prepare('UPDATE message SET payload = ? WHERE conversation_id = ? AND id = ?').run(
+        serialized,
+        conversation.id,
+        next.id,
+      );
+      // 历史消息不进入热窗口，避免每次回看操作扩大常驻内存。
+    }
+    for (const listener of this.messageUpdateListeners)
+      listener({ conversationId: conversation.id, message: next });
+    return { ok: true, message: next };
+  };
 
   private broadcastSnapshot(): void {
     this.lastBroadcastAt = Date.now();

@@ -19,6 +19,8 @@ export const DESKTOP_BUSINESS_CHANNELS = [
   'chat:loadOlderMessages',
   'chat:searchMessages',
   'chat:sendMessage',
+  'chat:setReaction',
+  'chat:getMessages',
   'chat:interrupt',
   'chat:getContextStats',
   'chat:compactContext',
@@ -176,6 +178,7 @@ export type DesktopBusinessChannel = (typeof DESKTOP_BUSINESS_CHANNELS)[number];
 export interface DesktopInvokeRequest { channel: DesktopBusinessChannel; args: readonly unknown[]; }
 export const DESKTOP_EVENT_CHANNELS = [
   'chat:snapshot',
+  'chat:messageUpdated',
   'company:changed',
   'work:taskChanged',
   'work:progress',

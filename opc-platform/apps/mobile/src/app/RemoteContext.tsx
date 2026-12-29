@@ -12,7 +12,17 @@ import {
   applyWorkerProgressToThreads,
   type ActiveThreadProgress,
 } from '@opc/shared/buddyActions';
-import type { ChatAttachmentRef, CompanyProfile, Message, WorkTask, WorkerProgressEvent } from '@opc/shared/domain';
+import type {
+  ChatAttachmentRef,
+  CompanyProfile,
+  Message,
+  MessageQuoteMeta,
+  WorkTask,
+  WorkerProgressEvent,
+} from '@opc/shared/domain';
+import { mergeMessageReactionUpdate } from '@opc/shared/reactions';
+import { normalizeMessageQuoteMeta } from '@opc/shared/quotes';
+import type { ChatMessageUpdate, SetMessageReactionResult } from '@opc/shared/ipc';
 import type { ResolvedTheme } from '@opc/shared/themePresets';
 import type { ChatMessagePage, ChatSnapshot } from '@opc/shared/ipc';
 import {
@@ -79,6 +89,7 @@ export interface PendingOutboxItem {
   conversationId?: string;
   text: string;
   attachments?: ChatAttachmentRef[];
+  quoteMeta?: MessageQuoteMeta;
   createdAt: number;
   status: 'queued' | 'sending' | 'failed';
   error?: string;
@@ -134,7 +145,9 @@ interface RemoteContextValue {
     conversationId?: string;
     text: string;
     attachments?: ChatAttachmentRef[];
+    quoteMeta?: MessageQuoteMeta;
   }) => Promise<boolean>;
+  toggleReaction: (conversationId: string, messageId: string, emoji: string) => Promise<boolean>;
   retryOutboxItem: (clientMessageId: string) => void;
   cancelOutboxItem: (clientMessageId: string) => void;
   consumePendingShare: () => void;
@@ -158,7 +171,7 @@ function createClientMessageId(): string {
   return `cmsg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function loadPersistedOutbox(): PendingOutboxItem[] {
+export function loadPersistedOutbox(): PendingOutboxItem[] {
   try {
     const hostId = loadPairedHost()?.hostId;
     const raw = globalThis.localStorage?.getItem(OUTBOX_STORAGE_KEY);
@@ -179,6 +192,7 @@ function loadPersistedOutbox(): PendingOutboxItem[] {
       .map((item) => ({
         ...item,
         hostId: item.hostId || hostId || '',
+        quoteMeta: normalizeMessageQuoteMeta(item.quoteMeta),
         status: item.status === 'failed' ? 'failed' : 'queued',
       }));
   } catch {
@@ -186,7 +200,7 @@ function loadPersistedOutbox(): PendingOutboxItem[] {
   }
 }
 
-function persistOutbox(items: readonly PendingOutboxItem[]): void {
+export function persistOutbox(items: readonly PendingOutboxItem[]): void {
   try {
     // Persist text-only queued items across app restarts (binary attachment refs are session-bound).
     const serializable = items
@@ -198,6 +212,7 @@ function persistOutbox(items: readonly PendingOutboxItem[]): void {
         ...(item.sent ? { sent: item.sent } : {}),
         ...(item.conversationId ? { conversationId: item.conversationId } : {}),
         text: item.text,
+        quoteMeta: normalizeMessageQuoteMeta(item.quoteMeta),
         createdAt: item.createdAt,
         status: item.status === 'failed' ? 'failed' : 'queued',
         ...(item.error ? { error: item.error } : {}),
@@ -356,12 +371,116 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           : snap;
       };
 
-      const merged = mergeConv(rawSnap);
+      const previous = new Map(
+        chatSnapshotRef.current?.conversations.map((conversation) => [
+          conversation.id,
+          new Map(conversation.messages.map((message) => [message.id, message])),
+        ]),
+      );
+      const baseMerged = mergeConv(rawSnap);
+      const merged = {
+        ...baseMerged,
+        conversations: baseMerged.conversations.map((conversation) => ({
+          ...conversation,
+          messages: conversation.messages.map((message) => {
+            const before = previous.get(conversation.id)?.get(message.id);
+            return before && (before.reactionVersion ?? 0) > (message.reactionVersion ?? 0)
+              ? mergeMessageReactionUpdate(message, before)
+              : message;
+          }),
+        })),
+      };
       maybeNotifyBackgroundMessage(chatSnapshotRef.current, merged);
       chatSnapshotRef.current = merged;
       setChatSnapshot(merged);
     },
     [maybeNotifyBackgroundMessage],
+  );
+
+  const applyReactionUpdates = useCallback(
+    (conversationId: string, messages: readonly Message[]) => {
+      const updates = new Map(messages.map((message) => [message.id, message]));
+      const merge = (current: Message[]) =>
+        current.map((message) => {
+          const update = updates.get(message.id);
+          return update ? mergeMessageReactionUpdate(message, update) : message;
+        });
+      const older = prependedMessagesRef.current.get(conversationId);
+      if (older) prependedMessagesRef.current.set(conversationId, merge(older));
+      const base = serverSnapshotRef.current;
+      if (base)
+        applySnapshot({
+          ...base,
+          conversations: base.conversations.map((conversation) =>
+            conversation.id === conversationId
+              ? { ...conversation, messages: merge(conversation.messages) }
+              : conversation,
+          ),
+        });
+    },
+    [applySnapshot],
+  );
+
+  const refreshHistoryReactions = useCallback(async () => {
+    const state = bridge.getState();
+    if (
+      state.phase !== 'connected' ||
+      !state.capabilities?.messageReactions ||
+      state.host?.hostId !== lastSyncedHostIdRef.current
+    )
+      return;
+    for (const [conversationId, messages] of prependedMessagesRef.current) {
+      for (let i = 0; i < messages.length; i += 200) {
+        const updates = await bridge.call<Message[]>(
+          'chat.getMessages',
+          {
+            conversationId,
+            messageIds: messages.slice(i, i + 200).map((message) => message.id),
+          },
+          { connectionEpoch: state.connectionEpoch },
+        );
+        if (
+          bridge.getState().connectionEpoch !== state.connectionEpoch ||
+          bridge.getState().host?.hostId !== state.host?.hostId
+        )
+          return;
+        applyReactionUpdates(conversationId, updates);
+      }
+    }
+  }, [applyReactionUpdates, bridge]);
+
+  const pendingReactions = useRef(new Set<string>());
+  const toggleReaction = useCallback(
+    async (conversationId: string, messageId: string, emoji: string): Promise<boolean> => {
+      const state = bridge.getState();
+      if (state.phase !== 'connected' || state.networkOffline)
+        throw new Error('连接恢复后才能添加表情回应');
+      if (!state.capabilities?.messageReactions) throw new Error('请先更新服务器以使用表情回应');
+      const key = conversationId + '/' + messageId;
+      if (pendingReactions.current.has(key)) return true;
+      const message = chatSnapshotRef.current?.conversations
+        .find((conversation) => conversation.id === conversationId)
+        ?.messages.find((item) => item.id === messageId);
+      if (!message) throw new Error('找不到目标消息');
+      const active = !message.reactions?.some(
+        (reaction) => reaction.actor === 'user' && reaction.emoji === emoji,
+      );
+      pendingReactions.current.add(key);
+      try {
+        const result = await bridge.call<SetMessageReactionResult>(
+          'chat.setReaction',
+          { conversationId, messageId, emoji, active },
+          { timeoutMs: 12_000, connectionEpoch: state.connectionEpoch },
+        );
+        if (bridge.getState().host?.hostId !== state.host?.hostId) return false;
+        if (!result.ok) throw new Error(result.reason);
+        applyReactionUpdates(conversationId, [result.message]);
+        return true;
+      } finally {
+        pendingReactions.current.delete(key);
+      }
+    },
+    [applyReactionUpdates, bridge],
   );
 
   const retainPagedHistory = useCallback((snapshot: ChatSnapshot, patch?: ChatDeltaPayload<Message>['conversation']) => {
@@ -389,8 +508,12 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       syncingChatRef.current = request;
       const current = () => {
         const latest = bridge.getState();
-        return syncingChatRef.current === request && latest.phase === 'connected' &&
-          latest.host?.hostId === hostId && latest.connectionEpoch === request.connectionEpoch;
+        return (
+          syncingChatRef.current === request &&
+          latest.phase === 'connected' &&
+          latest.host?.hostId === hostId &&
+          latest.connectionEpoch === request.connectionEpoch
+        );
       };
       const commit = (snap: ChatSnapshot, rev: number) => {
         chatRevRef.current = rev;
@@ -458,123 +581,155 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     [applySnapshot, bridge, retainPagedHistory],
   );
 
-  const flushOutbox = useCallback(async function flush() {
-    if (flushingOutboxRef.current || !appActiveRef.current) return;
-    const start = bridge.getState();
-    if (!start.host || start.phase !== 'connected' || start.networkOffline) return;
-    const hostId = start.host.hostId;
-    if (outboxRetryRef.current !== null) clearTimeout(outboxRetryRef.current);
-    outboxRetryRef.current = null;
-    flushingOutboxRef.current = true;
-    let retry = false;
-    try {
-      while (appActiveRef.current && bridge.getState().phase === 'connected' && bridge.getState().host?.hostId === hostId) {
-        const nextItem = outboxRef.current.find((item) => item.hostId === hostId && item.status === 'queued');
-        if (!nextItem) break;
-        const session = bridge.getState();
-        let sent = nextItem.sent;
-        if (sent && !canRetryUnconfirmedSend(sent, {
-          idempotentSend: session.capabilities.idempotentSend,
-          chatRevisionEpoch: session.chatRevisionEpoch,
-        }, Date.now(), OUTBOX_SESSION_STARTED_AT)) {
-          updateOutboxState((prev) => prev.map((item) => item.clientMessageId === nextItem.clientMessageId
-            ? { ...item, status: 'failed', error: '未收到发送回执，请先检查聊天记录再重试' }
-            : item));
-          continue;
-        }
-
-        updateOutboxState((prev) =>
-          prev.map((item) =>
-            item.clientMessageId === nextItem.clientMessageId
-              ? { ...item, status: 'sending', error: undefined }
-              : item,
-          ),
-        );
-
-        try {
-          const conversationId =
-            nextItem.conversationId ||
-            (lastSyncedHostIdRef.current === hostId ? chatSnapshotRef.current?.conversations[0]?.id : undefined) ||
-            (await bridge.call<string>('chat.ensureAssistant', undefined, {
-              timeoutMs: 15_000,
-              connectionEpoch: session.connectionEpoch,
-            }));
-
-          await bridge.call(
-            'chat.sendMessage',
-            {
-              conversationId,
-              text: nextItem.text,
-              clientMessageId: nextItem.clientMessageId,
-              ...(nextItem.attachments && nextItem.attachments.length > 0
-                ? { attachments: nextItem.attachments }
-                : {}),
-            },
-            {
-              timeoutMs: 20_000,
-              connectionEpoch: session.connectionEpoch,
-              onDispatch: () => {
-                sent = { at: sent?.at ?? Date.now(), serverEpoch: session.chatRevisionEpoch, attempts: (sent?.attempts ?? 0) + 1 };
-                updateOutboxState((prev) => prev.map((item) => item.clientMessageId === nextItem.clientMessageId
-                  ? { ...item, sent }
-                  : item));
+  const flushOutbox = useCallback(
+    async function flush() {
+      if (flushingOutboxRef.current || !appActiveRef.current) return;
+      const start = bridge.getState();
+      if (!start.host || start.phase !== 'connected' || start.networkOffline) return;
+      const hostId = start.host.hostId;
+      if (outboxRetryRef.current !== null) clearTimeout(outboxRetryRef.current);
+      outboxRetryRef.current = null;
+      flushingOutboxRef.current = true;
+      let retry = false;
+      try {
+        while (
+          appActiveRef.current &&
+          bridge.getState().phase === 'connected' &&
+          bridge.getState().host?.hostId === hostId
+        ) {
+          const nextItem = outboxRef.current.find(
+            (item) => item.hostId === hostId && item.status === 'queued',
+          );
+          if (!nextItem) break;
+          const session = bridge.getState();
+          let sent = nextItem.sent;
+          if (
+            sent &&
+            !canRetryUnconfirmedSend(
+              sent,
+              {
+                idempotentSend: session.capabilities.idempotentSend,
+                chatRevisionEpoch: session.chatRevisionEpoch,
               },
-            },
-          );
-          outboxFailuresRef.current = 0;
-
-          updateOutboxState((prev) =>
-            prev.filter((item) => item.clientMessageId !== nextItem.clientMessageId),
-          );
-        } catch (err) {
-          if (isTransientSendError(err) || bridge.getState().phase !== 'connected') {
-            retry = true;
-            // Re-queue for automatic idempotent retry once connection recovers.
+              Date.now(),
+              OUTBOX_SESSION_STARTED_AT,
+            )
+          ) {
             updateOutboxState((prev) =>
               prev.map((item) =>
                 item.clientMessageId === nextItem.clientMessageId
-                  ? { ...item, status: 'queued', error: undefined }
+                  ? { ...item, status: 'failed', error: '未收到发送回执，请先检查聊天记录再重试' }
                   : item,
               ),
             );
-            break;
+            continue;
           }
-          const message = err instanceof Error ? err.message : String(err);
+
           updateOutboxState((prev) =>
             prev.map((item) =>
               item.clientMessageId === nextItem.clientMessageId
-                ? { ...item, status: 'failed', error: message }
+                ? { ...item, status: 'sending', error: undefined }
                 : item,
             ),
           );
+
+          try {
+            const conversationId =
+              nextItem.conversationId ||
+              (lastSyncedHostIdRef.current === hostId
+                ? chatSnapshotRef.current?.conversations[0]?.id
+                : undefined) ||
+              (await bridge.call<string>('chat.ensureAssistant', undefined, {
+                timeoutMs: 15_000,
+                connectionEpoch: session.connectionEpoch,
+              }));
+
+            await bridge.call(
+              'chat.sendMessage',
+              {
+                conversationId,
+                text: nextItem.text,
+                clientMessageId: nextItem.clientMessageId,
+                ...(nextItem.quoteMeta ? { quoteMeta: nextItem.quoteMeta } : {}),
+                ...(nextItem.attachments && nextItem.attachments.length > 0
+                  ? { attachments: nextItem.attachments }
+                  : {}),
+              },
+              {
+                timeoutMs: 20_000,
+                connectionEpoch: session.connectionEpoch,
+                onDispatch: () => {
+                  sent = {
+                    at: sent?.at ?? Date.now(),
+                    serverEpoch: session.chatRevisionEpoch,
+                    attempts: (sent?.attempts ?? 0) + 1,
+                  };
+                  updateOutboxState((prev) =>
+                    prev.map((item) =>
+                      item.clientMessageId === nextItem.clientMessageId ? { ...item, sent } : item,
+                    ),
+                  );
+                },
+              },
+            );
+            outboxFailuresRef.current = 0;
+
+            updateOutboxState((prev) =>
+              prev.filter((item) => item.clientMessageId !== nextItem.clientMessageId),
+            );
+          } catch (err) {
+            if (isTransientSendError(err) || bridge.getState().phase !== 'connected') {
+              retry = true;
+              // Re-queue for automatic idempotent retry once connection recovers.
+              updateOutboxState((prev) =>
+                prev.map((item) =>
+                  item.clientMessageId === nextItem.clientMessageId
+                    ? { ...item, status: 'queued', error: undefined }
+                    : item,
+                ),
+              );
+              break;
+            }
+            const message = err instanceof Error ? err.message : String(err);
+            updateOutboxState((prev) =>
+              prev.map((item) =>
+                item.clientMessageId === nextItem.clientMessageId
+                  ? { ...item, status: 'failed', error: message }
+                  : item,
+              ),
+            );
+          }
+        }
+      } finally {
+        flushingOutboxRef.current = false;
+        const latest = bridge.getState();
+        const canFlush =
+          appActiveRef.current && latest.phase === 'connected' && !latest.networkOffline;
+        if (canFlush && (retry || latest.host?.hostId !== hostId)) {
+          const delay =
+            latest.connectionEpoch !== start.connectionEpoch
+              ? 0
+              : Math.min(8_000, 500 * 2 ** Math.min(4, outboxFailuresRef.current++));
+          outboxRetryRef.current = setTimeout(() => {
+            outboxRetryRef.current = null;
+            void flush();
+          }, delay);
         }
       }
-    } finally {
-      flushingOutboxRef.current = false;
-      const latest = bridge.getState();
-      const canFlush = appActiveRef.current && latest.phase === 'connected' && !latest.networkOffline;
-      if (canFlush && (retry || latest.host?.hostId !== hostId)) {
-        const delay = latest.connectionEpoch !== start.connectionEpoch
-          ? 0
-          : Math.min(8_000, 500 * 2 ** Math.min(4, outboxFailuresRef.current++));
-        outboxRetryRef.current = setTimeout(() => {
-          outboxRetryRef.current = null;
-          void flush();
-        }, delay);
-      }
-    }
-  }, [bridge, updateOutboxState]);
+    },
+    [bridge, updateOutboxState],
+  );
 
   const enqueueOutgoingMessage = useCallback(
     async (input: {
       conversationId?: string;
       text: string;
       attachments?: ChatAttachmentRef[];
+      quoteMeta?: MessageQuoteMeta;
     }): Promise<boolean> => {
       const trimmed = input.text.trim();
       const attachments = input.attachments && input.attachments.length > 0 ? input.attachments : undefined;
       if (!trimmed && !attachments) return false;
-
       const state = bridge.getState();
       if (!state.host || state.phase === 'revoked' || state.phase === 'unpaired') {
         return false;
@@ -585,6 +740,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         hostId: state.host.hostId,
         ...(input.conversationId ? { conversationId: input.conversationId } : {}),
         text: trimmed,
+        quoteMeta: normalizeMessageQuoteMeta(input.quoteMeta),
         ...(attachments ? { attachments } : {}),
         createdAt: Date.now(),
         status: 'queued',
@@ -715,7 +871,12 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   }, [bridge]);
 
   useEffect(() => {
+    let reactionEpoch = bridge.getState().connectionEpoch;
     const unsubState = bridge.subscribeState((next) => {
+      if (next.phase === 'connected' && next.connectionEpoch !== reactionEpoch) {
+        reactionEpoch = next.connectionEpoch;
+        void refreshHistoryReactions().catch(() => {});
+      }
       setConnection(next);
       // Invalidate private LAN HTTP signed media cache when roaming onto Relay-only transport.
       const nextHttpBase = next.activeEndpoint?.httpBaseUrl ?? null;
@@ -765,6 +926,11 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       chatRevRef.current = delta.rev;
       retainPagedHistory(current, delta.conversation);
       applySnapshot(updated);
+    });
+
+    const unsubReactions = bridge.on<ChatMessageUpdate>('chat:messageUpdated', (update) => {
+      if (update?.message && bridge.getState().host?.hostId === lastSyncedHostIdRef.current)
+        applyReactionUpdates(update.conversationId, [update.message]);
     });
 
     const unsubCompany = bridge.on('company:changed', () => void refreshCompanyProfile());
@@ -877,6 +1043,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       unsubState();
       unsubChat();
       unsubChatDelta();
+      unsubReactions();
       unsubCompany();
       unsubProgress();
       unsubTasks();
@@ -884,7 +1051,17 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility);
       bridge.disconnect('offline');
     };
-  }, [applySnapshot, bridge, flushOutbox, refreshCompanyProfile, retainPagedHistory, syncChatFromHost, syncViewportKeyboard]);
+  }, [
+    applyReactionUpdates,
+    refreshHistoryReactions,
+    applySnapshot,
+    bridge,
+    flushOutbox,
+    refreshCompanyProfile,
+    retainPagedHistory,
+    syncChatFromHost,
+    syncViewportKeyboard,
+  ]);
 
   const refreshTasks = useCallback(async () => {
     if (bridge.getState().phase !== 'connected') return;
@@ -1292,7 +1469,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(fallbackTimer);
   }, [checkForAppUpdate, connection.phase, mobileUpdate.appVersion]);
 
-  const companyProfile = hostProfile?.hostId === connection.host?.hostId ? hostProfile?.profile ?? null : null;
+  const companyProfile =
+    hostProfile?.hostId === connection.host?.hostId ? (hostProfile?.profile ?? null) : null;
   const visibleOutbox = useMemo(() => outbox.filter((item) => item.hostId === connection.host?.hostId), [outbox, connection.host?.hostId]);
   const assistantDisplayName = companyProfile?.assistantName?.trim() || 'Buddy';
 
@@ -1319,6 +1497,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       openAppUpdateInBrowser,
       dismissUpdateBanner,
       enqueueOutgoingMessage,
+      toggleReaction,
       retryOutboxItem,
       cancelOutboxItem,
       consumePendingShare: () => setPendingShare(null),
@@ -1344,6 +1523,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       connection,
       dismissUpdateBanner,
       enqueueOutgoingMessage,
+      toggleReaction,
       keyboardOpen,
       loadOlderMessages,
       loadingOlder,

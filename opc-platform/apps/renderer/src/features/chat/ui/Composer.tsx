@@ -6,6 +6,7 @@ import {
   MAX_CHAT_ATTACHMENT_TOTAL_BYTES,
   hasProviderKeyForScope,
   type ChatAttachmentRef,
+  type MessageQuoteMeta,
 } from '@opc/shared/domain';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,6 +14,7 @@ import {
   createComposerQuote,
   extractLeadingQuote,
   replaceComposerQuote,
+  toMessageQuoteMeta,
   type ComposerQuoteItem,
 } from '../model/composerQuotes';
 import { useVoiceRecorder } from '../model/useVoiceRecorder';
@@ -38,7 +40,12 @@ import { VoiceWaveformBar } from './VoiceWaveformBar';
 const MAX_COMPOSER_ROWS = 6;
 
 interface ComposerProps {
-  onSend: (text: string, mentionIds: string[], attachments?: ChatAttachmentRef[]) => void;
+  onSend: (
+    text: string,
+    mentionIds: string[],
+    attachments?: ChatAttachmentRef[],
+    quoteMeta?: MessageQuoteMeta,
+  ) => void;
   /** Previously sent user messages, newest first. */
   history: readonly string[];
   /** True while Router or a background Worker is actively running. */
@@ -48,7 +55,12 @@ interface ComposerProps {
 }
 
 /** Floating editorial two-row composer card aligned with the 760px message column. */
-export const Composer = memo(function Composer({ onSend, history, busy = false, onStop }: ComposerProps) {
+export const Composer = memo(function Composer({
+  onSend,
+  history,
+  busy = false,
+  onStop,
+}: ComposerProps) {
   const { t } = useTranslation();
   const profile = useCompanyProfile();
   const currentAssistantName = assistantName(profile, t('company.assistantFallback'));
@@ -165,7 +177,10 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
       if (signal.kind !== 'quote') return;
       if (!signal.text.trim()) return;
       setQuote((current) => {
-        const next = replaceComposerQuote(current, signal.text, signal.sourceLabel);
+        const next = replaceComposerQuote(current, signal.text, signal.sourceLabel, {
+          actor: signal.actor,
+          messageId: signal.messageId,
+        });
         quoteRef.current = next;
         return next;
       });
@@ -353,7 +368,7 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
     ): boolean => {
       const value = composeMessageWithQuote(outgoingQuote, rawText);
       if (!value && outgoingAttachments.length === 0) return false;
-      onSend(value, [], [...outgoingAttachments]);
+      onSend(value, [], [...outgoingAttachments], toMessageQuoteMeta(outgoingQuote));
       emitBuddySignal({ kind: 'sent' });
       if (festivalTheme !== 'none') {
         setSendBurstNonce((count) => count + 1);
@@ -619,7 +634,11 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
           onRemove={removeQuote}
         />
       ) : null}
-      {attachmentError ? <div className="buddy-attachment-error mx-auto mb-2 w-full max-w-[760px]" role="status">{attachmentError}</div> : null}
+      {attachmentError ? (
+        <div className="buddy-attachment-error mx-auto mb-2 w-full max-w-[760px]" role="status">
+          {attachmentError}
+        </div>
+      ) : null}
       <div
         className={`buddy-composer-bar mx-auto flex w-full max-w-[760px] flex-col ${isVoicePill ? 'buddy-composer-voice-pill rounded-full' : 'rounded-[20px]'} ${isVoiceActive ? 'buddy-composer-recording' : ''} ${dragging ? 'buddy-composer-dragging' : ''}`}
         onDragOver={(event) => {
@@ -643,8 +662,22 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
         }}
       >
         <ComposerFestivalSurface festivalTheme={festivalTheme} sendBurstNonce={sendBurstNonce} />
-        {dragging ? <div className="buddy-composer-drop-hint" aria-hidden="true"><Paperclip size={15} />松开即可添加附件</div> : null}
-        <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { void addFiles([...event.target.files ?? []]); event.currentTarget.value = ''; }} />
+        {dragging ? (
+          <div className="buddy-composer-drop-hint" aria-hidden="true">
+            <Paperclip size={15} />
+            松开即可添加附件
+          </div>
+        ) : null}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            void addFiles([...(event.target.files ?? [])]);
+            event.currentTarget.value = '';
+          }}
+        />
         {!isVoicePill ? (
           <textarea
             ref={inputRef}
@@ -818,7 +851,15 @@ export const Composer = memo(function Composer({ onSend, history, busy = false, 
   );
 });
 
-function AttachmentTray({ attachments, withExtraMargin = false, onRemove }: { attachments: readonly ChatAttachmentRef[]; withExtraMargin?: boolean; onRemove: (id: string) => void }) {
+function AttachmentTray({
+  attachments,
+  withExtraMargin = false,
+  onRemove,
+}: {
+  attachments: readonly ChatAttachmentRef[];
+  withExtraMargin?: boolean;
+  onRemove: (id: string) => void;
+}) {
   return (
     <div className={`buddy-attachment-tray mx-auto ${withExtraMargin ? 'mb-4' : 'mb-2'} w-full max-w-[760px]`} aria-label={`已选择 ${attachments.length} 个附件`}>
       <div className="buddy-attachment-tray-head">
@@ -826,7 +867,9 @@ function AttachmentTray({ attachments, withExtraMargin = false, onRemove }: { at
         <span className="buddy-attachment-tray-count">{attachments.length}/20</span>
       </div>
       <div className="buddy-attachment-list">
-        {attachments.map((file) => <AttachmentChip key={file.id} file={file} onRemove={() => onRemove(file.id)} />)}
+        {attachments.map((file) => (
+          <AttachmentChip key={file.id} file={file} onRemove={() => onRemove(file.id)} />
+        ))}
       </div>
     </div>
   );
@@ -854,11 +897,24 @@ function AttachmentChip({ file, onRemove }: { file: ChatAttachmentRef; onRemove:
       >
         <span className="buddy-attachment-icon" dangerouslySetInnerHTML={{ __html: getFileIcon(extension, file.name) }} aria-hidden="true" />
         <span className="buddy-attachment-meta">
-          <span className="buddy-attachment-name" title={file.name}>{file.name}</span>
-          <span className="buddy-attachment-size">{formatFileSize(file.size)}{missing ? ' · 文件不可用' : ''}</span>
+          <span className="buddy-attachment-name" title={file.name}>
+            {file.name}
+          </span>
+          <span className="buddy-attachment-size">
+            {formatFileSize(file.size)}
+            {missing ? ' · 文件不可用' : ''}
+          </span>
         </span>
       </button>
-      <button type="button" className="buddy-attachment-remove" onClick={onRemove} aria-label={`移除 ${file.name}`} title="移除附件"><X size={14} strokeWidth={2.2} /></button>
+      <button
+        type="button"
+        className="buddy-attachment-remove"
+        onClick={onRemove}
+        aria-label={`移除 ${file.name}`}
+        title="移除附件"
+      >
+        <X size={14} strokeWidth={2.2} />
+      </button>
     </div>
   );
 }

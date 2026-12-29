@@ -210,6 +210,33 @@ try {
     { stage: 'after', avatarToolOffered: false },
   ]);
   assert.equal(imageRequests, 1);
+  assert.equal(client.getState().capabilities.messageReactions, true);
+  const conversationId = await client.call('chat.ensureAssistant');
+  const feedbackSnapshot = await client.call('chat.getSnapshot');
+  const feedbackSource = feedbackSnapshot.conversations.find(c => c.id === conversationId).messages.find(m => m.text === 'Home message');
+  assert.ok(feedbackSource);
+  const feedbackEvents = [];
+  client.on('chat:messageUpdated', update => feedbackEvents.push(update));
+  const beforeReactionRequests = requests;
+  const reactionInput = { conversationId, messageId: feedbackSource.id, emoji: '👍', active: true };
+  const addedReaction = await invoke(home, 'chat:setReaction', reactionInput);
+  assert.equal(addedReaction.ok, true);
+  assert.deepEqual(await client.call('chat.setReaction', reactionInput), addedReaction);
+  await waitFor(() => feedbackEvents.some(event => event.message.id === feedbackSource.id), 'mobile reaction notification');
+  await waitFor(() => desktopEvents.some(event => event.channel === 'chat:messageUpdated'), 'desktop reaction notification');
+  const [refreshedFeedback] = await invoke(office, 'chat:getMessages', conversationId, [feedbackSource.id]);
+  assert.deepEqual(refreshedFeedback.reactions, [{ emoji: '👍', actor: 'user', createdAt: addedReaction.message.reactions[0].createdAt }]);
+  assert.equal(refreshedFeedback.reactionVersion, 1);
+  const removedReaction = await client.call('chat.setReaction', { ...reactionInput, active: false });
+  assert.equal(removedReaction.ok, true);
+  assert.equal(removedReaction.message.reactionVersion, 2);
+  assert.equal(removedReaction.message.reactions, undefined);
+  assert.equal(requests, beforeReactionRequests);
+  const feedbackQuote = { actor: 'user', messageId: feedbackSource.id, sourceLabel: '我' };
+  assert.ok((await client.call('chat.sendMessage', { conversationId, text: '> Home message\n\n引用回复测试', quoteMeta: feedbackQuote })).ok);
+  await waitFor(async () => (await client.call('chat.getSnapshot')).conversations[0].messages.at(-1)?.text === 'SERVER_OK', 'quoted reply');
+  const quotedFeedback = (await invoke(office, 'chat:getSnapshot')).conversations[0].messages.find(message => message.text === '> Home message\n\n引用回复测试');
+  assert.deepEqual(quotedFeedback.quoteMeta, feedbackQuote);
   for (const channel of ["models:list", "billing:get", "usage:report", "memory:listDocs", "skills:list", "capabilities:list", "mcp:list"]) {
     await invoke(home, channel, ... (channel==="usage:report" ? [{ startAt: Date.now() - 86400000, endAt: Date.now() + 1000, timezone: "UTC" }] : []));
   }
@@ -240,10 +267,14 @@ try {
   home.disconnect();
   assert.equal((await client.call('router.listSchedules'))[0].id, schedule.id);
   assert.deepEqual(await client.call('avatar.get'), avatar);
+  const [restoredFeedback, restoredQuote] = await client.call('chat.getMessages', { conversationId, messageIds: [feedbackSource.id, quotedFeedback.id] });
+  assert.equal(restoredFeedback.reactionVersion, 2);
+  assert.equal(restoredFeedback.reactions, undefined);
+  assert.deepEqual(restoredQuote.quoteMeta, feedbackQuote);
   assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('SERVER_OK_TEST_REQUEST'));
   assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
   assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
-  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, restart, schedules, history, revocation');
+  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, restart, schedules, history, revocation');
 } finally {
   for (const extra of extraClients) extra.disconnect();
   client.disconnect();

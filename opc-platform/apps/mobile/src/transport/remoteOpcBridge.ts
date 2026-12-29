@@ -106,6 +106,7 @@ export interface RemoteClientOptions {
 
 const CLIENT_OFFERED_CAPABILITIES: RemoteNegotiatedCapabilities = {
   chatDelta: true,
+  messageReactions: true,
   snapshotRevision: true,
   idempotentSend: true,
 };

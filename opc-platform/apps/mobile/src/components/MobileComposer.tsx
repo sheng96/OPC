@@ -89,6 +89,7 @@ export function shouldSubmitComposerKey(input: {
 }
 
 export interface MobileComposerHandle {
+  focus: () => void;
   fillDraft: (text: string, mode?: 'replace' | 'append', options?: { focus?: boolean }) => void;
 }
 
@@ -170,6 +171,7 @@ export function MobileComposer({
   }, []);
 
   useImperativeHandle(ref, () => ({
+    focus() { textareaRef.current?.focus(); },
     fillDraft(text, mode = 'replace', options) {
       const current = draftRef.current;
       const next = mode === 'append' && current ? `${current}\n${text}` : text;

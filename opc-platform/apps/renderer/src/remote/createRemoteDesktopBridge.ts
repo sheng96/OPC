@@ -214,6 +214,27 @@ export function createRemoteDesktopBridge(
         ipcRenderer.invoke(IPC.chat.loadOlderMessages, conversationId, beforeMessageId),
       searchMessages: (input) => ipcRenderer.invoke(IPC.chat.searchMessages, input),
       sendMessage: (input: SendMessageInput) => ipcRenderer.invoke(IPC.chat.sendMessage, input),
+      setReaction: (input) => ipcRenderer.invoke(IPC.chat.setReaction, input),
+      getMessages: (conversationId, messageIds) =>
+        ipcRenderer.invoke(IPC.chat.getMessages, conversationId, messageIds),
+      supportsReactions: () =>
+        ipcRenderer.remote.getState().capabilities?.messageReactions === true,
+      onMessageUpdated: (listener) => {
+        const handler = (_event: unknown, update: Parameters<typeof listener>[0]) =>
+          listener(update);
+        ipcRenderer.on(IPC.chat.messageUpdatedEvent, handler);
+        let epoch = ipcRenderer.remote.getState().connectionEpoch;
+        const offState = ipcRenderer.remote.subscribeState((state) => {
+          if (state.phase === 'connected' && state.connectionEpoch !== epoch) {
+            epoch = state.connectionEpoch;
+            listener(null);
+          }
+        });
+        return () => {
+          ipcRenderer.off(IPC.chat.messageUpdatedEvent, handler);
+          offState();
+        };
+      },
       chooseAttachments: () => ipcRenderer.invoke(IPC.chat.chooseAttachments),
       resolveDroppedFiles: (files: File[]) => ipcRenderer.uploadFiles(files),
       materializeClipboardAttachment: (input: {

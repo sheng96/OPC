@@ -1,3 +1,5 @@
+import type { MessageQuoteActor } from '@opc/shared/domain';
+
 export type BuddySignal =
   | { kind: 'typing' }
   | { kind: 'file-drag'; active: boolean }
@@ -5,7 +7,13 @@ export type BuddySignal =
   | { kind: 'sent' }
   | { kind: 'brand-summon' }
   | { kind: 'edit-avatar' }
-  | { kind: 'quote'; text: string; sourceLabel?: string }
+  | {
+      kind: 'quote';
+      text: string;
+      sourceLabel?: string;
+      actor?: MessageQuoteActor;
+      messageId?: string;
+    }
   | { kind: 'voice'; state: 'idle' | 'recording' | 'transcribing'; level?: number }
   | { kind: 'tts'; speaking: boolean };
 
