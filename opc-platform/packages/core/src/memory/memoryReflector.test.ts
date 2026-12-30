@@ -355,6 +355,188 @@ describe('MemoryReflector', () => {
     reflector.dispose();
   });
 
+  it('开启新对话立即返回，后台使用旧对话快照且不消费新对话的消息或信号', async () => {
+    const response = Promise.withResolvers<string>();
+    const complete = vi.fn().mockReturnValueOnce(response.promise).mockResolvedValue('{}');
+    const reflector = makeReflector(complete);
+    messages.push({
+      id: 'old',
+      senderId: 'user',
+      text: '我叫阿青',
+      createdAt: 1,
+    });
+    reflector.recordSignal({ origin: 'correction', text: '旧对话的纠偏' });
+    store.updateReflectionCursor('earlier', 1);
+    try {
+      expect(reflector.resetAfterConversationClear({ flush: true })).toBeUndefined();
+      expect(complete).not.toHaveBeenCalled();
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      messages = [{ id: 'new', senderId: 'user', text: '我是建筑师', createdAt: 2 }];
+      reflector.recordSignal({ origin: 'correction', text: '新对话的纠偏' });
+      await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+      expect(complete.mock.calls[0][0].userPrompt).toContain('我叫阿青');
+      expect(complete.mock.calls[0][0].userPrompt).toContain('旧对话的纠偏');
+      expect(complete.mock.calls[0][0].userPrompt).not.toContain('我是建筑师');
+      expect(complete.mock.calls[0][0].userPrompt).not.toContain('新对话的纠偏');
+      response.resolve(
+        JSON.stringify({
+          userUpdates: [{ section: '身份与角色', text: '阿青', evidence: '我叫阿青' }],
+        }),
+      );
+      await vi.waitFor(() => expect(reflector.isReflecting()).toBe(false));
+      expect(store.renderRouterStandingBlock()).toContain('阿青');
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      expect(store.readState().pendingSignals.map((signal) => signal.text)).toEqual(['新对话的纠偏']);
+      await reflector.reflectNow();
+      expect(complete.mock.calls[1][0].userPrompt).toContain('我是建筑师');
+      expect(store.readState().lastReflectedMessageId).toBe('new');
+      expect(store.readState().pendingSignals).toEqual([]);
+    } finally {
+      response.resolve('{}');
+      reflector.dispose();
+    }
+  });
+
+  it('已有整理尚未结束时，新对话后台快照排队补记旧消息并跳过已整理部分', async () => {
+    const first = Promise.withResolvers<string>();
+    const complete = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue('{}');
+    const reflector = makeReflector(complete);
+    messages.push({
+      id: 'old-1',
+      senderId: 'user',
+      text: '第一条旧消息',
+      createdAt: 1,
+    });
+    const active = reflector.flushBeforeCompact();
+    try {
+      messages.push({
+        id: 'old-2',
+        senderId: 'user',
+        text: '第二条旧消息',
+        createdAt: 2,
+      });
+      reflector.resetAfterConversationClear({ flush: true });
+      messages = [{ id: 'new', senderId: 'user', text: '全新对话的消息', createdAt: 3 }];
+      expect(complete).toHaveBeenCalledTimes(1);
+      first.resolve('{}');
+      await active;
+      await vi.waitFor(() => expect(reflector.isReflecting()).toBe(false));
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(complete.mock.calls[1][0].userPrompt).toContain('第二条旧消息');
+      expect(complete.mock.calls[1][0].userPrompt).not.toContain('第一条旧消息');
+      expect(complete.mock.calls[1][0].userPrompt).not.toContain('全新对话的消息');
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      await reflector.reflectNow();
+      expect(store.readState().lastReflectedMessageId).toBe('new');
+    } finally {
+      first.resolve('{}');
+      reflector.dispose();
+    }
+  });
+
+  it('连续开启新对话时分别保留旧对话快照，后台结果不重置最新对话的游标', async () => {
+    const first = Promise.withResolvers<string>();
+    const complete = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue('{}');
+    const reflector = makeReflector(complete);
+    try {
+      messages.push({
+        id: 'first',
+        senderId: 'user',
+        text: '第一轮对话',
+        createdAt: 1,
+      });
+      reflector.resetAfterConversationClear({ flush: true });
+      messages = [{ id: 'second', senderId: 'user', text: '第二轮对话', createdAt: 2 }];
+      reflector.resetAfterConversationClear({ flush: true });
+      messages = [{ id: 'third', senderId: 'user', text: '第三轮对话', createdAt: 3 }];
+      await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+      expect(complete.mock.calls[0][0].userPrompt).toContain('第一轮对话');
+      first.resolve('{}');
+      await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
+      expect(complete.mock.calls[1][0].userPrompt).toContain('第二轮对话');
+      expect(complete.mock.calls[1][0].userPrompt).not.toContain('第三轮对话');
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      await reflector.reflectNow();
+      expect(store.readState().lastReflectedMessageId).toBe('third');
+    } finally {
+      first.resolve('{}');
+      reflector.dispose();
+    }
+  });
+
+  it('不勾选记忆整理时取消待触发的整理，进行中的旧整理也不能推进新对话游标', async () => {
+    const first = Promise.withResolvers<string>();
+    const complete = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue('{}');
+    const reflector = makeReflector(complete);
+    messages.push({ id: 'old', senderId: 'user', text: '旧消息', createdAt: 1 });
+    const active = reflector.flushBeforeCompact();
+    try {
+      reflector.noteUserMessage();
+      reflector.recordSignal({ origin: 'correction', text: '不保留的纠偏' });
+      reflector.resetAfterConversationClear({ flush: false });
+      messages = [];
+      first.resolve('{}');
+      await active;
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      expect(store.readState().pendingSignals).toEqual([]);
+    } finally {
+      first.resolve('{}');
+      reflector.dispose();
+    }
+  });
+
+  it('后台整理失败只记录失败状态，不影响新对话或现有长期记忆', async () => {
+    const complete = vi.fn().mockRejectedValue(new Error('模型暂时不可用'));
+    const reflector = makeReflector(complete);
+    store.addRule('回答先给结论');
+    messages.push({ id: 'old', senderId: 'user', text: '旧对话', createdAt: 1 });
+    reflector.recordSignal({ origin: 'correction', text: '保留待处理纠偏' });
+    try {
+      expect(() => reflector.resetAfterConversationClear({ flush: true })).not.toThrow();
+      messages = [];
+      await vi.waitFor(() => expect(reflector.isReflecting()).toBe(false));
+      expect(store.readState().recentRuns[0]?.status).toBe('failed');
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      expect(store.readState().pendingSignals).toHaveLength(1);
+      expect(store.listRules()).toEqual(['回答先给结论']);
+    } finally {
+      reflector.dispose();
+    }
+  });
+
+  it('旧对话后台整理完成后，新对话的空闲整理计时仍然生效', async () => {
+    vi.useFakeTimers();
+    const response = Promise.withResolvers<string>();
+    const complete = vi.fn().mockReturnValueOnce(response.promise).mockResolvedValue('{}');
+    const reflector = makeReflector(complete);
+    try {
+      messages.push({
+        id: 'old',
+        senderId: 'user',
+        text: '旧对话',
+        createdAt: 1,
+      });
+      reflector.resetAfterConversationClear({ flush: true });
+      messages = [{ id: 'new', senderId: 'user', text: '新对话', createdAt: 2 }];
+      reflector.noteUserMessage();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(complete).toHaveBeenCalledTimes(1);
+      response.resolve('{}');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.readState().lastReflectedMessageId).toBeNull();
+      await vi.advanceTimersByTimeAsync(110);
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(complete.mock.calls[1][0].userPrompt).toContain('新对话');
+      expect(store.readState().lastReflectedMessageId).toBe('new');
+    } finally {
+      response.resolve('{}');
+      reflector.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('按用户原话逐条更新记忆，并推进游标、消费信号和保存快照', async () => {
     messages.push(
       {

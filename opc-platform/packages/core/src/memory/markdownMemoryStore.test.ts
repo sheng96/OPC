@@ -192,7 +192,7 @@ describe('MarkdownMemoryStore', () => {
     expect(store.readState().lastReflectedAt).toBe(123456);
   });
 
-  it('resetAfterConversationClear flushes memory when requested and discards pending signals when skipped', async () => {
+  it('resetAfterConversationClear queues background reflection when requested and discards pending signals when skipped', async () => {
     store.addRule('回答先给结论', { reason: 'user' });
     store.recordSignal({ origin: 'correction', text: '以后用简洁表格', threadId: 'th-1' });
     store.updateReflectionCursor('msg-50', 100);
@@ -213,10 +213,13 @@ describe('MarkdownMemoryStore', () => {
     expect(store.readState().lastReflectedMessageId).toBeNull();
     expect(store.listRules()).toEqual(['回答先给结论']);
 
-    // When flush = true, run reflection first then reset cursor
+    // 后台整理尚未调用模型时，游标就已切换到新对话。
     store.updateReflectionCursor('msg-60', 300);
     store.recordSignal({ origin: 'correction', text: '图表附单位', threadId: 'th-2' });
-    await reflector.resetAfterConversationClear({ flush: true });
+    reflector.resetAfterConversationClear({ flush: true });
+    expect(complete).not.toHaveBeenCalled();
+    expect(store.readState().lastReflectedMessageId).toBeNull();
+    await vi.waitFor(() => expect(reflector.isReflecting()).toBe(false));
     expect(complete).toHaveBeenCalledTimes(1);
     expect(store.readState().pendingSignals).toHaveLength(0);
     expect(store.readState().lastReflectedMessageId).toBeNull();

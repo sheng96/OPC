@@ -34,6 +34,8 @@ const avatarPrompt = '请用 AVATAR_SMOKE_TEST 小狐狸替换 Buddy 的头像';
 const afterAvatarPrompt = '请回复 AFTER_AVATAR_OK_TEST_REQUEST';
 const avatarToolStages = [];
 let imageRequests = 0;
+let memoryResponseGate = null;
+let heldMemoryRequests = 0;
 const mock = createServer(async (req, res) => {
   if (req.headers.authorization !== 'Bearer server-test') return res.writeHead(400).end();
   const chunks = [];
@@ -49,6 +51,10 @@ const mock = createServer(async (req, res) => {
   modelBodies.push(body);
   const routerRequest = isRouterModelRequest(body);
   if (routerRequest) requests++;
+  if (!routerRequest && memoryResponseGate) {
+    heldMemoryRequests++;
+    await memoryResponseGate.promise;
+  }
   const last = routerRequest ? body.messages.at(-1) : null;
   const toolNames = body.tools?.map(tool => tool.function?.name) ?? [];
   const avatarToolOffered = toolNames.includes('set_buddy_avatar');
@@ -308,10 +314,35 @@ try {
   const resetCache = await sendCachePrompt('CACHE_AFTER_RESET');
   assert.ok(JSON.stringify(resetCache.messages.at(-1)).includes('会话初始上下文'));
   assert.ok(JSON.stringify(resetCache.messages.at(-1)).includes('当前日期'));
+  // 模型持续等待时，新对话也必须完成重置并能正常收发消息。
+  memoryResponseGate = Promise.withResolvers();
+  const resetStartedAt = Date.now();
+  let backgroundResetResult;
+  let backgroundResetError;
+  void client.call('chat.resetContext', { clearHistory: true }).then(
+    (result) => { backgroundResetResult = result; },
+    (error) => { backgroundResetError = error; },
+  );
+  await waitFor(() => {
+    if (backgroundResetError) throw backgroundResetError;
+    return backgroundResetResult;
+  }, 'new chat while memory model is waiting');
+  assert.equal(backgroundResetResult.ok, true);
+  assert.ok(backgroundResetResult.clearedMessages > 0);
+  assert.deepEqual((await client.call('chat.getSnapshot')).conversations.find(c => c.id === conversationId).messages, []);
+  await waitFor(() => heldMemoryRequests > 0, 'background memory model request');
+  await sendCachePrompt('CHAT_WHILE_MEMORY_IN_BACKGROUND');
+  memoryResponseGate.resolve();
+  memoryResponseGate = null;
+  await waitFor(() => {
+    const state = JSON.parse(readFileSync(path.join(dir, 'memory', '.state.json'), 'utf8'));
+    return state.recentRuns.some(run => run.trigger === 'compact' && run.finishedAt >= resetStartedAt);
+  }, 'background memory completion');
   assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
   assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
-  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, cache prefix, context delta, restart, reset, schedules, history, revocation');
+  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, cache prefix, context delta, restart, reset, background memory, schedules, history, revocation');
 } finally {
+  memoryResponseGate?.resolve();
   for (const extra of extraClients) extra.disconnect();
   client.disconnect();
   await stop();

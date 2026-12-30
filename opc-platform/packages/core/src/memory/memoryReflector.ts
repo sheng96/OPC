@@ -63,6 +63,19 @@ export interface MemoryReflectorDeps {
   onChanged?: () => void;
 }
 
+interface ReflectionConversation {
+  lastReflectedMessageId: string | null;
+}
+
+interface ReflectionOptions {
+  housekeepingOnly?: boolean;
+  snapshot?: {
+    conversation: ReflectionConversation;
+    messages: readonly TranscriptMessageForReflection[];
+    signalIds: readonly string[];
+  };
+}
+
 interface PlaybookReplaceOp {
   section: string;
   old: string | string[];
@@ -135,6 +148,7 @@ export class MemoryReflector {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private signalTimer: ReturnType<typeof setTimeout> | null = null;
   private activeRun: Promise<MemoryReflectionRunView> | null = null;
+  private conversation: ReflectionConversation = { lastReflectedMessageId: null };
   private disposed = false;
 
   constructor(private readonly deps: MemoryReflectorDeps) {
@@ -200,25 +214,30 @@ export class MemoryReflector {
     }
   }
 
-  /**
-   * Synchronizes reflection state when the user starts a new conversation.
-   * Preserves all `memory/*.md` files on disk, flushes or discards pending signals,
-   * and resets the message reflection cursor.
-   */
-  async resetAfterConversationClear(options: { flush: boolean }): Promise<void> {
+  /** 先截取旧对话，再切换整理游标，模型整理在后台串行执行，避免阻塞新对话。 */
+  resetAfterConversationClear(options: { flush: boolean }): void {
     this.pendingUserMessageCount = 0;
     this.clearBatchImmediate();
     this.clearIdleTimer();
     this.clearSignalTimer();
-    if (options.flush) {
-      await this.flushBeforeCompact();
-    } else {
-      const pending = this.deps.store.readState().pendingSignals;
-      if (pending.length > 0) {
-        this.deps.store.consumeSignals(pending.map((signal) => signal.id));
-      }
+    const state = this.deps.store.readState();
+    const snapshot = options.flush
+      ? {
+          conversation: this.conversation,
+          messages: this.deps
+            .readMessagesSince(state.lastReflectedMessageId, 40)
+            .map((message) => ({ ...message })),
+          signalIds: state.pendingSignals.map((signal) => signal.id),
+        }
+      : undefined;
+    this.conversation = { lastReflectedMessageId: null };
+    if (!options.flush) {
+      this.deps.store.consumeSignals(state.pendingSignals.map((signal) => signal.id));
     }
     this.deps.store.resetReflectionCursor(this.getNow());
+    if (snapshot) {
+      void this.trigger('compact', { snapshot }).catch(() => undefined);
+    }
   }
 
   reflectNow(): Promise<MemoryReflectionRunView> {
@@ -276,14 +295,17 @@ export class MemoryReflector {
 
   private trigger(
     trigger: MemoryReflectionRunView['trigger'],
-    options: { housekeepingOnly?: boolean } = {},
+    options: ReflectionOptions = {},
   ): Promise<MemoryReflectionRunView> {
     if (this.activeRun) {
       if (options.housekeepingOnly) return this.activeRun;
       // 当前模型请求只看到了启动时的对话。期间到达的自述或手动整理要等它结束后再读游标。
       return this.activeRun.then((last) => this.disposed ? last : this.trigger(trigger, options));
     }
-    const run = this.execute(trigger, options).finally(() => {
+    const execution = options.snapshot
+      ? new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.execute(trigger, options))
+      : this.execute(trigger, options);
+    const run = execution.finally(() => {
       if (this.activeRun === run) this.activeRun = null;
     });
     this.activeRun = run;
@@ -292,18 +314,29 @@ export class MemoryReflector {
 
   private async execute(
     trigger: MemoryReflectionRunView['trigger'],
-    options: { housekeepingOnly?: boolean } = {},
+    options: ReflectionOptions = {},
   ): Promise<MemoryReflectionRunView> {
     const startedAt = this.getNow();
     const id = `reflect-${startedAt}-${crypto.randomUUID().slice(0, 6)}`;
     this.deps.store.ensureInitialized();
     const state = this.deps.store.readState();
-    const signals = options.housekeepingOnly ? [] : state.pendingSignals;
+    const conversation = options.snapshot?.conversation ?? this.conversation;
+    const signals = options.housekeepingOnly
+      ? []
+      : state.pendingSignals.filter((signal) =>
+          options.snapshot ? options.snapshot.signalIds.includes(signal.id) : true,
+        );
+    const capturedMessages = options.snapshot?.messages;
+    // 排队前已有整理可能刚好完成，只补记它尚未处理的旧消息。
+    const reflectedIndex = capturedMessages
+      ? capturedMessages.findIndex((message) => message.id === conversation.lastReflectedMessageId)
+      : -1;
     const messages = options.housekeepingOnly
       ? []
-      : this.deps
-          .readMessagesSince(state.lastReflectedMessageId, 40)
-          .filter((m) => m.text.trim().length > 0);
+      : (capturedMessages
+          ? capturedMessages.slice(reflectedIndex + 1)
+          : this.deps.readMessagesSince(state.lastReflectedMessageId, 40)
+        ).filter((m) => m.text.trim().length > 0);
 
     const changedSet = new Set<string>();
     const summaryParts: string[] = [];
@@ -482,7 +515,11 @@ export class MemoryReflector {
 
         const latestMessageId = messages.at(-1)?.id ?? null;
         this.deps.store.consumeSignals(signals.map((s) => s.id));
-        this.deps.store.updateReflectionCursor(latestMessageId, applyNow);
+        if (latestMessageId) conversation.lastReflectedMessageId = latestMessageId;
+        // 旧对话的模型结果可能晚于新对话到达，不能覆盖新对话的整理进度。
+        if (conversation === this.conversation) {
+          this.deps.store.updateReflectionCursor(latestMessageId, applyNow);
+        }
       }
     }
 

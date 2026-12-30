@@ -202,7 +202,7 @@ export function connectAssistant({ chat, work, threads, memoryReflector, appPath
         const aborted = await work.abortActiveThreads('开启新对话');
         abortedThreads = aborted.abortedThreads;
       }
-      await memoryReflector.resetAfterConversationClear({
+      memoryReflector.resetAfterConversationClear({
         flush: options?.reflectMemory !== false,
       });
       threads.discardPendingEvents();
