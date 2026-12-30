@@ -13,6 +13,7 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Custom Capacitor plugins MUST be registered before super.onCreate(savedInstanceState).
         registerPlugin(BuddyNativePlugin::class.java)
+        registerPlugin(BuddyFileSavePlugin::class.java)
         super.onCreate(savedInstanceState)
         installKeyboardInsetHandler()
         BuddyNativePlugin.handleIncomingIntent(this, intent)

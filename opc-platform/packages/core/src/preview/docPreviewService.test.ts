@@ -38,6 +38,41 @@ afterEach(() => {
 });
 
 describe('DocPreviewService', () => {
+  it('下载会话支持无法预览的格式、大文件和空文件，保留普通预览限制与来源校验', () => {
+    const { workspaceRoot, taskDir } = setupWorkspace();
+    const service = new DocPreviewService({
+      workspaceRoot,
+      getTask: () => ({ workspaceRelPath: 'tasks/t1', artifacts: [] }),
+      findAttachment: () => null,
+      openPath: async () => '',
+    });
+    const bigFile = path.join(taskDir, 'output/large.docx');
+    const fd = fs.openSync(bigFile, 'w');
+    fs.ftruncateSync(fd, DOC_PREVIEW_LIMITS.docx + 1);
+    fs.closeSync(fd);
+    fs.writeFileSync(path.join(taskDir, 'output/archive.zip'), 'archive');
+    fs.writeFileSync(path.join(taskDir, 'output/empty.bin'), '');
+
+    for (const name of ['old.doc', 'archive.zip', 'large.docx', 'empty.bin']) {
+      const source = { kind: 'artifact', taskId: 't1', relPath: `output/${name}` } as const;
+      expect(service.openSession(source).sessionId).toBeUndefined();
+      const download = service.openSession(source, { forDownload: true });
+      expect(download.ok).toBe(true);
+      expect(download.sessionId).toBeTruthy();
+      expect(service.resolveProtocolFile(download.sessionId!)?.filePath)
+        .toBe(fs.realpathSync(path.join(taskDir, source.relPath)));
+      if (name === 'large.docx') expect(download.tooLargeForInApp).toBe(true);
+      service.closeSession(download.sessionId!);
+    }
+    expect(service.openSession({
+      kind: 'artifact', taskId: 't1', relPath: '../../../outside/secret.docx',
+    }, { forDownload: true })).toMatchObject({ ok: false });
+    expect(service.openSession({
+      kind: 'staged', attachmentId: 'unauthorized',
+    }, { forDownload: true })).toMatchObject({ ok: false });
+    service.dispose();
+  });
+
   it('opens and closes artifact sessions while enforcing workspace confinement', () => {
     const { workspaceRoot, docxFile } = setupWorkspace();
     const openPath = vi.fn().mockResolvedValue('');

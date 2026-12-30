@@ -472,7 +472,9 @@ export class CoreRpcRouter {
 
       case 'docPreview.openSession': {
         if (!this.deps.docPreview) return { ok: false, error: '文档预览服务未启用' };
-        const result = this.deps.docPreview.openSession(p as unknown as DocPreviewSource);
+        const result = this.deps.docPreview.openSession(p as unknown as DocPreviewSource, {
+          forDownload: p.forDownload === true,
+        });
         if (result.ok && result.docUrl && result.docUrl.startsWith(`${DOC_ORIGIN}/`)) {
           const rest = result.docUrl.slice(DOC_ORIGIN.length + 1);
           return {

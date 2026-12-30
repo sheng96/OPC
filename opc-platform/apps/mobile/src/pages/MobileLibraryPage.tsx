@@ -39,7 +39,6 @@ import {
 import type {
   ArtifactBatchDeleteResult,
   ArtifactDeleteResult,
-  DocPreviewOpenResult,
   DocPreviewSource,
 } from '@opc/shared/ipc';
 import { useDockVisible, useOpenDrawer } from '../app/MobileShell';
@@ -55,15 +54,15 @@ import {
 } from '../shared/MobileLibraryDeleteDialog';
 import { MobileMediaPreviewDialog } from '../shared/MobileMediaPreviewDialog';
 import {
-  decodeBase64ToBytes,
   readLibraryHiddenKeys,
   readLibraryPins,
   shareOrCopyItem,
-  triggerFileDownload,
   writeLibraryHiddenKeys,
   writeLibraryPins,
 } from '../shared/mobileFileActions';
+import { downloadRemoteFile } from '../shared/downloadRemoteFile';
 import { useMobileI18n } from '../shared/mobileI18n';
+import { useMobileFileDownload } from '../shared/useMobileFileDownload';
 import { useAnchoredPopover } from '../shared/useAnchoredPopover';
 import { useRemoteMediaSource } from '../shared/useRemoteMedia';
 
@@ -142,6 +141,7 @@ function LibraryFileRowMenu({
   pinned,
   onPreview,
   onDownload,
+  downloading,
   onTogglePin,
   onShare,
   onDelete,
@@ -150,6 +150,7 @@ function LibraryFileRowMenu({
   pinned: boolean;
   onPreview: () => void;
   onDownload: () => void;
+  downloading: boolean;
   onTogglePin: () => void;
   onShare: () => void;
   onDelete: () => void;
@@ -201,6 +202,8 @@ function LibraryFileRowMenu({
               menu.close();
               onDownload();
             }}
+            disabled={downloading}
+            aria-busy={downloading}
             className="flex h-10.5 w-full items-center gap-3 rounded-2xl px-3 text-left text-[14.5px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
           >
             <Download size={17} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />
@@ -427,6 +430,7 @@ export function MobileLibraryPage() {
       }, 1800);
     }
   }, []);
+  const { downloading, runDownload } = useMobileFileDownload(showToast);
 
   useEffect(() => {
     return () => {
@@ -650,52 +654,9 @@ export function MobileLibraryPage() {
   const downloadFileEntry = useCallback(
     async (item: LibraryFileEntry) => {
       void hapticTap('light');
-      let sessionId: string | undefined;
-      try {
-        const res = await bridge.call<DocPreviewOpenResult>(
-          'docPreview.openSession',
-          item.previewSource,
-        );
-        if (!res.ok) {
-          showToast(res.error || t('无法读取文件', 'Unable to read file'));
-          return;
-        }
-        sessionId = res.sessionId;
-        const hasHttpBase = Boolean(bridge.getState().activeEndpoint?.httpBaseUrl);
-        const fullDocUrl = res.docUrl && hasHttpBase ? bridge.resolveAssetUrl(res.docUrl) : null;
-        const fileName = res.fileName || item.name;
-        if (fullDocUrl) {
-          const ok = await triggerFileDownload({ url: fullDocUrl, fileName });
-          showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
-          return;
-        }
-        if (!res.sessionId) {
-          showToast(t('当前环境暂不支持下载', 'Downloads unavailable here'));
-          return;
-        }
-        const asset = await bridge.call<{ ok: boolean; mimeType?: string; base64?: string }>(
-          'docPreview.readAsset',
-          { sessionId: res.sessionId },
-          35_000,
-        );
-        if (!asset.ok || !asset.base64) {
-          showToast(t('无法读取文件内容', 'Unable to read file content'));
-          return;
-        }
-        const bytes = decodeBase64ToBytes(asset.base64);
-        const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const blob = new Blob([buf], { type: asset.mimeType || 'application/octet-stream' });
-        const ok = await triggerFileDownload({ blob, fileName });
-        showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
-      } catch {
-        showToast(t('下载失败', 'Download failed'));
-      } finally {
-        if (sessionId) {
-          void bridge.call('docPreview.closeSession', { sessionId }).catch(() => undefined);
-        }
-      }
+      await runDownload(() => downloadRemoteFile(bridge, item.previewSource, item.name));
     },
-    [bridge, showToast, t],
+    [bridge, runDownload],
   );
 
   const shareFileEntry = useCallback(
@@ -1059,6 +1020,7 @@ export function MobileLibraryPage() {
                             })
                           }
                           onDownload={() => void downloadFileEntry(item)}
+                          downloading={downloading}
                           onTogglePin={() => togglePin(item.key)}
                           onShare={() => void shareFileEntry(item)}
                           onDelete={() => requestDeleteEntries([item])}

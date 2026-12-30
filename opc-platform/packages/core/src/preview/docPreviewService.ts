@@ -160,7 +160,7 @@ export class DocPreviewService {
     return { ok: false, error: '未知的文档来源' };
   }
 
-  openSession(source: DocPreviewSource): DocPreviewOpenResult {
+  openSession(source: DocPreviewSource, options?: { forDownload?: boolean }): DocPreviewOpenResult {
     const resolved = this.resolveSourceFile(source);
     if (!resolved.ok) return { ok: false, error: resolved.error };
 
@@ -168,7 +168,7 @@ export class DocPreviewService {
     if (!stat?.isFile()) return { ok: false, error: '文件不存在' };
 
     const classification = classifyDocPreview(resolved.fileName, stat.size);
-    if (stat.size === 0 && classification.kind !== 'text') {
+    if (!options?.forDownload && stat.size === 0 && classification.kind !== 'text') {
       return {
         ok: true,
         kind: 'unsupported',
@@ -180,7 +180,11 @@ export class DocPreviewService {
       };
     }
 
-    if (classification.kind === 'unsupported' || classification.tooLargeForInApp) {
+    // 下载只登记原文件路径，不启动预览解析，预览格式和大小限制仍对普通会话生效。
+    if (
+      !options?.forDownload &&
+      (classification.kind === 'unsupported' || classification.tooLargeForInApp)
+    ) {
       return {
         ok: true,
         kind: classification.kind,
@@ -225,7 +229,7 @@ export class DocPreviewService {
       fileName: resolved.fileName,
       ext: classification.ext,
       bytes: stat.size,
-      tooLargeForInApp: false,
+      tooLargeForInApp: classification.tooLargeForInApp,
       canSaveAs: resolved.canSaveAs,
     };
   }

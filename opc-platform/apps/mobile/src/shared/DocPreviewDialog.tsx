@@ -20,12 +20,10 @@ import type { DocPreviewOpenResult, DocPreviewSource, SpreadsheetPageResult } fr
 import { useRemote } from '../app/RemoteContext';
 import { hapticTap } from '../native/androidBridge';
 import { MarkdownProse } from './MarkdownProse';
-import {
-  decodeBase64ToBytes,
-  shareOrCopyItem,
-  triggerFileDownload,
-} from './mobileFileActions';
+import { decodeBase64ToBytes, shareOrCopyItem } from './mobileFileActions';
+import { downloadRemoteFile } from './downloadRemoteFile';
 import { useMobileI18n } from './mobileI18n';
+import { useMobileFileDownload } from './useMobileFileDownload';
 
 interface DocPreviewDialogProps {
   source: DocPreviewSource | null;
@@ -99,6 +97,7 @@ export function DocPreviewDialog({
       }, 1800);
     }
   }, []);
+  const { downloading, runDownload } = useMobileFileDownload(showToast);
 
   useEffect(() => {
     return () => {
@@ -137,11 +136,11 @@ export function DocPreviewDialog({
       }
       if (openedSession.sessionId) {
         try {
-          const assetRes = await bridge.call<{ ok: boolean; mimeType?: string; base64?: string }>(
-            'docPreview.readAsset',
-            { sessionId: openedSession.sessionId },
-            35_000,
-          );
+          const assetRes = await bridge.call<{
+            ok: boolean;
+            mimeType?: string;
+            base64?: string;
+          }>('docPreview.readAsset', { sessionId: openedSession.sessionId }, 35_000);
           if (assetRes.ok && assetRes.base64) {
             const mime = assetRes.mimeType || 'image/png';
             return `data:${mime};base64,${assetRes.base64}`;
@@ -229,11 +228,11 @@ export function DocPreviewDialog({
       if (!sessionId) {
         throw new Error(t('缺少文档会话标识', 'Missing document session ID'));
       }
-      const rpcRes = await bridge.call<{ ok: boolean; base64?: string; error?: string }>(
-        'docPreview.readAsset',
-        { sessionId },
-        35_000,
-      );
+      const rpcRes = await bridge.call<{
+        ok: boolean;
+        base64?: string;
+        error?: string;
+      }>('docPreview.readAsset', { sessionId }, 35_000);
       if (!rpcRes.ok || !rpcRes.base64) {
         throw new Error(rpcRes.error || t('无法从电脑读取文件内容', 'Unable to read file from desktop'));
       }
@@ -396,47 +395,8 @@ export function DocPreviewDialog({
   const handleDownload = async () => {
     setMenuOpen(false);
     void hapticTap('light');
-    if (fullDocUrl) {
-      const ok = await triggerFileDownload({ url: fullDocUrl, fileName: resolvedTitle });
-      showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
-      return;
-    }
-    if (textContent !== null) {
-      const ok = await triggerFileDownload({
-        text: textContent,
-        mimeType: isMarkdown ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8',
-        fileName: resolvedTitle,
-      });
-      showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
-      return;
-    }
-    if (session?.sessionId) {
-      try {
-        const res = await bridge.call<{ ok: boolean; mimeType?: string; base64?: string }>(
-          'docPreview.readAsset',
-          { sessionId: session.sessionId },
-          35_000,
-        );
-        if (res.ok && res.base64) {
-          const bytes = decodeBase64ToBytes(res.base64);
-          const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-          const blob = new Blob([buf], {
-            type: res.mimeType || 'application/octet-stream',
-          });
-          const ok = await triggerFileDownload({ blob, fileName: resolvedTitle });
-          showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
-          return;
-        }
-      } catch {
-        // Report clean toast error below.
-      }
-    }
-    if (imageSrc) {
-      const ok = await triggerFileDownload({ url: imageSrc, fileName: resolvedTitle });
-      showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
-      return;
-    }
-    showToast(t('当前文件暂无法下载', 'File is unavailable for download'));
+    if (!source) return;
+    await runDownload(() => downloadRemoteFile(bridge, source, resolvedTitle));
   };
 
   const handlePin = () => {
@@ -527,6 +487,8 @@ export function DocPreviewDialog({
             <button
               type="button"
               onClick={() => void handleDownload()}
+              disabled={downloading}
+              aria-busy={downloading}
               className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--m-primary-bg)] px-5 py-2.5 text-sm font-medium text-[var(--m-primary-text)]"
             >
               <Download size={15} />
@@ -654,6 +616,8 @@ export function DocPreviewDialog({
               <button
                 type="button"
                 onClick={() => void handleDownload()}
+                disabled={downloading}
+                aria-busy={downloading}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--m-primary-bg)] px-5 py-2.5 text-sm font-medium text-[var(--m-primary-text)]"
               >
                 <Download size={15} />
@@ -738,6 +702,8 @@ export function DocPreviewDialog({
               type="button"
               role="menuitem"
               onClick={() => void handleDownload()}
+              disabled={downloading}
+              aria-busy={downloading}
               className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
             >
               <Download size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />

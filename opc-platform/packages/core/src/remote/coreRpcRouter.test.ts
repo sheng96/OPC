@@ -57,6 +57,21 @@ function makeRouter(
   return { router, speech, emitDeviceEvent };
 }
 
+it.each([true, false, undefined, 'true'])('文档下载选项仅接受布尔值 true 并沿用签名文件地址 %s', async (forDownload) => {
+  const openSession = vi.fn().mockReturnValue({
+    ok: true, sessionId: 'download', docUrl: 'opc-doc://asset/download',
+  });
+  const router = new CoreRpcRouter({
+    docPreview: { openSession },
+    signRemoteAssetPath: (path: string) => `${path}?signed`,
+  } as never, []);
+  const source = { kind: 'artifact', taskId: 't1', relPath: 'report.zip', forDownload };
+  await expect(router.dispatch('docPreview.openSession', source, {
+    deviceId: 'phone', deviceName: 'Phone', tier: 'standard',
+  })).resolves.toMatchObject({ ok: true, docUrl: '/api/doc/asset/download?signed' });
+  expect(openSession).toHaveBeenCalledWith(source, { forDownload: forDownload === true });
+});
+
 it('allows paired mobile and desktop devices to read the avatar without a separate write method', async () => {
   const image = { mimeType: 'image/webp', base64: 'QUJD' } as const;
   const getBuddyAvatar = vi.fn<() => typeof image | null>().mockReturnValue(null);

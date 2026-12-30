@@ -21,6 +21,7 @@ import {
   triggerFileDownload,
 } from './mobileFileActions';
 import { useMobileI18n } from './mobileI18n';
+import { useMobileFileDownload } from './useMobileFileDownload';
 import { useRemoteMediaSource } from './useRemoteMedia';
 
 export interface MobileMediaPreviewItem {
@@ -78,6 +79,7 @@ export function MobileMediaPreviewDialog({
       }, 1800);
     }
   }, []);
+  const { downloading, runDownload } = useMobileFileDownload(showToast);
 
   useEffect(() => {
     return () => {
@@ -131,8 +133,7 @@ export function MobileMediaPreviewDialog({
       return;
     }
     void hapticTap('light');
-    const ok = await triggerFileDownload({ url: src, fileName: item.title });
-    showToast(ok ? t('开始下载', 'Download started') : t('下载失败', 'Download failed'));
+    await runDownload(() => triggerFileDownload({ url: src, fileName: item.title }));
   };
 
   const handleShare = async () => {
@@ -215,9 +216,15 @@ export function MobileMediaPreviewDialog({
             type="button"
             aria-label={t('下载媒体', 'Download media')}
             onClick={() => void handleDownload()}
+            disabled={downloading}
+            aria-busy={downloading}
             className="inline-flex h-[38px] w-[42px] items-center justify-center rounded-full text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
           >
-            <Download size={19} strokeWidth={1.9} />
+            {downloading ? (
+              <Loader2 size={19} className="animate-spin" />
+            ) : (
+              <Download size={19} strokeWidth={1.9} />
+            )}
           </button>
           <button
             type="button"
@@ -377,6 +384,8 @@ export function MobileMediaPreviewDialog({
               type="button"
               role="menuitem"
               onClick={() => void handleDownload()}
+              disabled={downloading}
+              aria-busy={downloading}
               className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
             >
               <Download size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />

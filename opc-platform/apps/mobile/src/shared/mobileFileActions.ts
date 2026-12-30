@@ -1,3 +1,5 @@
+import { saveNativeFile, supportsNativeFileSave } from '../native/fileSave';
+
 export const LIBRARY_PINS_STORAGE_KEY = 'buddy.mobile.library_pins.v1';
 export const LIBRARY_HIDDEN_STORAGE_KEY = 'buddy.mobile.library_hidden.v1';
 const MAX_HIDDEN_KEYS = 2000;
@@ -88,58 +90,109 @@ function clickDownloadAnchor(href: string, fileName: string, openBlank = false):
   document.body.removeChild(anchor);
 }
 
-/**
- * Downloads a file from a Blob, text payload, or URL cleanly on both desktop Chromium
- * and Android WebView/iOS Safari without navigating away from the active page.
- */
-export async function triggerFileDownload(input: {
+export interface FileDownloadInput {
   url?: string | null;
   blob?: Blob | null;
   text?: string | null;
   mimeType?: string;
   fileName: string;
-}): Promise<boolean> {
-  if (typeof document === 'undefined') return false;
+}
+
+export type FileDownloadResult = 'saved' | 'started' | 'cancelled' | 'failed';
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result !== 'string' || !result.includes(',')) {
+        reject(new Error('invalid_file_content'));
+        return;
+      }
+      resolve(result.slice(result.indexOf(',') + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('file_read_failed'));
+    reader.onabort = () => reject(new Error('file_read_aborted'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Android 必须等待系统保存结果，网页中的链接点击无法证明 WebView 已下载文件。 */
+export async function triggerFileDownload(input: FileDownloadInput): Promise<FileDownloadResult> {
   const safeName = input.fileName.trim() || 'download';
+  const rawUrl = input.url?.trim();
+  if (supportsNativeFileSave()) {
+    try {
+      let blob = input.blob;
+      if (!blob && input.text != null) {
+        blob = new Blob([input.text], {
+          type: input.mimeType || 'text/plain;charset=utf-8',
+        });
+      }
+      let result;
+      if (!blob && rawUrl && /^https?:/i.test(rawUrl)) {
+        result = await saveNativeFile({
+          url: rawUrl,
+          fileName: safeName,
+          mimeType: input.mimeType,
+        });
+      } else {
+        if (!blob) {
+          if (!rawUrl || !/^(blob:|data:)/i.test(rawUrl)) return 'failed';
+          const response = await fetch(rawUrl);
+          if (!response.ok) return 'failed';
+          blob = await response.blob();
+        }
+        result = await saveNativeFile({
+          dataBase64: await blobToBase64(blob),
+          mimeType: input.mimeType || blob.type,
+          fileName: safeName,
+        });
+      }
+      if (result.cancelled) return 'cancelled';
+      return result.ok ? 'saved' : 'failed';
+    } catch {
+      return 'failed';
+    }
+  }
+  if (typeof document === 'undefined') return 'failed';
 
   const triggerBlob = (blob: Blob): boolean => {
     if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
-    const objUrl = URL.createObjectURL(blob);
+    let objUrl: string | undefined;
     try {
+      objUrl = URL.createObjectURL(blob);
       clickDownloadAnchor(objUrl, safeName);
+      const downloadUrl = objUrl;
       window.setTimeout(() => {
-        URL.revokeObjectURL(objUrl);
-      }, 1500);
+        URL.revokeObjectURL(downloadUrl);
+      }, 60_000);
       return true;
     } catch {
-      URL.revokeObjectURL(objUrl);
+      if (objUrl) URL.revokeObjectURL(objUrl);
       return false;
     }
   };
 
   if (input.blob) {
-    return triggerBlob(input.blob);
+    return triggerBlob(input.blob) ? 'started' : 'failed';
   }
 
   if (input.text !== undefined && input.text !== null) {
     const blob = new Blob([input.text], {
       type: input.mimeType || 'text/plain;charset=utf-8',
     });
-    return triggerBlob(blob);
+    return triggerBlob(blob) ? 'started' : 'failed';
   }
 
-  const rawUrl = input.url?.trim();
-  if (!rawUrl) return false;
+  if (!rawUrl || !/^(https?:|blob:|data:)/i.test(rawUrl)) return 'failed';
 
   if (/^https?:/i.test(rawUrl)) {
     try {
       const resp = await fetch(rawUrl);
-      if (resp.ok) {
-        const blob = await resp.blob();
-        if (blob.size > 0 && triggerBlob(blob)) {
-          return true;
-        }
-      }
+      if (!resp.ok) return 'failed';
+      const blob = await resp.blob();
+      return triggerBlob(blob) ? 'started' : 'failed';
     } catch {
       // Fall back to direct anchor click when CORS/streaming prevents fetch-to-Blob.
     }
@@ -147,9 +200,9 @@ export async function triggerFileDownload(input: {
 
   try {
     clickDownloadAnchor(rawUrl, safeName, /^https?:/i.test(rawUrl));
-    return true;
+    return 'started';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
