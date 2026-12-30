@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { rolldown } from 'rolldown';
 import { encodeDesktopValue, decodeDesktopValue } from '../../packages/shared/src/desktopTransport.ts';
+import { findRouterModelRequest, isRouterModelRequest } from './smokeRequests.mjs';
 
 const bundle = await rolldown({ input: 'apps/mobile/src/transport/remoteOpcBridge.ts', platform: 'node' });
 await bundle.write({ file: 'services/server/dist/client-test.mjs', format: 'es', codeSplitting: false });
@@ -45,15 +46,16 @@ const mock = createServer(async (req, res) => {
     return;
   }
   if (req.url !== '/v1/chat/completions') return res.writeHead(400).end();
-  requests++;
   modelBodies.push(body);
-  const last = body.messages.at(-1);
+  const routerRequest = isRouterModelRequest(body);
+  if (routerRequest) requests++;
+  const last = routerRequest ? body.messages.at(-1) : null;
   const toolNames = body.tools?.map(tool => tool.function?.name) ?? [];
   const avatarToolOffered = toolNames.includes('set_buddy_avatar');
   const toolReply = (id, name, args) => [[{
     role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
   }, null], [{}, 'tool_calls']];
-  let reply = [[{ role: 'assistant', content: 'SERVER_OK' }, null], [{}, 'stop']];
+  let reply = [[{ role: 'assistant', content: routerRequest ? 'SERVER_OK' : '{}' }, null], [{}, 'stop']];
   if (last?.role === 'user' && JSON.stringify(last).includes(avatarPrompt)) {
     avatarToolStages.push({ stage: 'search', avatarToolOffered });
     if (toolNames.includes('tool_search')) {
@@ -243,8 +245,8 @@ try {
     await waitFor(async () => !(await client.call('chat.getContextStats')).busy, 'router idle before cache test');
     const start = modelBodies.length;
     assert.ok((await client.call('chat.sendMessage', { conversationId, text })).ok);
-    const body = await waitFor(() => modelBodies.slice(start).find(body =>
-      body.messages.at(-1)?.role === 'user' && JSON.stringify(body.messages.at(-1)).includes(text)), 'cache model request');
+    // 后台记忆整理也会引用测试文字，必须按 Router 工具目录识别当前会话请求。
+    const body = await waitFor(() => findRouterModelRequest(modelBodies, start, text), 'cache model request');
     await waitFor(async () => !(await client.call('chat.getContextStats')).busy, 'router idle after cache test');
     return body;
   }
@@ -255,6 +257,8 @@ try {
   assert.ok(!JSON.stringify(secondCache.messages.at(-1)).includes('[上下文更新]'));
   const preferences = await invoke(home, 'company:get');
   await invoke(home, 'company:update', { replyInstructions: 'CACHE_REPLY_PREFERENCE' });
+  // 覆盖后台记忆整理已启动的时序，避免较快的本机运行掩盖 CI 上的请求交错。
+  await delay(5_100);
   const changedCache = await sendCachePrompt('CACHE_PREFIX_CHANGED');
   assert.deepEqual(changedCache.messages[0], secondCache.messages[0]);
   assert.ok(JSON.stringify(changedCache.messages.at(-1)).includes('CACHE_REPLY_PREFERENCE'));
