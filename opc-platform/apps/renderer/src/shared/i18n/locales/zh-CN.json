@@ -397,24 +397,6 @@
     "backgroundCardTransparent": "无底板",
     "backgroundPauseOnBlur": "窗口失焦时自动暂停",
     "backgroundPauseOnBlurHint": "切到其他应用时立即暂停动态解码，保持 0% 后台占用。",
-    "buddy": "桌面伙伴（Buddy）",
-    "buddyDesc": "伙伴会跟随对话与后台任务状态做出反应，支持拖拽、戳一戳与贴边收纳。",
-    "buddyEnabled": "显示桌面伙伴",
-    "buddyEnabledHint": "关闭后仅保留欢迎页与头像，不在对话流和设置页常驻显示。",
-    "buddyDesktopFloat": "允许拖出到桌面",
-    "buddyDesktopFloatHint": "以透明悬浮窗承载 Buddy，支持直接拖出主窗口边界并放在桌面或副屏任意位置。",
-    "buddyAlwaysOnTop": "始终置顶显示",
-    "buddyAlwaysOnTopHint": "开启后浮在其他应用之上且不抢占键盘焦点，主窗口最小化时仍可看到任务进度。",
-    "buddySize": "桌宠尺寸",
-    "buddySizeHint": "窗口较窄时会自动微缩以避免遮挡正文。",
-    "buddySize.sm": "紧凑",
-    "buddySize.md": "标准",
-    "buddySize.lg": "醒目",
-    "buddyBubbles": "情绪微气泡",
-    "buddyBubblesHint": "仅在任务状态切换、跨页完成或轻戳互动时短暂浮现。",
-    "buddyResetPos": "默认位置与唤醒",
-    "buddyResetPosHint": "将拖走或贴边探头收纳的 Buddy 放回右下角默认位置。",
-    "buddyResetPosAction": "回到右下角",
     "festival": "节日氛围主题",
     "festivalDesc": "为所有页面的顶部天光檐饰与对话输入框带来专属节日材质、雕饰与沉浸氛围。",
     "festival.auto": "智能跟随节日",
@@ -2944,8 +2926,8 @@
         "description": "在对话、定时任务与设置页面之间快速切换。"
       },
       "view": {
-        "title": "界面与桌面伙伴",
-        "description": "调整界面字号、切换主题与显隐桌面伙伴 Buddy。"
+        "title": "界面显示",
+        "description": "调整界面字号与切换主题。"
       }
     },
     "actions": {
@@ -3008,10 +2990,6 @@
       "toggleTheme": {
         "label": "切换明暗主题",
         "desc": "在浅色模式与深色模式之间即时切换。"
-      },
-      "toggleBuddy": {
-        "label": "显示 / 隐藏桌宠 Buddy",
-        "desc": "在专注工作或录屏时快速隐藏或重新呼出桌面伙伴。"
       }
     },
     "builtin": {
@@ -3097,7 +3075,7 @@
       "model": "接入模型",
       "search": "联网搜索",
       "mcp": "生活服务",
-      "general": "外观与伙伴",
+      "general": "外观设置",
       "done": "就绪"
     },
     "welcome": {
@@ -3106,7 +3084,7 @@
       "badge": "全新升级 · 个人 AI 助手",
       "titleLead": "陪在你桌面的 ",
       "titleAccent": "AI 得力伙伴。",
-      "subtitle": "日常聊天、把事情交给后台办完再拿结果、长久记住你的习惯、按需连接常用工具，还有你的北极熊桌面伙伴 Buddy，都在这里就位。",
+      "subtitle": "日常聊天、把事情交给后台办完再拿结果、长久记住你的习惯、按需连接常用工具，都在这里就位。",
       "start": "开始快速配置",
       "skipToWorkspace": "直接进入工作台",
       "pressPrefix": "按",
@@ -3237,22 +3215,16 @@
       "safetyTip": "隐私与安全：所有密钥与授权仅在本机加密保存；涉及下单、领券、叫车等操作默认强制弹窗由你亲自确认后执行。"
     },
     "general": {
-      "eyebrow": "第五步 · 外观与伙伴",
-      "title": "调整阅读手感与桌面伙伴",
-      "description": "主题、内嵌高清字体、字号和桌面伙伴 Buddy 均可实时预览并保存。",
+      "eyebrow": "第五步 · 外观设置",
+      "title": "调整主题与阅读手感",
+      "description": "主题、内嵌高清字体和字号均可实时预览并保存。",
       "theme": "界面主题",
       "themeHint": "跟随系统时随操作系统明暗自动切换",
       "font": "界面字体",
       "fontHint": "内置字体离线加载，优化对话 Markdown 阅读质感",
       "fontPreviewSample": "今天帮你整理好了重点与待办事项 — Clean UI & Markdown Typography.",
       "scale": "界面字号",
-      "scaleHint": "整屏等比缩放",
-      "buddyTitle": "桌面伙伴 Buddy",
-      "buddyHint": "会随助手思考、干活、完成状态陪在右下角",
-      "buddyEnable": "开启桌面伙伴 Buddy",
-      "buddyEnableHint": "可拖拽移动或贴边收纳，点按互动会有可爱反馈",
-      "buddyBubbles": "显示轻气泡提示",
-      "buddyBubblesHint": "任务切换、后台完成或轻戳互动时短暂浮现"
+      "scaleHint": "整屏等比缩放"
     },
     "done": {
       "title": "{{name}}，一切已就绪",
@@ -3260,15 +3232,13 @@
       "profileCard": "个人偏好",
       "modelCard": "默认模型",
       "searchCard": "联网搜索",
-      "appearanceCard": "外观与 Buddy",
+      "appearanceCard": "外观设置",
       "noModel": "暂未指定模型",
       "modelLine": "{{provider}} · 思考 {{thinking}}",
       "modelFallback": "可随时前往设置配置",
       "noSearch": "暂未配置",
       "searchLine": "已启用 {{count}} / {{total}} 个搜索源",
       "searchFallback": "可在「设置 › 联网与常用工具」随时开启",
-      "buddyOn": "桌面伙伴 Buddy 已开启",
-      "buddyOff": "桌面伙伴 Buddy 已隐藏",
       "mcpCard": "生活与扩展服务（MCP）",
       "mcpLine": "已就绪 {{count}} 项服务",
       "noMcp": "暂未接入",
@@ -3354,124 +3324,14 @@
     "deny": "不允许"
   },
   "buddy": {
-    "avatar": {
-      "label": "助手形象",
-      "change": "切换形象",
-      "short": "换形象",
-      "bear": "小白熊",
-      "cat": "小橘猫",
-      "rabbit": "垂耳兔",
-      "custom": "自定义",
-      "idle": "待机",
-      "thinking": "思考",
-      "working": "工作",
-      "completed": "完成",
-      "replace": "更换图片",
-      "remove": "移除图片",
-      "description": "留空让 AI 自由设计，或输入「戴围巾的小狐狸」",
-      "generate": "AI 生成并应用",
-      "generating": "正在设计新形象…",
-      "cost": "使用已配置的图像模型生成一张静态头像，可能产生费用。",
-      "pending": "关闭窗口会放弃替换，已发出的生图请求仍可能计费。",
-      "unconfigured": "请先在「设置 → 模型 → Image」中启用图像模型并配置密钥。",
-      "failed": "生成失败，请检查服务器连接和图像模型配置后重试。",
-      "changed": "其他窗口已更换形象，本次生成的头像未应用。",
-      "undo": "撤销替换",
-      "applied": "已应用",
-      "invalidGenerated": "生成的图片无法读取或超过 10 MB，请重试或换用其他图像模型。",
-      "hint": "形象仅保存在本机，应用后会同步更新聊天头像、欢迎页和悬浮伙伴。自定义图片会居中裁剪。",
-      "invalid": "请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。",
-      "saveError": "无法保存形象，请检查本机存储空间后重试。",
-      "apply": "应用形象"
-    },
-    "controls": {
-      "peek": "贴边探头收纳",
-      "wake": "叫回桌面",
-      "cycleSize": "切换大小",
-      "resetPos": "回到默认位置",
-      "focusMain": "显示工作台",
-      "dragHint": "点一点打招呼，按住可拖动位置"
-    },
     "bubble": {
-      "thinking": "我想想怎么安排最顺手…",
-      "organizing": "正在梳理结果…",
-      "working": "正在后台处理中…",
-      "workingCount": "正在并发推进 {{count}} 项任务…",
       "videoGen": "正在为你生成视频 🎬",
       "imageGen": "正在灵感绘图中 🎨",
       "searching": "正在联网检索资料 🔍",
       "readingDocs": "正在翻阅整理文档 📄",
       "coding": "正在编写调试代码 💻",
       "speaking": "正在语音播报中 🎙️",
-      "listening": "正在认真倾听… 🎧",
-      "waitingUser": "等你确认一下哦~",
-      "sleeping": "Zzz… 有事随时叫醒我 💤",
-      "wakeFromSleep": "嗯哼~ 醒来啦！随时吩咐 🐾",
-      "completed": "搞定啦！",
-      "completedAway": "刚才的任务搞定啦，点我查看 →",
-      "error": "哎呀，遇到点小状况…",
-      "fileDrop": "收到附件啦，交给我~",
-      "wakeUp": "我回来啦！",
-      "triplePoke": "别戳啦别戳啦 🐾",
-      "poke1": "在呢在呢！",
-      "poke2": "嘿嘿，痒~",
-      "poke3": "随时待命 🐾",
-      "poke4": "今天也要元气满满~",
-      "ambient1": "随时叫我哦~",
-      "ambient2": "我在这儿陪着你呢",
-      "ambient3": "有什么想法都可以丢给我",
-      "festival": {
-        "christmas": {
-          "poke1": "雪夜水晶球里暖呼呼的，随时陪你 ❄️",
-          "poke2": "叮叮当~ 今天有圣诞小惊喜吗 🎄",
-          "ambient1": "窗外雪花慢飘，一起专注完成今天的事 ❄️"
-        },
-        "newYear": {
-          "poke1": "新年好呀！星光已就位，一起冲新目标 ✨",
-          "poke2": "香槟焰火点亮啦，随时开启新计划 🎉",
-          "ambient1": "新岁启封，有什么灵感尽管交给我 🎆"
-        },
-        "springFestival": {
-          "poke1": "恭喜发财，今天也要元气满满呀 🧧",
-          "poke2": "梅开祥云至，小熊向你拜年啦 🏮",
-          "ambient1": "宫灯映暖岁，随时喊我帮你搭把手 🧧"
-        },
-        "dragonBoat": {
-          "poke1": "端午安康！记得吃颗香喷喷的粽子 🎋",
-          "poke2": "竹影清风伴，祝你诸事顺遂~",
-          "ambient1": "淡淡竹叶香，陪你静心处理工作 🍃"
-        },
-        "worldCup": {
-          "poke1": "哨声响起！今天看好哪支球队呀 ⚽",
-          "poke2": "全力冲刺，拿下今天的目标金杯 🏆",
-          "ambient1": "绿茵场外随时待命，一起加油 ⚽"
-        },
-        "springEquinox": {
-          "poke1": "春分昼夜平，花开燕归来啦 🌸",
-          "poke2": "微风拂新柳，一起种下今天的好想法 🌿",
-          "ambient1": "樱杏微雨暖，慢悠悠陪你把事做好 🌸"
-        },
-        "summerSolstice": {
-          "poke1": "夏至白昼最长，荷风清凉陪着你 🪷",
-          "poke2": "碧塘流萤起，记得多喝水避暑呀 💧",
-          "ambient1": "青瓷映荷露，安静清爽地处理任务 🪷"
-        },
-        "midAutumn": {
-          "poke1": "中秋快乐！今晚一起赏满月吃月饼 🌕",
-          "poke2": "桂香满月夜，小熊祝你人月两团圆 ✨",
-          "ambient1": "明月清风伴案头，随时喊我帮忙 🌕"
-        },
-        "autumnEquinox": {
-          "poke1": "秋分枫叶红，银杏铺满金色小路 🍁",
-          "poke2": "秋高气爽好时节，收获满满好灵感 🍂",
-          "ambient1": "暖秋微风轻拂，陪你稳稳收尾每件事 🍁"
-        },
-        "winterSolstice": {
-          "poke1": "冬至大如年！记得吃碗热腾腾的饺子或汤圆 ❄️",
-          "poke2": "踏雪寻寒梅，围炉暖暖地陪着你~",
-          "ambient1": "九九消寒始，窗外寒梅暗香浮 ❄️"
-        }
-      }
+      "listening": "正在认真倾听… 🎧"
     }
   },
   "schedules": {

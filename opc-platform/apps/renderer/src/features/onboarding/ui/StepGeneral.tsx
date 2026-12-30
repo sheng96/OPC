@@ -1,11 +1,10 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { SelectField, Toggle } from '@/features/settings/ui/kit';
+import { SelectField } from '@/features/settings/ui/kit';
 import { ThemePreview } from '@/features/settings/ui/pages/AppearancePage';
 import { useUiPrefs } from '@/shared/prefs/useUiPrefs';
 import { FONT_FAMILIES, FONT_SCALES } from '@/shared/theme/presets';
 import type { FontFamilyId, FontScaleId, ThemeMode } from '@/shared/theme/types';
-import { BuddyMark } from '@/shared/ui/BuddyMark';
 import { Block, ChoiceCard, StepHeader } from './onboardingUi';
 
 const THEMES: { value: ThemeMode; labelKey: string; icon: typeof Sun }[] = [
@@ -21,10 +20,6 @@ const SCALE_PREVIEW_CLASS: Record<FontScaleId, string> = {
   xl: 'text-[22px]',
 };
 
-/**
- * Step 5: Theme, embedded typography, interface scale, and Buddy desktop companion switches.
- * Writes directly to `useUiPrefs`, matching Settings → 外观与语言.
- */
 export function StepGeneral() {
   const { t } = useTranslation();
   const prefs = useUiPrefs();
@@ -106,47 +101,6 @@ export function StepGeneral() {
             </div>
           </Block>
         </div>
-
-        <Block title={t('onboarding.general.buddyTitle')} hint={t('onboarding.general.buddyHint')}>
-          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
-            <div className="flex items-center justify-between gap-4 px-4 py-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <BuddyMark size="sm" phase="idle" interactive showAura={false} showShadow={false} />
-                <div className="min-w-0">
-                  <div className="text-sm-plus font-medium text-ink">
-                    {t('onboarding.general.buddyEnable')}
-                  </div>
-                  <div className="text-xs text-ink-tertiary">
-                    {t('onboarding.general.buddyEnableHint')}
-                  </div>
-                </div>
-              </div>
-              <Toggle
-                label={t('onboarding.general.buddyEnable')}
-                checked={prefs.buddyCompanion.enabled}
-                onChange={(checked) => prefs.updateBuddyCompanion({ enabled: checked })}
-              />
-            </div>
-
-            {prefs.buddyCompanion.enabled ? (
-              <div className="flex items-center justify-between gap-4 px-4 py-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-ink">
-                    {t('onboarding.general.buddyBubbles')}
-                  </div>
-                  <div className="text-xs text-ink-tertiary">
-                    {t('onboarding.general.buddyBubblesHint')}
-                  </div>
-                </div>
-                <Toggle
-                  label={t('onboarding.general.buddyBubbles')}
-                  checked={prefs.buddyCompanion.bubbles}
-                  onChange={(checked) => prefs.updateBuddyCompanion({ bubbles: checked })}
-                />
-              </div>
-            ) : null}
-          </div>
-        </Block>
       </div>
     </>
   );

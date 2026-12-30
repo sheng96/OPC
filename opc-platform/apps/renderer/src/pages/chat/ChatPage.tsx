@@ -87,7 +87,7 @@ export function ChatPage() {
   const activeUnreadCount = active?.unreadCount ?? 0;
   const rawActivity = active ? activityByConversation[active.id] : undefined;
   // Stabilize activity object identity across streaming ChatSnapshots (which arrive
-  // structured-cloned every 40ms) so AppShell, TitleBar, and BuddyCompanion do not
+  // structured-cloned every 40ms) so AppShell and TitleBar do not
   // re-render or emit redundant `buddy.syncState` IPC calls while phase is unchanged.
   const activityPhase = rawActivity?.phase;
   const activityUpdatedAt = rawActivity?.updatedAt;

@@ -643,22 +643,13 @@ export const Composer = memo(function Composer({
         className={`buddy-composer-bar mx-auto flex w-full max-w-[760px] flex-col ${isVoicePill ? 'buddy-composer-voice-pill rounded-full' : 'rounded-[20px]'} ${isVoiceActive ? 'buddy-composer-recording' : ''} ${dragging ? 'buddy-composer-dragging' : ''}`}
         onDragOver={(event) => {
           event.preventDefault();
-          if (!dragging) {
-            setDragging(true);
-            emitBuddySignal({ kind: 'file-drag', active: true });
-          }
+          if (!dragging) setDragging(true);
         }}
-        onDragLeave={() => {
-          setDragging(false);
-          emitBuddySignal({ kind: 'file-drag', active: false });
-        }}
+        onDragLeave={() => setDragging(false)}
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          const files = [...event.dataTransfer.files];
-          if (files.length > 0) emitBuddySignal({ kind: 'file-drop' });
-          else emitBuddySignal({ kind: 'file-drag', active: false });
-          void addFiles(files);
+          void addFiles([...event.dataTransfer.files]);
         }}
       >
         <ComposerFestivalSurface festivalTheme={festivalTheme} sendBurstNonce={sendBurstNonce} />

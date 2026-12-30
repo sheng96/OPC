@@ -14,7 +14,6 @@ import { useResolvedFestivalMatch } from '@/shared/theme/useResolvedFestivalThem
 import {
   MAX_WALLPAPER_IMAGE_MB,
   MAX_WALLPAPER_VIDEO_MB,
-  type BuddySizeId,
   type FestivalThemeId,
   type FestivalThemeSelection,
   type FontFamilyId,
@@ -25,8 +24,6 @@ import { wallpaperAssetUrl } from '@/shared/ui/wallpaperPlayback';
 import { extractWallpaperPosterAndMeta } from '@/shared/ui/wallpaperPoster';
 import { cn } from '@/shared/lib/cn';
 import { buttonClass, PageHeader, Row, Section, Segmented, SelectField, Toggle } from '../kit';
-
-const BUDDY_SIZES: readonly BuddySizeId[] = ['sm', 'md', 'lg'];
 
 const THEMES: { value: ThemeMode; labelKey: string }[] = [
   { value: 'system', labelKey: 'settings.theme.system' },
@@ -839,85 +836,6 @@ export function AppearancePage() {
               ) : null}
             </>
           ) : null}
-        </Section>
-
-        <Section title={t('settings.buddy')} description={t('settings.buddyDesc')}>
-          <Row label={t('settings.buddyEnabled')} hint={t('settings.buddyEnabledHint')}>
-            <Toggle
-              checked={prefs.buddyCompanion.enabled}
-              onChange={(enabled) => prefs.updateBuddyCompanion({ enabled })}
-              label={t('settings.buddyEnabled')}
-            />
-          </Row>
-
-          <Row
-            label={t('settings.buddyDesktopFloat')}
-            hint={t('settings.buddyDesktopFloatHint')}
-            disabled={!prefs.buddyCompanion.enabled}
-          >
-            <Toggle
-              checked={prefs.buddyCompanion.desktopFloat}
-              onChange={(desktopFloat) => prefs.updateBuddyCompanion({ desktopFloat })}
-              label={t('settings.buddyDesktopFloat')}
-            />
-          </Row>
-
-          <Row
-            label={t('settings.buddyAlwaysOnTop')}
-            hint={t('settings.buddyAlwaysOnTopHint')}
-            disabled={!prefs.buddyCompanion.enabled || !prefs.buddyCompanion.desktopFloat}
-          >
-            <Toggle
-              checked={prefs.buddyCompanion.alwaysOnTop}
-              onChange={(alwaysOnTop) => prefs.updateBuddyCompanion({ alwaysOnTop })}
-              label={t('settings.buddyAlwaysOnTop')}
-            />
-          </Row>
-
-          <Row
-            label={t('settings.buddySize')}
-            hint={t('settings.buddySizeHint')}
-            disabled={!prefs.buddyCompanion.enabled}
-          >
-            <Segmented<BuddySizeId>
-              label={t('settings.buddySize')}
-              value={prefs.buddyCompanion.size}
-              onChange={(size) => prefs.updateBuddyCompanion({ size })}
-              options={BUDDY_SIZES.map((id) => ({
-                value: id,
-                label: t(`settings.buddySize.${id}`),
-              }))}
-            />
-          </Row>
-
-          <Row
-            label={t('settings.buddyBubbles')}
-            hint={t('settings.buddyBubblesHint')}
-            disabled={!prefs.buddyCompanion.enabled}
-          >
-            <Toggle
-              checked={prefs.buddyCompanion.bubbles}
-              onChange={(bubbles) => prefs.updateBuddyCompanion({ bubbles })}
-              label={t('settings.buddyBubbles')}
-            />
-          </Row>
-
-          <Row
-            label={t('settings.buddyResetPos')}
-            hint={t('settings.buddyResetPosHint')}
-            disabled={!prefs.buddyCompanion.enabled}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                prefs.resetBuddyPosition();
-                void window.opc?.buddy?.resetPosition();
-              }}
-              className={buttonClass.secondary}
-            >
-              {t('settings.buddyResetPosAction')}
-            </button>
-          </Row>
         </Section>
 
         <div className="flex items-center justify-between border-t border-line pt-4">

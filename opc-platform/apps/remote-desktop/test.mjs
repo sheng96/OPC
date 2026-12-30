@@ -119,6 +119,9 @@ assert.equal(shortcuts.isValidAppShortcutCombo('Mod+C'), false);
 assert.equal(shortcuts.toElectronAccelerator('Alt+Shift+B'), 'Alt+Shift+B');
 const prefDir = await mkdtemp(join(tmpdir(), 'buddy-shortcuts-'));
 try {
+  await writeFile(join(prefDir, 'shortcuts.json'), JSON.stringify({
+    bindings: { toggleBuddy: 'Mod+Shift+B', goChat: 'Mod+Shift+1' },
+  }));
   const snapshots = [];
   const service = shortcuts.createShortcutService({
     prefsPath: join(prefDir, 'shortcuts.json'),
@@ -126,6 +129,9 @@ try {
     onChanged: snapshot => snapshots.push(snapshot),
   });
   const initial = service.getSnapshot();
+  assert.equal(initial.bindings.toggleBuddy, undefined);
+  assert.equal(initial.bindings.goChat, 'Mod+Shift+1');
+  assert.equal(shortcuts.DEFAULT_SHORTCUT_BINDINGS.toggleBuddy, undefined);
   assert.equal(initial.globalSummon.accelerator, 'Alt+Shift+B');
   const updated = service.update({ bindings: { goChat: 'Mod+Shift+1' }, globalSummon: { enabled: false } });
   assert.equal(updated.bindings.goChat, 'Mod+Shift+1');
@@ -140,7 +146,7 @@ try {
   await rm(prefDir, { recursive: true, force: true });
 }
 assert.equal(wallpaper.resolveWallpaperAssetPath('/tmp/wp', '../secret.png'), null);
-assert.equal(wallpaper.resolveWallpaperAssetPath('/tmp/wp', 'wp-abc.png'), '/tmp/wp/wp-abc.png');
+assert.equal(wallpaper.resolveWallpaperAssetPath('/tmp/wp', 'wp-abc.png'), resolve('/tmp/wp', 'wp-abc.png'));
 assert.deepEqual(wallpaper.parseByteRange('bytes=0-3', 10), { invalid: false, start: 0, end: 3 });
 assert.deepEqual(wallpaper.parseByteRange('bytes=8-', 10), { invalid: false, start: 8, end: 9 });
 const wpDir = await mkdtemp(join(tmpdir(), 'buddy-wp-'));

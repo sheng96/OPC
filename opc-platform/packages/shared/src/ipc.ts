@@ -1,4 +1,3 @@
-import type { FestivalThemeId } from "./themePresets";
 import type { ShortcutSettingsPatch, ShortcutSnapshot } from "./shortcuts";
 import type { OcrSettings } from "./ocr";
 import type { LibraryCursor, LibraryHistoryPage } from "./libraryHistory";
@@ -453,22 +452,6 @@ export const IPC = {
     clear: "wallpaper:clear",
     getPowerState: "wallpaper:getPowerState",
     powerStateEvent: "wallpaper:powerState",
-  },
-  buddy: {
-    getState: "buddy:getState",
-    syncState: "buddy:syncState",
-    emitSignal: "buddy:emitSignal",
-    setInteractive: "buddy:setInteractive",
-    dragStart: "buddy:dragStart",
-    dragMove: "buddy:dragMove",
-    dragEnd: "buddy:dragEnd",
-    resetPosition: "buddy:resetPosition",
-    updatePrefs: "buddy:updatePrefs",
-    focusMain: "buddy:focusMain",
-    stateEvent: "buddy:state",
-    signalEvent: "buddy:signal",
-    prefsPatchEvent: "buddy:prefsPatch",
-    navigateEvent: "buddy:navigate",
   },
 } as const;
 
@@ -1739,81 +1722,10 @@ export interface OpcBridge {
   browser: BrowserBridge;
   desktop: DesktopBridge;
   douyin: DouyinBridge;
-  buddy: BuddyBridge;
   watchdog: WatchdogBridge;
   observatory: ObservatoryBridge;
   wallpaper: WallpaperBridge;
   systemNotifications: SystemNotificationsBridge;
-}
-
-export type BuddyOverlaySize = "sm" | "md" | "lg";
-export type BuddyOverlayDock = "floating" | "peek";
-export type BuddyPeekSide = "left" | "right";
-
-export interface BuddyAnchorPosition {
-  right: number;
-  bottom: number;
-}
-
-export interface BuddyScreenPosition {
-  x: number;
-  y: number;
-}
-
-export type BuddyOverlayPrefsPatch = Partial<{
-  enabled: boolean;
-  size: BuddyOverlaySize;
-  dock: BuddyOverlayDock;
-  peekSide: BuddyPeekSide;
-  bubbles: boolean;
-  desktopFloat: boolean;
-  alwaysOnTop: boolean;
-  position: BuddyAnchorPosition | null;
-  screenPosition: BuddyScreenPosition | null;
-}>;
-
-export type BuddyOverlaySignalPayload =
-  | { kind: "typing" }
-  | { kind: "file-drag"; active: boolean }
-  | { kind: "file-drop" }
-  | { kind: "sent" }
-  | { kind: "brand-summon" }
-  | { kind: "voice"; state: "idle" | "recording" | "transcribing" }
-  | { kind: "tts"; speaking: boolean };
-
-export interface BuddyOverlayState {
-  enabled: boolean;
-  desktopFloat: boolean;
-  alwaysOnTop: boolean;
-  size: BuddyOverlaySize;
-  dock: BuddyOverlayDock;
-  peekSide?: BuddyPeekSide;
-  bubbles: boolean;
-  anchorPosition?: BuddyAnchorPosition | null;
-  screenPosition: BuddyScreenPosition | null;
-  hidden: boolean;
-  isOnChatPage: boolean;
-  activity?: AssistantActivity;
-  theme: "light" | "dark";
-  festivalTheme?: FestivalThemeId;
-  locale: string;
-}
-
-export interface BuddyBridge {
-  getState(): Promise<BuddyOverlayState | null>;
-  syncState(state: BuddyOverlayState): Promise<void>;
-  emitSignal(signal: BuddyOverlaySignalPayload): Promise<void>;
-  setInteractive(interactive: boolean): Promise<void>;
-  dragStart(): Promise<void>;
-  dragMove(): Promise<void>;
-  dragEnd(): Promise<BuddyScreenPosition | null>;
-  resetPosition(): Promise<void>;
-  updatePrefs(patch: BuddyOverlayPrefsPatch): Promise<void>;
-  focusMain(route?: string): Promise<void>;
-  onState(listener: (state: BuddyOverlayState) => void): () => void;
-  onSignal(listener: (signal: BuddyOverlaySignalPayload) => void): () => void;
-  onPrefsPatch(listener: (patch: BuddyOverlayPrefsPatch) => void): () => void;
-  onNavigate(listener: (route: string) => void): () => void;
 }
 
 export type UsageCapability =

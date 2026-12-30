@@ -56,7 +56,7 @@ type EventHandler<T> = (event: undefined, payload: T) => void;
 export type ChannelRoute = 'local' | 'unsupported' | 'standard' | 'business';
 
 // Native host operations cannot accidentally act on the server filesystem or desktop.
-const nativeGroups = new Set(['buddy', 'wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
+const nativeGroups = new Set(['wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
 const localGroups = new Set(['wallpaper', 'shortcuts']);
 const localChannels = new Set<string>([
   IPC.app.getFavicon, IPC.app.openLocalPath, IPC.app.revealLocalPath,

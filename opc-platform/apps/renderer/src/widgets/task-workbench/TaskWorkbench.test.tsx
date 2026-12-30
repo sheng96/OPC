@@ -65,6 +65,8 @@ it('links the pending request to its chat card and shows the completed result se
   expect(html).toContain('href="/schedules"');
   expect(html).not.toContain('切换形象');
   expect(html).toContain('data-buddy-avatar="bear"');
+  expect(html).not.toContain('buddy-profile-slot');
+  expect(html).not.toContain('buddy-companion');
   expect(html).toContain('href="/chat/main?message=msg%261"');
   expect(html).toContain('选择日期');
   expect(html).toContain('待回答');

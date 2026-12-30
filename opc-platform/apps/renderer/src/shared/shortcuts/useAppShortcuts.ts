@@ -228,13 +228,6 @@ export function useAppShortcuts({
       if (matchesShortcut(event, map.toggleTheme, platform)) {
         event.preventDefault();
         useUiPrefs.getState().setThemeMode(current.resolvedTheme === 'dark' ? 'light' : 'dark');
-        return;
-      }
-
-      if (matchesShortcut(event, map.toggleBuddy, platform)) {
-        event.preventDefault();
-        const prefs = useUiPrefs.getState();
-        prefs.updateBuddyCompanion({ enabled: !prefs.buddyCompanion.enabled });
       }
     };
 

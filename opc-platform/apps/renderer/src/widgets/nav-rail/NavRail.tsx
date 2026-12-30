@@ -13,7 +13,6 @@ import { useCompany, useCompanyProfile } from '@/entities/company/model/useCompa
 import { Avatar } from '@/entities/agent/ui/Avatar';
 import { cn } from '@/shared/lib/cn';
 import { BuddyMark } from '@/shared/ui/BuddyMark';
-import { emitBuddySignal } from '@/shared/ui/buddyEvents';
 import { IdentityPopover } from '@/widgets/title-bar/IdentityPopover';
 import { appendShortcutHint } from '@/shared/shortcuts/matcher';
 import { useEffectiveShortcuts } from '@/shared/shortcuts/useShortcuts';
@@ -50,7 +49,6 @@ export function NavRail() {
 
   const handleBrandClick = () => {
     navigate('/chat');
-    emitBuddySignal({ kind: 'brand-summon' });
     setBrandBouncing(false);
     setBrandPulseCount((count) => count + 1);
     window.requestAnimationFrame(() => {

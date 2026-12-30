@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -33,11 +33,7 @@ const tabs = [
 ] as const;
 const wideScreen = '(min-width: 1120px)';
 
-interface WorkbenchProps {
-  companionRef?: Ref<HTMLDivElement>;
-}
-
-export function TaskWorkbench({ companionRef }: WorkbenchProps) {
+export function TaskWorkbench() {
   const { t } = useTranslation();
   const [wide, setWide] = useState(
     () => typeof window === 'undefined' || window.matchMedia(wideScreen).matches,
@@ -103,7 +99,7 @@ export function TaskWorkbench({ companionRef }: WorkbenchProps) {
       >
         <X size={17} strokeWidth={1.6} />
       </button>
-      <AssistantProfile onLeave={dismiss} companionRef={wide ? companionRef : undefined} />
+      <AssistantProfile onLeave={dismiss} />
       <div
         role="tablist"
         aria-label={t('common.appName')}
@@ -197,14 +193,13 @@ export function TaskWorkbench({ companionRef }: WorkbenchProps) {
   );
 }
 
-function AssistantProfile({ onLeave, companionRef }: WorkbenchProps & { onLeave: () => void }) {
+function AssistantProfile({ onLeave }: { onLeave: () => void }) {
   const { t } = useTranslation();
   const name = assistantName(useCompanyProfile());
   const connected = useContext(ServerContext)?.connection.phase === 'connected';
   return (
     <header className="flex shrink-0 flex-col items-center px-5 pt-5 pb-9 [@media(max-height:600px)]:pb-5">
       <div className="relative size-[114px] [@media(max-height:560px)]:size-16">
-        <div ref={companionRef} className="buddy-profile-slot" />
         <div className="flex size-full overflow-hidden rounded-full border border-line-strong/80 bg-surface [&_.buddy-mark-media]:filter-none">
           <BuddyMark size="fill" animated={false} showShadow={false} showAura={false} />
         </div>

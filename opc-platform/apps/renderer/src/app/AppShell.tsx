@@ -9,7 +9,6 @@ import { useUiPrefs } from '@/shared/prefs/useUiPrefs';
 import { useResolvedFestivalTheme } from '@/shared/theme/useResolvedFestivalTheme';
 import { NavRail } from '@/widgets/nav-rail/NavRail';
 import { TitleBar } from '@/widgets/title-bar/TitleBar';
-import { BuddyCompanion } from '@/widgets/buddy-companion/BuddyCompanion';
 import { ChatSearchModal } from '@/features/chat/ui/ChatSearchModal';
 import { NewChatConfirmModal } from '@/features/chat/ui/NewChatConfirmModal';
 import { OfficePreviewModal } from '@/features/doc-preview/ui/OfficePreviewModal';
@@ -36,7 +35,6 @@ export function AppShell() {
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [chatActivity, setChatActivity] = useState<AssistantActivity>();
   const [welcomeVisible, setWelcomeVisible] = useState(false);
-  const [companionSlot, setCompanionSlot] = useState<HTMLDivElement | null>(null);
   const outlet = useOutlet({ setChatActivity, setWelcomeVisible });
   // Keep the chat subtree mounted so Virtuoso retains its measured rows and scroll position.
   const cachedChatOutlet = useRef<ReactNode>(null);
@@ -111,16 +109,10 @@ export function AppShell() {
                   </div>
                 ) : null}
               </div>
-              {isChat ? <TaskWorkbench companionRef={setCompanionSlot} /> : null}
+              {isChat ? <TaskWorkbench /> : null}
             </div>
           </div>
         </div>
-        <BuddyCompanion
-          activity={chatActivity}
-          profileSlot={companionSlot}
-          hidden={isChat && welcomeVisible}
-          isOnChatPage={isChat}
-        />
       </div>
       {searchOpen ? <ChatSearchModal onClose={() => setSearchOpen(false)} /> : null}
       {newChatOpen ? <NewChatConfirmModal onClose={() => setNewChatOpen(false)} /> : null}

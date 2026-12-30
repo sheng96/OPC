@@ -17,7 +17,6 @@ const SHORTCUT_ACTION_IDS = [
   'zoomOut',
   'zoomReset',
   'toggleTheme',
-  'toggleBuddy',
 ];
 
 const DEFAULT_SHORTCUT_BINDINGS = {
@@ -36,7 +35,6 @@ const DEFAULT_SHORTCUT_BINDINGS = {
   zoomOut: 'Mod+Minus',
   zoomReset: 'Mod+0',
   toggleTheme: 'Mod+Shift+D',
-  toggleBuddy: 'Mod+Shift+B',
 };
 
 const DEFAULT_GLOBAL_SUMMON_ACCELERATOR = 'Alt+Shift+B';

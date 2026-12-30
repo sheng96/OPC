@@ -62,6 +62,8 @@ export async function runDesktopTransportChecks() {
   const localCalls: string[] = [];
   const local = { platform: 'win32', app: { getInfo: async () => { localCalls.push('info'); return {}; }, openExternal: async () => ({ ok: true }) }, window: { minimize: async () => { localCalls.push('minimize'); }, toggleMaximize: async () => true, close: async () => undefined } };
   const bridge = createRemoteDesktopBridge(rpc, local as unknown as Parameters<typeof createRemoteDesktopBridge>[1]);
+  assert.equal('buddy' in bridge, false);
+  assert.equal('buddy' in IPC, false);
   const cursor = { source: 'message' as const, beforeRowId: 42 };
   response = { artifacts: [], messages: [], nextCursor: null };
   assert.deepEqual(await bridge.artifacts.listLibrary(cursor), response);

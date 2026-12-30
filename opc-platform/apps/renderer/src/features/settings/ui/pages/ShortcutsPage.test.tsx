@@ -6,8 +6,8 @@ import { ShortcutsPage } from './ShortcutsPage';
 
 describe('ShortcutsPage settings module', () => {
   it.each([
-    ['zh-CN', '快捷键', '系统级全局唤起', '对话与输入', '页面导航', '界面与桌面伙伴', '输入框基础手势'],
-    ['en-US', 'Shortcuts', 'System-wide global summon', 'Chat &amp; composer', 'Navigation', 'View &amp; Buddy companion', 'Built-in composer gestures'],
+    ['zh-CN', '快捷键', '系统级全局唤起', '对话与输入', '页面导航', '界面显示', '输入框基础手势'],
+    ['en-US', 'Shortcuts', 'System-wide global summon', 'Chat &amp; composer', 'Navigation', 'View', 'Built-in composer gestures'],
   ] as const)(
     'renders all shortcut sections and default keycaps in %s',
     (locale, title, globalTitle, chatGroup, navGroup, viewGroup, builtinTitle) => {
@@ -27,6 +27,7 @@ describe('ShortcutsPage settings module', () => {
       expect(html).toContain(locale === 'zh-CN' ? '录音中结束并发送' : 'Finish voice recording &amp; send');
       expect(html).not.toMatch(/shortcuts\.[a-z]/i);
       expect(html).not.toContain('{{name}}');
+      expect(html).not.toMatch(/桌宠|桌面伙伴|Buddy companion|toggleBuddy/);
     },
   );
 });

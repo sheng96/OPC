@@ -9,7 +9,7 @@ vi.mock('@/shared/prefs/useUiPrefs', () => ({
   useUiPrefs: () => ({
     themeMode: 'system',
     fontFamilyId: 'system',
-    buddyCompanion: { enabled: true },
+    fontScale: 'md',
   }),
 }));
 

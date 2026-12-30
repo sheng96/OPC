@@ -14,7 +14,6 @@ import {
   DEFAULT_BACKGROUND_PREF,
   type AppearancePrefs,
   type BackgroundPref,
-  type BuddyCompanionPref,
   type FestivalThemeSelection,
 } from '@/shared/theme/types';
 
@@ -43,17 +42,6 @@ function sanitizeTranslationPrefs(raw: unknown): TranslationPrefs {
         : DEFAULT_TRANSLATION_PREFS.showSelectionTrigger,
   };
 }
-
-const DEFAULT_BUDDY_COMPANION: BuddyCompanionPref = {
-  enabled: true,
-  size: 'md',
-  dock: 'floating',
-  bubbles: true,
-  desktopFloat: false,
-  alwaysOnTop: true,
-  position: null,
-  screenPosition: null,
-};
 
 function sanitizeBackgroundPref(raw: unknown): BackgroundPref {
   if (typeof raw !== 'object' || raw === null) return DEFAULT_BACKGROUND_PREF;
@@ -92,7 +80,6 @@ function sanitizeBackgroundPref(raw: unknown): BackgroundPref {
 export interface UiPrefsState extends AppearancePrefs {
   locale: Locale;
   festivalTheme: FestivalThemeSelection;
-  buddyCompanion: BuddyCompanionPref;
   translation: TranslationPrefs;
   setThemeMode: (mode: AppearancePrefs['themeMode']) => void;
   setFontFamily: (id: AppearancePrefs['fontFamilyId']) => void;
@@ -101,9 +88,7 @@ export interface UiPrefsState extends AppearancePrefs {
   updateBackground: (patch: Partial<BackgroundPref>) => void;
   setFestivalTheme: (festivalTheme: FestivalThemeSelection) => void;
   setLocale: (locale: Locale) => void;
-  updateBuddyCompanion: (patch: Partial<BuddyCompanionPref>) => void;
   updateTranslation: (patch: Partial<TranslationPrefs>) => void;
-  resetBuddyPosition: () => void;
   resetAppearance: () => void;
 }
 
@@ -120,7 +105,6 @@ export const useUiPrefs = create<UiPrefsState>()(
       background: DEFAULT_BACKGROUND_PREF,
       festivalTheme: DEFAULT_FESTIVAL_THEME,
       locale: 'zh-CN',
-      buddyCompanion: DEFAULT_BUDDY_COMPANION,
       translation: DEFAULT_TRANSLATION_PREFS,
 
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -134,23 +118,9 @@ export const useUiPrefs = create<UiPrefsState>()(
       setFestivalTheme: (festivalTheme) =>
         set({ festivalTheme: sanitizeFestivalThemeSelection(festivalTheme) }),
       setLocale: (locale) => set({ locale }),
-      updateBuddyCompanion: (patch) =>
-        set((state) => ({
-          buddyCompanion: { ...state.buddyCompanion, ...patch },
-        })),
       updateTranslation: (patch) =>
         set((state) => ({
           translation: sanitizeTranslationPrefs({ ...state.translation, ...patch }),
-        })),
-      resetBuddyPosition: () =>
-        set((state) => ({
-          buddyCompanion: {
-            ...state.buddyCompanion,
-            dock: 'floating',
-            peekSide: 'right',
-            position: null,
-            screenPosition: null,
-          },
         })),
       resetAppearance: () =>
         set({
@@ -159,12 +129,11 @@ export const useUiPrefs = create<UiPrefsState>()(
           fontScale: DEFAULT_FONT_SCALE,
           background: DEFAULT_BACKGROUND_PREF,
           festivalTheme: DEFAULT_FESTIVAL_THEME,
-          buddyCompanion: DEFAULT_BUDDY_COMPANION,
         }),
     }),
     {
       name: UI_PREFS_STORAGE_KEY,
-      version: 5,
+      version: 6,
       storage: createJSONStorage(() => localStorage),
       // Functions are re-created on boot; persist data only (zero Base64 blobs).
       partialize: ({
@@ -174,7 +143,6 @@ export const useUiPrefs = create<UiPrefsState>()(
         background,
         festivalTheme,
         locale,
-        buddyCompanion,
         translation,
       }) => ({
         themeMode,
@@ -183,25 +151,18 @@ export const useUiPrefs = create<UiPrefsState>()(
         background: sanitizeBackgroundPref(background),
         festivalTheme: sanitizeFestivalThemeSelection(festivalTheme),
         locale,
-        buddyCompanion,
         translation: sanitizeTranslationPrefs(translation),
       }),
       migrate: (persisted, version) => {
-        const state = (persisted as Partial<UiPrefsState> | undefined) ?? {};
+        const state = { ...((persisted as Partial<UiPrefsState> | undefined) ?? {}) };
+        // 升级时丢弃已移除的桌宠偏好，保留其他外观与翻译设置。
+        Reflect.deleteProperty(state, 'buddyCompanion');
         const nextFont =
           version < 2 && (!state.fontFamilyId || state.fontFamilyId === 'system')
             ? 'inter'
             : state.fontFamilyId;
         const nextBg =
           version < 3 ? DEFAULT_BACKGROUND_PREF : sanitizeBackgroundPref(state.background);
-        const nextBuddy =
-          version < 4 && state.buddyCompanion
-            ? {
-                ...DEFAULT_BUDDY_COMPANION,
-                ...state.buddyCompanion,
-                peekSide: undefined,
-              }
-            : state.buddyCompanion;
         const nextFestival =
           version < 5
             ? DEFAULT_FESTIVAL_THEME
@@ -209,7 +170,6 @@ export const useUiPrefs = create<UiPrefsState>()(
         return {
           ...state,
           ...(nextFont ? { fontFamilyId: nextFont } : {}),
-          ...(nextBuddy ? { buddyCompanion: nextBuddy } : {}),
           background: nextBg,
           festivalTheme: nextFestival,
         };
@@ -218,13 +178,12 @@ export const useUiPrefs = create<UiPrefsState>()(
         const stored = (persisted as Partial<UiPrefsState> | undefined) ?? {};
         return {
           ...current,
-          ...stored,
+          themeMode: stored.themeMode ?? current.themeMode,
+          fontFamilyId: stored.fontFamilyId ?? current.fontFamilyId,
+          fontScale: stored.fontScale ?? current.fontScale,
+          locale: stored.locale ?? current.locale,
           background: sanitizeBackgroundPref(stored.background),
           festivalTheme: sanitizeFestivalThemeSelection(stored.festivalTheme),
-          buddyCompanion: {
-            ...DEFAULT_BUDDY_COMPANION,
-            ...(stored.buddyCompanion ?? {}),
-          },
           translation: sanitizeTranslationPrefs(stored.translation),
         };
       },

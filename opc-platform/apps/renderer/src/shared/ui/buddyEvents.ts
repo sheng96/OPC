@@ -2,10 +2,7 @@ import type { MessageQuoteActor } from '@opc/shared/domain';
 
 export type BuddySignal =
   | { kind: 'typing' }
-  | { kind: 'file-drag'; active: boolean }
-  | { kind: 'file-drop' }
   | { kind: 'sent' }
-  | { kind: 'brand-summon' }
   | { kind: 'edit-avatar' }
   | {
       kind: 'quote';

@@ -44,33 +44,6 @@ export const DEFAULT_BACKGROUND_PREF: BackgroundPref = {
 export const MAX_WALLPAPER_IMAGE_MB = 40;
 export const MAX_WALLPAPER_VIDEO_MB = 150;
 
-export type BuddySizeId = 'sm' | 'md' | 'lg';
-export type BuddyDockMode = 'floating' | 'peek';
-
-export interface BuddyPosition {
-  /** Relative offset from right edge in pixels for resize-safe docking. */
-  right: number;
-  /** Relative offset from bottom edge in pixels for resize-safe docking. */
-  bottom: number;
-}
-
-export interface BuddyCompanionPref {
-  enabled: boolean;
-  size: BuddySizeId;
-  dock: BuddyDockMode;
-  /** Which horizontal edge (`left` or `right`) side-peek aligns to. */
-  peekSide?: 'left' | 'right';
-  bubbles: boolean;
-  /** Render as a standalone click-through desktop window draggable outside main window. */
-  desktopFloat: boolean;
-  /** Keep the floating companion above other desktop windows. */
-  alwaysOnTop: boolean;
-  /** null = automatic default corner (right: 24, bottom: 24) inside the main window. */
-  position: BuddyPosition | null;
-  /** Free desktop DIP top-left coordinates when dragged outside main window (`null` = anchored). */
-  screenPosition: { x: number; y: number } | null;
-}
-
 export interface AppearancePrefs {
   themeMode: ThemeMode;
   fontFamilyId: FontFamilyId;

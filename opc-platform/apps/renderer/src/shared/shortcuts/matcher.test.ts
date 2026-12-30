@@ -85,9 +85,9 @@ describe('renderer shortcut matcher & formatter', () => {
     };
     expect(findShortcutConflict('newChat', 'Mod+P', snapshot)).toBe('searchMessages');
     expect(findShortcutConflict('searchMessages', 'Mod+P', snapshot)).toBeNull();
-    expect(findShortcutConflict('toggleBuddy', 'Alt+Shift+B', snapshot)).toBe('globalSummon');
+    expect(findShortcutConflict('toggleTheme', 'Alt+Shift+B', snapshot)).toBe('globalSummon');
     expect(
-      findShortcutConflict('toggleBuddy', 'Alt+Shift+B', {
+      findShortcutConflict('toggleTheme', 'Alt+Shift+B', {
         ...snapshot,
         globalSummon: { enabled: false, accelerator: 'Alt+Shift+B' },
       }),

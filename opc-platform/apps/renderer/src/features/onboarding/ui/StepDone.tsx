@@ -43,7 +43,6 @@ interface StepDoneProps {
   onAction: (target: DoneTarget) => void;
 }
 
-/** Live summary of profile, model engine, web search, lifestyle MCPs, appearance, and companion. */
 export function StepDone({
   providers,
   defaults,
@@ -181,9 +180,7 @@ export function StepDone({
                 {fontEntry ? t(fontEntry.labelKey) : prefs.fontFamilyId}
               </div>
               <div className="truncate text-xs text-ink-tertiary">
-                {prefs.buddyCompanion.enabled
-                  ? t('onboarding.done.buddyOn')
-                  : t('onboarding.done.buddyOff')}
+                {t('onboarding.general.scale')} · {t(`settings.scale.${prefs.fontScale}`)}
               </div>
             </div>
           </div>

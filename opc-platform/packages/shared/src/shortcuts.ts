@@ -14,7 +14,6 @@ export const SHORTCUT_ACTION_IDS = [
   'zoomOut',
   'zoomReset',
   'toggleTheme',
-  'toggleBuddy',
 ] as const;
 
 export type ShortcutActionId = (typeof SHORTCUT_ACTION_IDS)[number];
@@ -70,12 +69,11 @@ export const DEFAULT_SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: 'goSettings', group: 'navigation', scope: 'global', defaultCombo: 'Mod+Comma' },
   { id: 'goShortcuts', group: 'navigation', scope: 'global', defaultCombo: 'Mod+Slash' },
   { id: 'newSchedule', group: 'navigation', scope: 'schedules', defaultCombo: 'Mod+N' },
-  // View & Buddy
+  // 界面显示
   { id: 'zoomIn', group: 'view', scope: 'global', defaultCombo: 'Mod+Equal' },
   { id: 'zoomOut', group: 'view', scope: 'global', defaultCombo: 'Mod+Minus' },
   { id: 'zoomReset', group: 'view', scope: 'global', defaultCombo: 'Mod+0' },
   { id: 'toggleTheme', group: 'view', scope: 'global', defaultCombo: 'Mod+Shift+D' },
-  { id: 'toggleBuddy', group: 'view', scope: 'global', defaultCombo: 'Mod+Shift+B' },
 ];
 
 export const DEFAULT_SHORTCUT_BINDINGS: Record<ShortcutActionId, string> = Object.fromEntries(

@@ -398,24 +398,6 @@
     "backgroundCardTransparent": "None",
     "backgroundPauseOnBlur": "Pause when unfocused",
     "backgroundPauseOnBlurHint": "Halts GIF/video decoding when switching to other windows for 0% background load.",
-    "buddy": "Desktop Companion (Buddy)",
-    "buddyDesc": "Your companion reacts to conversations and background tasks. Drag, poke or tuck it to the side.",
-    "buddyEnabled": "Show desktop companion",
-    "buddyEnabledHint": "When turned off, Buddy only appears on the welcome screen and avatars.",
-    "buddyDesktopFloat": "Float above desktop",
-    "buddyDesktopFloatHint": "Hosts Buddy in a transparent click-through overlay so you can drag it outside the main window onto any monitor.",
-    "buddyAlwaysOnTop": "Always on top",
-    "buddyAlwaysOnTopHint": "Keeps Buddy visible above other apps without stealing focus, even when the main window is minimized.",
-    "buddySize": "Companion size",
-    "buddySizeHint": "Automatically scales down on narrower windows to keep reading clear.",
-    "buddySize.sm": "Compact",
-    "buddySize.md": "Standard",
-    "buddySize.lg": "Large",
-    "buddyBubbles": "Mood speech bubbles",
-    "buddyBubblesHint": "Briefly appears on status transitions, background completions, or pokes.",
-    "buddyResetPos": "Default spot & wake",
-    "buddyResetPosHint": "Return Buddy to the bottom-right corner or pop back out from edge peek mode.",
-    "buddyResetPosAction": "Reset to corner",
     "festival": "Seasonal & Festival Theme",
     "festivalDesc": "Brings bespoke full-width top ceiling crowns across every page and collector-grade sculpted composer surfaces.",
     "festival.auto": "Smart Festival Auto",
@@ -2945,8 +2927,8 @@
         "description": "Switch quickly between Chat, Schedules, and Settings."
       },
       "view": {
-        "title": "View & Buddy companion",
-        "description": "Adjust UI zoom, switch themes, and show or hide Buddy."
+        "title": "View",
+        "description": "Adjust UI zoom and switch themes."
       }
     },
     "actions": {
@@ -3009,10 +2991,6 @@
       "toggleTheme": {
         "label": "Toggle light / dark theme",
         "desc": "Switch immediately between light and dark appearance."
-      },
-      "toggleBuddy": {
-        "label": "Show / hide Buddy companion",
-        "desc": "Hide or restore the desktop Buddy companion during focus or screen sharing."
       }
     },
     "builtin": {
@@ -3098,7 +3076,7 @@
       "model": "AI model",
       "search": "Web search",
       "mcp": "Lifestyle",
-      "general": "Look & Buddy",
+      "general": "Appearance",
       "done": "Ready"
     },
     "welcome": {
@@ -3107,7 +3085,7 @@
       "badge": "Personal AI Assistant",
       "titleLead": "Your desktop ",
       "titleAccent": "AI partner.",
-      "subtitle": "Everyday chat, background task execution that delivers finished results, long-term memory, helpful tools, and your desktop companion Buddy — all in one place.",
+      "subtitle": "Everyday chat, background tasks that deliver finished results, long-term memory, and helpful tools, all in one place.",
       "start": "Quick setup",
       "skipToWorkspace": "Enter workspace",
       "pressPrefix": "Press",
@@ -3238,22 +3216,16 @@
       "safetyTip": "Privacy & safety: keys and grants stay encrypted on this device, and ordering or booking actions always require your explicit confirmation."
     },
     "general": {
-      "eyebrow": "Step 5 · Look & Buddy",
-      "title": "Tune typography and your desktop companion",
-      "description": "Theme, embedded fonts, interface scale and Buddy update live and save automatically.",
+      "eyebrow": "Step 5 · Appearance",
+      "title": "Tune appearance and typography",
+      "description": "Theme, embedded fonts and interface scale update live and save automatically.",
       "theme": "Theme",
       "themeHint": "System follows your OS appearance automatically",
       "font": "Typography",
       "fontHint": "Embedded offline variable fonts crafted for Markdown reading",
       "fontPreviewSample": "Your daily briefing and key tasks are ready — Clean UI & Markdown Typography.",
       "scale": "Scale",
-      "scaleHint": "Proportional UI zoom",
-      "buddyTitle": "Desktop companion Buddy",
-      "buddyHint": "Stays in the corner and reacts to thinking, working and completion states",
-      "buddyEnable": "Show desktop companion Buddy",
-      "buddyEnableHint": "Draggable or edge-dockable with gentle interactive reactions",
-      "buddyBubbles": "Show status bubbles",
-      "buddyBubblesHint": "Briefly surfaces on state changes, completions or pokes"
+      "scaleHint": "Proportional UI zoom"
     },
     "done": {
       "title": "All set, {{name}}",
@@ -3261,15 +3233,13 @@
       "profileCard": "Personal style",
       "modelCard": "Default model",
       "searchCard": "Web search",
-      "appearanceCard": "Look & Buddy",
+      "appearanceCard": "Appearance",
       "noModel": "No model set yet",
       "modelLine": "{{provider}} · thinking {{thinking}}",
       "modelFallback": "Configure any time in Settings",
       "noSearch": "Not configured yet",
       "searchLine": "{{count}} / {{total}} search sources active",
       "searchFallback": "Configure any time in Settings › Assistant tools",
-      "buddyOn": "Buddy companion enabled",
-      "buddyOff": "Buddy companion hidden",
       "mcpCard": "Lifestyle & MCP services",
       "mcpLine": "{{count}} ready",
       "noMcp": "None connected",
@@ -3355,124 +3325,14 @@
     "deny": "Don't allow"
   },
   "buddy": {
-    "avatar": {
-      "label": "Assistant avatar",
-      "change": "Change avatar",
-      "short": "Avatar",
-      "bear": "Polar bear",
-      "cat": "Ginger cat",
-      "rabbit": "Bunny",
-      "custom": "Custom",
-      "idle": "Idle",
-      "thinking": "Thinking",
-      "working": "Working",
-      "completed": "Done",
-      "replace": "Replace image",
-      "remove": "Remove image",
-      "description": "Leave blank for a surprise, or try a fox in a scarf",
-      "generate": "Generate with AI and apply",
-      "generating": "Designing your avatar…",
-      "cost": "Uses your image model to create a still avatar. Charges may apply.",
-      "pending": "Closing this dialog discards the result. The request may still incur charges.",
-      "unconfigured": "Enable an image model and add a key in Settings → Models → Image.",
-      "failed": "Generation failed. Check the server connection and image model settings.",
-      "changed": "Another window changed your avatar. The generated image was discarded.",
-      "undo": "Undo change",
-      "applied": "Applied",
-      "invalidGenerated": "The generated image is unreadable or exceeds 10 MB. Retry or choose a different image model.",
-      "hint": "Saved on this device for chat, the welcome screen and your floating companion. Custom images are cropped to the center.",
-      "invalid": "Choose a valid JPG, PNG or WebP image up to 10 MB.",
-      "saveError": "Could not save your avatar. Check local storage and try again.",
-      "apply": "Apply avatar"
-    },
-    "controls": {
-      "peek": "Tuck to side",
-      "wake": "Pop back out",
-      "cycleSize": "Cycle size",
-      "resetPos": "Reset position",
-      "focusMain": "Show workspace",
-      "dragHint": "Click to say hi, drag to move"
-    },
     "bubble": {
-      "thinking": "Let me think through this…",
-      "organizing": "Putting the pieces together…",
-      "working": "Working on this…",
-      "workingCount": "Running {{count}} tasks for you…",
       "videoGen": "Generating your video 🎬",
       "imageGen": "Painting your image 🎨",
       "searching": "Searching the web 🔍",
       "readingDocs": "Reading documents 📄",
       "coding": "Writing & running code 💻",
       "speaking": "Speaking aloud 🎙️",
-      "listening": "Listening closely… 🎧",
-      "waitingUser": "Waiting on your call~",
-      "sleeping": "Zzz… tap anytime to wake me 💤",
-      "wakeFromSleep": "Mmm~ I'm awake! Ready to help 🐾",
-      "completed": "All done!",
-      "completedAway": "Finished! Click to view →",
-      "error": "Oops, hit a little snag…",
-      "fileDrop": "Got your file~",
-      "wakeUp": "I'm back!",
-      "triplePoke": "Okay okay, stop poking 🐾",
-      "poke1": "Right here!",
-      "poke2": "Hehe, that tickles~",
-      "poke3": "Ready whenever you are 🐾",
-      "poke4": "Let's make today awesome~",
-      "ambient1": "Ping me anytime~",
-      "ambient2": "Keeping you company",
-      "ambient3": "Drop an idea whenever you're ready",
-      "festival": {
-        "christmas": {
-          "poke1": "Snowy twilight vibes—cozy and ready whenever you are ❄️",
-          "poke2": "Jingle bells~ Wishing you a warm holiday 🎄",
-          "ambient1": "Soft snow outside, calm focus inside ❄️"
-        },
-        "newYear": {
-          "poke1": "Happy New Year! Starlight ready—let’s kick off something great ✨",
-          "poke2": "Midnight sparks lit—ready for your next big plan 🎉",
-          "ambient1": "Fresh year, fresh energy—ping me anytime 🎆"
-        },
-        "springFestival": {
-          "poke1": "Happy Spring Festival! Wishing you good fortune 🧧",
-          "poke2": "Plum blossoms & glowing lanterns—wishing you a joyful year 🏮",
-          "ambient1": "Lanterns glowing warm—here whenever you need me 🧧"
-        },
-        "dragonBoat": {
-          "poke1": "Happy Dragon Boat Festival! Time for a zongzi 🎋",
-          "poke2": "Misty bamboo breeze—wishing you smooth sailing~",
-          "ambient1": "Fresh bamboo breeze while we work 🍃"
-        },
-        "worldCup": {
-          "poke1": "Kickoff time! Who are you cheering for today? ⚽",
-          "poke2": "Full sprint toward today’s championship cup 🏆",
-          "ambient1": "Pitch-side and ready for the next play ⚽"
-        },
-        "springEquinox": {
-          "poke1": "Happy Spring Equinox! Swallows & blossoms have arrived 🌸",
-          "poke2": "Fresh willow breeze—let’s plant great ideas today 🌿",
-          "ambient1": "Soft petals drifting by while we work 🌸"
-        },
-        "summerSolstice": {
-          "poke1": "Longest day of the year—cool lotus breeze by your side 🪷",
-          "poke2": "Midsummer fireflies are out! Stay hydrated and cool 💧",
-          "ambient1": "Quiet lotus-pond calm while we get things done 🪷"
-        },
-        "midAutumn": {
-          "poke1": "Happy Mid-Autumn Festival! Wishing you a radiant full moon 🌕",
-          "poke2": "Osmanthus blossoms & moonlight—cheers to reunion ✨",
-          "ambient1": "Serene moonlight over your desk—ping me anytime 🌕"
-        },
-        "autumnEquinox": {
-          "poke1": "Happy Autumn Equinox! Golden ginkgo & maple season 🍁",
-          "poke2": "Crisp harvest air—let’s gather great momentum 🍂",
-          "ambient1": "Warm autumn hues keeping your workspace cozy 🍁"
-        },
-        "winterSolstice": {
-          "poke1": "Happy Winter Solstice! Stay warm with dumplings or tangyuan ❄️",
-          "poke2": "Winter plum blossoms in the snow—cozy hearth vibes~",
-          "ambient1": "Quiet winter ink & plum blossoms while we focus ❄️"
-        }
-      }
+      "listening": "Listening closely… 🎧"
     }
   },
   "schedules": {

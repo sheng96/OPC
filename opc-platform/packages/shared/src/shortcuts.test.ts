@@ -57,11 +57,11 @@ describe('shared shortcut registry & normalization', () => {
   it('resolves sparse overrides including explicit disables and ignores invalid entries', () => {
     const resolved = resolveEffectiveBindings({
       searchMessages: 'Mod+P',
-      toggleBuddy: '',
+      toggleTheme: '',
       zoomIn: 'Mod+C',
     });
     expect(resolved.searchMessages).toBe('Mod+P');
-    expect(resolved.toggleBuddy).toBe('');
+    expect(resolved.toggleTheme).toBe('');
     expect(resolved.zoomIn).toBe('Mod+Equal');
     expect(resolved.goSettings).toBe('Mod+Comma');
   });
