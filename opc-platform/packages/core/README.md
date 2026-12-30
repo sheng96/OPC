@@ -2,7 +2,7 @@
 
 Electron-independent business runtime, SQLite storage, and host-injected native capabilities. The package exports workspace TypeScript sources, matching `@opc/shared` conventions.
 
-Core is the single source of business logic for the standalone server version. `services/server` runs it on Node; `apps/remote-desktop` reuses `apps/renderer` as a mandatory remote client, and `apps/mobile` connects to the same server workspace. The original local desktop backend and main-process compatibility facades are no longer retained. The computer bridge only supports windows, external links, and explicitly selected file uploads—not local tasks, computer desktop control, graphical browser takeover, OCR, a mascot, or notifications. See the [server deployment guide](../../services/server/README.md).
+Core is the single source of business logic for the standalone server version. `services/server` runs it on Node. `apps/remote-desktop` reuses `apps/renderer` as a mandatory remote client, and `apps/mobile` connects to the same server workspace. The computer bridge provides windows, external links, file transfers, a local browser, and optional desktop execution. Desktop task planning, risk checks, and approvals stay in core on the server. See the [server deployment guide](../../services/server/README.md) and [Computer Use guide](../../../docs/computer-use-remote.md).
 
 ## Runtime boundary
 
@@ -22,9 +22,9 @@ Business implementations are moved, not copied. The server imports core directly
 ## Native capability seams
 
 - `ports/ocr`: the structural `OcrEngine` contract; this version does not supply an Electron OCR implementation.
-- `ports/desktop`: the structural desktop broker contract and screenshot error formatting. Policy and vision math are portable core modules, but the server version does not supply a native computer desktop broker.
+- `ports/desktop` defines the desktop broker contract and screenshot error formatting. Policy, task tools, and vision math remain portable core modules. The server injects `RemoteDesktopBroker`, which binds tasks to authorized computers. The native executor lives in `apps/remote-desktop/desktop`.
 - `ports/protocol`: a structural session registration interface. Media/document token authorization and HTTP streaming are portable; Node gateways call their handlers directly without a custom protocol.
-- `work/imageProcessor.configureNativeImageLoader`: an optional host-injected image decoder. Plain Node defaults to bounded passthrough for supported image formats and returns unsupported when a required conversion cannot be performed. Core never imports Electron to discover a decoder; no desktop facade installs one in this version.
+- `work/imageProcessor.configureNativeImageLoader` accepts an optional host-injected image decoder. Plain Node defaults to bounded passthrough for supported image formats and returns unsupported when a required conversion cannot be performed. The desktop capability service injects Electron's decoder on the executing computer and returns prepared screenshots to the server. Core keeps its Electron-independent import boundary.
 - `extensions/shim.configureExtensionRuntimePaths`: inject a packaged resources directory if the host has one; Node uses its normal module discovery paths.
 
 Native brokers remain optional service dependencies. An absent/unavailable capability is not reported as a successful action.

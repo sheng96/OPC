@@ -4,10 +4,17 @@ import { copyFile, cp, writeFile } from 'node:fs/promises';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { createRequire } from 'node:module';
+import { rolldown } from 'rolldown';
 
 const here = import.meta.dirname;
 const stage = resolve(here, 'dist');
 const pkg = createRequire(import.meta.url)('../../package.json');
+const desktopBundle = await rolldown({
+  input: resolve(here, 'desktop/service.ts'), platform: 'node',
+  external: id => id === 'electron' || id.startsWith('node:'),
+});
+await desktopBundle.write({ file: resolve(stage, 'desktopCapability.cjs'), format: 'cjs' });
+await desktopBundle.close();
 await build({
   configFile: false,
   root: resolve(here, '../renderer'),

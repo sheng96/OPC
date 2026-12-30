@@ -22,7 +22,7 @@ import type {
   LocalCapabilityView,
 } from '@opc/shared/localCapabilities';
 import { cn } from '@/shared/lib/cn';
-import { buttonClass, PageHeader, Row, Section, SelectField, StatusBadge, Toggle } from '../kit';
+import { buttonClass, Note, PageHeader, Row, Section, SelectField, StatusBadge, Toggle } from '../kit';
 
 const REMOTE_DEBUGGING_URL = 'chrome://inspect/#remote-debugging';
 const CDP_LAUNCH_FLAG = '--remote-debugging-port=9222';
@@ -429,7 +429,7 @@ export function LocalCapabilitiesPage() {
   return (
     <>
       <PageHeader
-        crumbs={[t('settings.group.capabilities'), t('settings.page.localCapabilities')]}
+        crumbs={[t('settings.group.computerUse'), t('settings.page.browser')]}
         title={t('settings.browser.title')}
         description={t('settings.browser.description')}
         actions={
@@ -505,6 +505,7 @@ export function LocalCapabilitiesPage() {
           </div>
         }
       />
+      <div className="mb-4"><Note tone="info">{t('settings.localCapabilities.deviceBindingHint')}</Note></div>
 
       {error ? (
         <div className="mb-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">

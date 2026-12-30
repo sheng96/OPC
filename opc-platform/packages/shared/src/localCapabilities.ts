@@ -82,6 +82,18 @@ export interface LocalCapabilityInvokeRequest {
   action: string;
   args?: Record<string, unknown>;
   approved?: boolean;
+  session?: LocalCapabilityTaskSession;
+}
+
+export interface LocalCapabilityTaskSession {
+  taskId: string;
+  sessionId: string;
+  expiresAt: number;
+}
+
+export interface BrowserCapabilityState {
+  enabled: boolean;
+  available: boolean;
 }
 
 export interface LocalCapabilityInvokeResult {
@@ -111,7 +123,7 @@ export const LOCAL_CAPABILITY_CATALOG: readonly LocalCapabilityDescriptor[] = [
   {
     id: 'browser',
     title: '本机浏览器',
-    description: '优先在已连接的桌面客户端中打开并操作浏览器（内置窗口或 CDP 直连日常浏览器）；手机端单独访问或客户端未开启时自动使用服务端无头浏览器。',
+    description: '任务首次使用时固定浏览器执行位置，优先选择唯一开启本机浏览器的在线电脑；无电脑或全部明确关闭时使用服务端无头浏览器。多台开启会拒绝选机，任务中途不会切换。',
     actions: [
       { id: 'open', title: '打开网页', description: '在内置浏览器中打开 http/https 地址', risk: 'medium' },
       { id: 'snapshot', title: '页面快照', description: '读取当前页面标题、地址、文本与可交互元素编号', risk: 'low' },

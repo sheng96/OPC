@@ -80,7 +80,8 @@ export interface CoreRpcRouterDeps {
   /** Optional OS Trash implementation for artifact deletions (falls back to unlink when omitted). */
   trashArtifactFile?: (absPath: string) => Promise<void>;
   /** 本机能力调用响应：由桌面客户端回传结果给等待中的服务端调用。 */
-  onLocalCapabilityResponse?: (requestId: string, payload: unknown) => void;
+  onLocalCapabilityResponse?: (requestId: string, payload: unknown, context: RemoteRpcContext) => void;
+  onLocalCapabilityChanged?: (context: RemoteRpcContext) => void | Promise<void>;
 }
 
 export interface RemoteRpcContext {
@@ -176,9 +177,12 @@ export class CoreRpcRouter {
       case 'localCapability.respond': {
         const requestId = typeof p.requestId === 'string' ? p.requestId.trim() : '';
         if (!requestId) throw new Error('localCapability.respond 缺少 requestId');
-        this.deps.onLocalCapabilityResponse?.(requestId, p);
+        this.deps.onLocalCapabilityResponse?.(requestId, p, ctx);
         return { ok: true };
       }
+      case 'localCapability.changed':
+        await this.deps.onLocalCapabilityChanged?.(ctx);
+        return { ok: true };
       case 'app.getInfo':
         return this.deps.getAppInfo();
 

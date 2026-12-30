@@ -7,6 +7,7 @@ const { createMainWindowTray } = require('./tray.cjs');
 const { createFaviconService } = require('./favicon.cjs');
 const { createFileService } = require('./files.cjs');
 const { createLocalCapabilityService } = require('./localCapabilities.cjs');
+const { createDesktopCapabilityService } = require('./desktopCapability.cjs');
 const { acquirePrimaryInstance } = require('./singleInstance.cjs');
 const desktopLogging = require('./logging.cjs');
 
@@ -39,6 +40,8 @@ let shortcutService = null;
 let wallpapers = null;
 let tray = null;
 let favicons = null;
+let desktopCapability = null;
+let localCapabilities = null;
 let wallpaperPowerState = {
   windowVisible: true,
   windowFocused: true,
@@ -73,6 +76,10 @@ function openWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
   });
   mainWindow = win;
+  win.webContents.on('render-process-gone', () => {
+    localCapabilities?.disconnectTasks();
+    void desktopCapability?.disconnect();
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.webContents.on('console-message', (_event, details) => {
@@ -139,7 +146,7 @@ app.whenReady().then(() => {
   const files = createFileService({
     allowedRoots: [userData, safeAppPath('downloads'), safeAppPath('documents'), safeAppPath('desktop'), safeAppPath('temp')].filter(Boolean),
   });
-  const localCapabilities = createLocalCapabilityService({
+  localCapabilities = createLocalCapabilityService({
     prefsPath: path.join(userData, 'local-capabilities.json'),
     userDataDir: userData,
     resetBuiltinProfile: async () => {
@@ -149,6 +156,8 @@ app.whenReady().then(() => {
     },
     onChanged: views => broadcastLocal('local-capabilities:changed', views),
   });
+  desktopCapability = createDesktopCapabilityService({ userDataDir: userData, onEvent: broadcastLocal });
+  void desktopCapability.initialize().catch(error => log.warn('桌面运行时初始化失败', { error }));
   wallpapers = createWallpaperService(path.join(userData, 'wallpapers'));
   favicons = createFaviconService({ net });
   handleWallpaperProtocol(session.defaultSession, path.join(userData, 'wallpapers'));
@@ -223,8 +232,14 @@ app.whenReady().then(() => {
     'local-capabilities:testConnection': () => localCapabilities.testConnection(),
     'local-capabilities:resetProfile': () => localCapabilities.resetProfile(),
     'local-capabilities:stop': () => localCapabilities.stop(),
+    'local-capabilities:disconnect': () => { localCapabilities.disconnectTasks(); return { ok: true }; },
     'local-capabilities:setEnabled': (_event, args) => localCapabilities.setEnabled(args[0], args[1]),
-    'local-capability:invoke': (_event, args) => localCapabilities.invoke(args[0]),
+    'local-capability:invoke': (_event, args) => args[0]?.capability === 'desktop'
+      ? desktopCapability.invoke(args[0]) : localCapabilities.invokeTask(args[0]),
+    ...Object.fromEntries([
+      'status', 'install', 'uninstall', 'doctor', 'permissions', 'permissionsGuide',
+      'getSettings', 'setSettings', 'listApps', 'listWindows', 'disconnect',
+    ].map(action => ['desktop:' + action, (_event, args) => desktopCapability.localInvoke('desktop:' + action, args)])),
   };
   ipcMain.handle('remote-local:invoke', async (event, channel, args) => {
     ownWindow(event);
@@ -288,10 +303,14 @@ app.whenReady().then(() => {
     callback(['clipboard-sanitized-write', 'local-network-access', 'loopback-network'].includes(permission));
   });
 
-  const onSuspend = () => publishPowerState({ systemSuspended: true });
-  const onResume = () => publishPowerState({ systemSuspended: false });
-  const onLock = () => publishPowerState({ systemSuspended: true, windowFocused: false });
-  const onUnlock = () => publishPowerState({ systemSuspended: false });
+  const resetBrowserTasks = () => {
+    localCapabilities.disconnectTasks();
+    broadcastLocal('local-capabilities:changed', localCapabilities.list());
+  };
+  const onSuspend = () => { resetBrowserTasks(); publishPowerState({ systemSuspended: true }); void desktopCapability.setSystemState({ suspended: true }); };
+  const onResume = () => { publishPowerState({ systemSuspended: false }); void desktopCapability.setSystemState({ suspended: false }); };
+  const onLock = () => { resetBrowserTasks(); publishPowerState({ systemSuspended: true, windowFocused: false }); void desktopCapability.setSystemState({ locked: true }); };
+  const onUnlock = () => { publishPowerState({ systemSuspended: false }); void desktopCapability.setSystemState({ locked: false }); };
   const onBattery = () => publishPowerState({ onBattery: true });
   const onAc = () => publishPowerState({ onBattery: false });
   powerMonitor.on('suspend', onSuspend);
@@ -310,6 +329,7 @@ app.whenReady().then(() => {
     tray?.dispose();
     shortcutService?.dispose();
     localCapabilities?.dispose();
+    void desktopCapability.dispose();
     updates.dispose?.();
   });
 

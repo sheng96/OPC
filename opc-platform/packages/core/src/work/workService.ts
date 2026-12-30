@@ -600,6 +600,7 @@ export class WorkService {
         // durable task settles so profiles and accessibility handles do not
         // accumulate until the idle sweeper runs.
         if (this.deps.desktop) void this.deps.desktop.disposeTask(taskId);
+        void this.deps.localCapabilities?.disposeTask?.(taskId);
         // 放行条属于那条正在跑的活：活收尾了它就没有意义（下一次要重新问）。
         this.repository.clearMcpPermits(taskId);
         for (const key of this.oneShotPermits.keys()) {
@@ -815,6 +816,7 @@ export class WorkService {
       },
       onError: (taskId, error) => {
         if (this.deps.desktop) void this.deps.desktop.disposeTask(taskId);
+        void this.deps.localCapabilities?.disposeTask?.(taskId);
         for (const [runtimeKey, running] of runningTaskByWorker) {
           if (running === taskId) {
             runningTaskByWorker.delete(runtimeKey);
@@ -2540,6 +2542,7 @@ export class WorkService {
    * by worker/model/MCP/capability fingerprint.
    */
   routerCapabilities = async (): Promise<RouterWorkerCapability[]> => {
+    await this.deps.desktop?.refreshRemote?.();
     const templates = this.threads.listTemplateWorkers();
     const targetWorkers = templates.length > 0 ? templates : this.threads.listAllWorkers();
     const configuredMcp = [...(this.deps.mcp?.() ?? [])].filter(
@@ -2552,6 +2555,7 @@ export class WorkService {
       this.deps.modelConfig?.configVersion ?? 0,
       this.deps.browser?.settings().enabled ? 1 : 0,
       this.deps.desktop?.settings().enabled ? 1 : 0,
+      this.deps.desktop?.status().runtimeHealthy ? 1 : 0,
       this.deps.douyin?.status().healthy ? 1 : 0,
       this.deps.douyin?.settings().enabled ? 1 : 0,
       this.deps.skillPacks?.enabledSummaries().map((p) => p.id).join(',') ?? '',
@@ -2889,7 +2893,7 @@ export class WorkService {
       slots.push({ name: 'opc.ocr', essential: false, available: false, reason });
     }
 
-    const localCapabilities = this.deps.localCapabilities;
+    const localCapabilities = this.deps.localCapabilities?.forTask?.(currentTask) ?? this.deps.localCapabilities;
     const localDescriptors = localCapabilities?.listDescriptors() ?? [];
     if (localCapabilities && localDescriptors.length > 0) {
       slots.push({
@@ -3207,7 +3211,8 @@ export class WorkService {
         : { name: 'opc.browser', essential: false, available: false, reason: 'browser-not-installed-or-disabled' },
     );
 
-    const desktop = this.deps.desktop;
+    await this.deps.desktop?.refreshRemote?.();
+    const desktop = this.deps.desktop?.forTask?.(currentTask) ?? this.deps.desktop;
     const desktopAvailable = desktop?.status().runtimeHealthy === true && desktop.settings().enabled === true;
     slots.push(
       desktopAvailable && desktop

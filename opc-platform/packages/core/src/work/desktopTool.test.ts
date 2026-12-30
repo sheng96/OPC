@@ -434,4 +434,16 @@ describe('opc.desktop curated tool extension', () => {
     expect(hotkeyErr.isError).toBe(true);
     expect((hotkeyErr.output![0] as { text: string }).text).toContain('grave');
   });
+
+  it.each(['darwin', 'win32'] as const)('粘贴和全选按目标电脑 %s 生成快捷键', async platform => {
+    const { broker, execute } = makeDesktopBrokerStub({ controlMode: 'hybrid' });
+    let currentPlatform: NodeJS.Platform = platform === 'darwin' ? 'win32' : 'darwin';
+    const remoteBroker = { ...broker, get platform() { return currentPlatform; } } as DesktopBroker;
+    const ext = createDesktopToolExtension({ broker: remoteBroker, taskId: () => 'task-1', workerId: 'worker-1' });
+    currentPlatform = platform;
+    const result = await getTool(ext, 'desktop_type').execute({ text: '远程中文输入', method: 'paste', clearFirst: true });
+    expect(result.isError).toBeUndefined();
+    const keys = execute.mock.calls.filter(call => call[1] === 'press').map(call => (call as unknown[])[2]);
+    expect(keys).toEqual(platform === 'darwin' ? [['cmd+a'], ['cmd+v']] : [['ctrl+a'], ['ctrl+v']]);
+  });
 });

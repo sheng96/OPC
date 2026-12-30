@@ -18,6 +18,8 @@ export default defineConfig({
       // Components are tested by rendering to static markup (react-dom/server), which
       // needs no DOM — so a `.tsx` test is still a pure-logic test.
       'apps/renderer/src/**/*.test.tsx',
+      // 本机执行器通过模拟原生依赖验证，不启动真实桌面或子进程。
+      'apps/remote-desktop/desktop/**/*.test.ts',
       'apps/mobile/src/**/*.test.ts',
       'apps/mobile/src/**/*.test.tsx',
       'packages/**/src/**/*.test.ts',

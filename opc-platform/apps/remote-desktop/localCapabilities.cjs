@@ -10,7 +10,7 @@ const CATALOG = [
   {
     id: 'browser',
     title: '本机浏览器',
-    description: '优先在已连接的桌面客户端中打开并操作浏览器（内置窗口或 CDP 直连日常浏览器）；手机端单独访问或客户端未开启时自动使用服务端无头浏览器。',
+    description: '任务首次使用时固定浏览器执行位置，优先选择唯一开启本机浏览器的在线电脑；无电脑或全部明确关闭时使用服务端无头浏览器。多台开启会拒绝选机，任务中途不会切换。',
     actions: [
       { id: 'open', title: '打开网页', description: '在内置浏览器中打开 http/https 地址', risk: 'medium' },
       { id: 'snapshot', title: '页面快照', description: '读取当前页面标题、地址、文本与可交互元素编号', risk: 'low' },
@@ -44,6 +44,7 @@ const APPROVAL_CATEGORIES = [
   'navigation',
 ];
 const DEFAULT_APPROVALS = ['external-submit', 'download', 'upload', 'authentication', 'destructive'];
+const OBSERVATION_ACTIONS = new Set(['open', 'snapshot', 'read', 'screenshot', 'policy', 'close']);
 const DEFAULT_BROWSER_CONFIG = {
   mode: 'managed',
   attachMethod: 'auto-connect',
@@ -179,6 +180,14 @@ function createLocalCapabilityService(options = {}) {
   const userDataDir = options.userDataDir ?? path.dirname(prefsPath);
   const profileDir = path.join(userDataDir, 'browser', 'profiles', 'managed');
   const approvedHosts = new Set();
+  let taskGeneration = 0;
+  let taskQueue = Promise.resolve();
+  let activeTaskSession;
+  const disconnectTasks = () => {
+    taskGeneration += 1;
+    activeTaskSession = undefined;
+    approvedHosts.clear();
+  };
 
   const detectBrowsers = () => (options.detectBrowsers ?? detectInstalledBrowsers)();
 
@@ -350,7 +359,11 @@ function createLocalCapabilityService(options = {}) {
     return { url: normalized };
   };
 
-  const invokeBrowser = async (actionId, args, approved) => {
+  const invokeBrowser = async (actionId, args, approved, acceptedGeneration, expiresAt) => {
+    const assertCurrent = () => {
+      if (acceptedGeneration !== undefined && acceptedGeneration !== taskGeneration) throw new Error('浏览器连接已重置，旧操作已取消');
+      if (expiresAt !== undefined && expiresAt <= Date.now()) throw new Error('浏览器请求已经过期，操作已取消');
+    };
     const config = doc.browser;
     if (actionId === 'fill' || actionId === 'type') {
       if (args && args.sensitive === true) {
@@ -399,7 +412,9 @@ function createLocalCapabilityService(options = {}) {
         }
       }
     }
+    assertCurrent();
     const result = await callProvider('browser', actionId, args);
+    assertCurrent();
     if (result && typeof result === 'object' && result.url) {
       const navigationActions = new Set(['open', 'click', 'press', 'back', 'forward', 'reload', 'tabs']);
       if (navigationActions.has(actionId)) {
@@ -424,20 +439,54 @@ function createLocalCapabilityService(options = {}) {
     return result;
   };
 
-  return {
+  const service = {
     list: () => views(),
+    disconnectTasks,
+    invokeTask(input) {
+      if (input?.capability !== 'browser') return Promise.resolve({ ok: false, error: '不支持的浏览器能力' });
+      if (input?.capability === 'browser' && input.action === 'state') {
+        return Promise.resolve({ ok: true, result: { enabled: doc.enabled.browser === true, available: Boolean(provider.instance) } });
+      }
+      const session = input?.session;
+      if (!session || typeof session.taskId !== 'string' || !session.taskId.trim() || session.taskId.length > 200 ||
+          typeof session.sessionId !== 'string' || !session.sessionId.trim() || session.sessionId.length > 200 ||
+          typeof session.expiresAt !== 'number' || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+        return Promise.resolve({ ok: false, error: '浏览器请求缺少有效任务会话或已经过期' });
+      }
+      if (input.action === 'releaseTask') {
+        if (activeTaskSession?.sessionId === session.sessionId && activeTaskSession.taskId === session.taskId) disconnectTasks();
+        return Promise.resolve({ ok: true });
+      }
+      const acceptedGeneration = taskGeneration;
+      const pending = taskQueue.then(async () => {
+        if (acceptedGeneration !== taskGeneration || session.expiresAt <= Date.now()) return { ok: false, error: '浏览器连接已重置，旧操作已取消或过期' };
+        if (!CATALOG.find(item => item.id === input.capability)?.actions.some(action => action.id === input.action) && input.action !== 'policy') return { ok: false, error: '不支持的浏览器动作' };
+        if (activeTaskSession && (activeTaskSession.taskId !== session.taskId || activeTaskSession.sessionId !== session.sessionId)) return { ok: false, error: '本机浏览器正在被另一个任务会话使用' };
+        if (doc.enabled.browser !== true) return { ok: false, error: '本机浏览器未开启，请先在客户端设置中开启' };
+        activeTaskSession ??= { taskId: session.taskId, sessionId: session.sessionId, needsObservation: true };
+        if (activeTaskSession.needsObservation && !OBSERVATION_ACTIONS.has(input.action)) return { ok: false, error: '请先重新获取浏览器页面快照，再执行输入或点击' };
+        const result = await service.invoke(input, acceptedGeneration, session.expiresAt);
+        if (acceptedGeneration !== taskGeneration) return { ok: false, error: '浏览器连接已重置，旧结果已丢弃' };
+        if (input.action === 'snapshot' && result.ok === true) activeTaskSession.needsObservation = false;
+        if (input.action === 'close') activeTaskSession.needsObservation = true;
+        return result;
+      });
+      taskQueue = pending.then(() => undefined, () => undefined);
+      return pending;
+    },
     setEnabled(capabilityId, enabled) {
       if (typeof capabilityId !== 'string' || !CATALOG.some((item) => item.id === capabilityId)) {
         throw new Error(`未知本机能力：${String(capabilityId)}`);
       }
       if (typeof enabled !== 'boolean') throw new Error('本机能力开关必须是布尔值');
+      if (!enabled) disconnectTasks();
       doc = { ...doc, enabled: { ...doc.enabled, [capabilityId]: enabled } };
       persist();
       const next = views();
       onChanged?.(next);
       return next;
     },
-    async invoke(input) {
+    async invoke(input, acceptedGeneration, expiresAt) {
       if (!input || typeof input !== 'object' || Array.isArray(input)) {
         return { ok: false, error: '本机能力调用参数非法' };
       }
@@ -457,7 +506,7 @@ function createLocalCapabilityService(options = {}) {
       const args = input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {};
       try {
         if (capabilityId !== 'browser') return { ok: false, error: `客户端未实现本机能力：${capabilityId}.${actionId}` };
-        const result = await invokeBrowser(actionId, args, input.approved === true);
+        const result = await invokeBrowser(actionId, args, input.approved === true, acceptedGeneration, expiresAt);
         if (result && typeof result === 'object' && result.code === 'approval_required') {
           return {
             ok: false,
@@ -509,6 +558,7 @@ function createLocalCapabilityService(options = {}) {
         : { ok: false, message: '未找到本机 Chrome/Edge，将回退到 Buddy 内置窗口' };
     },
     async resetProfile() {
+      disconnectTasks();
       const instance = provider.instance;
       if (instance && typeof instance.resetProfile === 'function') {
         try { await instance.resetProfile(); } catch { /* 忽略档案清理失败 */ }
@@ -529,6 +579,7 @@ function createLocalCapabilityService(options = {}) {
       return getStatus();
     },
     async stop() {
+      disconnectTasks();
       const instance = provider.instance;
       try {
         if (instance && typeof instance.stop === 'function') await instance.stop();
@@ -563,6 +614,7 @@ function createLocalCapabilityService(options = {}) {
       const previousKey = providerKey(doc.browser);
       const merged = { ...doc.browser, ...incoming };
       const next = normalizeBrowserConfig(merged, doc.browser);
+      disconnectTasks();
       const recreateProvider = providerKey(next) !== previousKey;
       doc = { ...doc, browser: next };
       persist();
@@ -576,6 +628,7 @@ function createLocalCapabilityService(options = {}) {
       return getConfig();
     },
     dispose() {
+      disconnectTasks();
       try {
         provider.instance?.dispose?.();
       } catch {
@@ -583,6 +636,7 @@ function createLocalCapabilityService(options = {}) {
       }
     },
   };
+  return service;
 }
 
 module.exports = { CATALOG, DEFAULT_BROWSER_CONFIG, createLocalCapabilityService };

@@ -53,7 +53,7 @@
 
 ## Why I Built Buddy
 
-> **This version uses a self-hosted server with remote clients.** `@opc/core` runs the business logic on the server; Buddy Remote reuses the original React desktop UI, and phones connect to the same server. The computer bridge only supports windows, external links, and explicitly selected file uploads. It does not provide a local business backend, desktop control, graphical browser takeover, offline OCR, a desktop mascot, or system notifications. Screenshots and cases below include historical versions and do not promise those native features in this version.
+> **This version uses a self-hosted server with remote clients.** `@opc/core` runs business logic on the server. Buddy Remote provides the desktop UI, file transfers, local browser access, and optional computer desktop control. The server plans desktop tasks and the selected computer executes them. Installation and OS permissions are managed on that computer. See the [Computer Use deployment guide](./docs/computer-use-remote.md) for setup and validation limits. The local business backend, offline OCR, desktop mascot, and system notifications remain unavailable. Screenshots and cases below include historical versions.
 
 Most AI agents today still look and feel like they were built exclusively for software engineers—screens full of code blocks, terminal commands, and endless step-by-step tool logs that everyday users neither understand nor care to read.
 
@@ -65,7 +65,7 @@ That is why I built **Buddy** as a **Personal Agent** desktop application:
 
 - **Made for everyday work, not coding**: Focused on pulling information together, turning rough notes into Word documents, spreadsheets, slides, or PDFs, managing recurring reminders and monitors, and handling routine web or app errands.
 - **Quiet execution, clear deliverables**: You talk to Buddy like you would to an assistant. It handles research, formatting, and checks quietly in the background—and only interrupts when it genuinely needs your confirmation or a quick login/payment scan.
-- **A shared workspace across devices**: Computers and phones connect to the same server. Tasks and schedules keep running when the computer is turned off.
+- **A shared workspace across devices**. Computers and phones connect to the same server. Server tasks and schedules continue independently. Tasks that operate a computer desktop require that computer to remain online.
 
 ---
 
@@ -189,10 +189,10 @@ Structured preference categories cover appearance, memory & event routing, multi
 
 ### 2. Schedules, Reminders & Live Watchers
 - Create one-time reminders or daily, weekday, weekly, and monthly routines in natural language or through the visual planner.
-- **Live Watchers** track supported HTTP APIs, WebSockets, SSE streams, Webhooks, and server filesystem sources. Graphical browser takeover and computer desktop control are not currently provided.
+- **Live Watchers** track supported HTTP APIs, WebSockets, SSE streams, Webhooks, and server filesystem sources. Local UI actions use the browser or desktop capability of an authorized computer.
 
 ### 3. Background Tasks & Extensions on the Server
-- Tasks, model calls, and supported network tools run on the server. Graphical browser takeover, desktop operations, and payment QR workflows in historical cases are not capabilities promised by the current remote client.
+- Tasks, model calls, and supported network tools run on the server. Desktop observation, screenshots, input, clicks, and window operations execute on the selected computer with desktop control enabled. See the [restoration guide](./docs/computer-use-remote.md) for OS support and validation limits.
 - Extend capabilities with MCP servers and bundled skill packs (Office document processing, contract reading, travel planning, photo privacy masking, video production, and more).
 
 ### 4. Reachable from Your Daily Messaging Apps & Phone
@@ -219,7 +219,7 @@ OPC/
 ├── README.en.md                      # This file (English)
 └── opc-platform/                     # Multi-package desktop & mobile workspace
     ├── apps/
-    │   ├── remote-desktop/           # Only Electron computer client: windows/links/file upload bridge
+    │   ├── remote-desktop/           # Electron client, local browser, and controlled desktop executor
     │   ├── renderer/src/             # Original React 19 desktop business UI; server connection required
     │   └── mobile/src/               # Buddy Mobile (Android / Capacitor and phone browsers)
     ├── packages/
@@ -273,7 +273,7 @@ pnpm dev
 
 ```bash
 pnpm dev           # Build and launch the only Buddy Remote client; server connection required
-pnpm build         # Build Buddy Remote (original React UI + minimal native bridge)
+pnpm build         # Build Buddy Remote UI, native bridge, and desktop executor
 pnpm start         # Launch the built Buddy Remote client
 pnpm pack:mac      # Package unsigned macOS .app
 pnpm dist:mac      # Package unsigned macOS dmg

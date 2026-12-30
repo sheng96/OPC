@@ -19,6 +19,7 @@ export const SETTINGS_PAGE_IDS = [
   'capabilitiesSkills',
   'capabilitiesExtensions',
   'localCapabilities',
+  'desktop',
   'channelFeishu',
   'channelDingtalk',
   'channelSlack',

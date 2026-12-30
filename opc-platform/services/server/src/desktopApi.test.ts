@@ -6,6 +6,17 @@ import { isMethodAllowedForTier, normalizeCapabilityTier, REMOTE_STANDARD_METHOD
 const profile = (name: string): CompanyProfile => ({id:'company',name,domain:'',goal:'',colorId:'ocean',userName:'User',assistantName:'Buddy',replyTone:'balanced',replyDetail:'balanced',replyInstructions:''});
 const provider: ProviderConfig = {id:'provider',name:'Provider',baseUrl:'https://example.com',api:'openai-completions',isCustom:true,hasKey:true,models:[],updatedAt:0};
 describe('desktop business authorization', () => {
+  it('任务桌面预览经过服务端，安装和本机权限不暴露给服务器', async () => {
+    const show = vi.fn();
+    const capturePreview = vi.fn(() => ({ ok: true, taskId: 't1', relPath: 'desktop-shots/a.png' }));
+    const api = createDesktopApi({ desktop: { show, capturePreview } });
+    await api.invoke({ channel: 'desktop:show', args: ['t1'] }, 'desktop');
+    expect(show).toHaveBeenCalledWith('t1');
+    await api.invoke({ channel: 'desktop:capturePreview', args: [{ taskId: 't1' }] }, 'desktop');
+    expect(capturePreview).toHaveBeenCalledWith({ taskId: 't1' });
+    await expect(api.invoke({ channel: 'desktop:install', args: [] }, 'desktop')).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+    await expect(api.invoke({ channel: 'desktop:show', args: ['t1'] }, 'standard')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
   it('keeps every standard method but never grants server.invoke to a phone by default', () => {
     for (const method of REMOTE_STANDARD_METHODS) expect(isMethodAllowedForTier(method, 'standard')).toBe(true);
     expect(isMethodAllowedForTier('server.invoke')).toBe(false);

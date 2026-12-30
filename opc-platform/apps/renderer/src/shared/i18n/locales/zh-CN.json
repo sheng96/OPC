@@ -707,7 +707,7 @@
     },
     "browser": {
       "title": "Personal Agent 浏览器",
-      "description": "浏览器是 Buddy 的原生执行能力，支持使用桌面内置隔离窗口，或通过 CDP 直连你日常使用的 Chrome/Edge；手机端访问时自动使用服务端无头浏览器。",
+      "description": "支持隔离浏览器窗口或通过 CDP 连接日常 Chrome/Edge。任务首次使用时固定执行位置，无在线电脑或所有电脑明确关闭浏览器时使用服务端无头浏览器。",
       "heroTitle": "网页浏览器控制",
       "moreActions": "更多操作",
       "switchOn": "已开启",
@@ -928,7 +928,8 @@
       "pickRunningApp": "从运行中应用选择",
       "closeAppPicker": "收起应用列表",
       "searchRunningApps": "搜索正在运行的应用…",
-      "noRunningApps": "未找到匹配的应用"
+      "noRunningApps": "未找到匹配的应用",
+      "remoteExecutionDescription": "模型与任务在服务器运行，桌面动作在这台电脑执行。安装和系统授权仅保存在本机，截图会回传到任务工作区。新任务需要只有一台在线电脑开启桌面控制，同一电脑同时由一个任务使用。断线、锁屏或关闭开关会停止后续操作。"
     },
     "llm": {
       "desc": "Provider 与模型目录取自 pi 内置目录（@earendil-works/pi-ai），默认模型与思考强度对应运行时。",
@@ -2357,7 +2358,8 @@
     },
     "localCapabilities": {
       "title": "统一本机能力",
-      "hint": "控制已连接的桌面客户端允许 AI 使用哪些本机能力。本机浏览器开启后，Agent 可在客户端内置浏览器中操作网页；手机端单独访问或本机能力未开启时，会自动使用服务端的无头浏览器兜底。",
+      "hint": "控制当前电脑允许 AI 使用哪些本机能力。浏览器在任务首次使用时确定执行电脑或服务器，整个任务保持该位置。",
+      "deviceBindingHint": "多台电脑在线时，请只在目标电脑开启本机浏览器。同一任务始终使用已绑定的电脑，掉线不会改派或转到服务器，重连后需重新获取页面快照。每个浏览器同时只接受一个任务。",
       "unsupported": "当前窗口不支持本机能力管理，请使用桌面客户端。",
       "loading": "正在读取本机能力状态…",
       "securityNote": "本机能力仅在客户端开启且服务端授予 desktop 权限时在客户端执行；登录、验证码、支付等敏感操作不会自动执行。",
@@ -2385,9 +2387,9 @@
       "builtinProfileLabel": "浏览器档案",
       "builtinProfileHint": "登录态保存在独立的 Buddy 浏览器档案中，不读取日常浏览器数据。",
       "builtinProfileValue": "独立持久化档案",
-      "serverFallbackLabel": "手机端 / 桌面未开启",
-      "serverFallbackHint": "手机 App 单独连接或桌面本机浏览器关闭时，自动改用服务端无头浏览器执行。",
-      "serverFallbackValue": "自动兜底",
+      "serverFallbackLabel": "任务首次选择",
+      "serverFallbackHint": "无在线电脑或全部明确关闭本机浏览器，且任务尚未绑定电脑时，选择服务端无头浏览器。状态未知或多台开启时停止选机，中途不切换。",
+      "serverFallbackValue": "按任务固定",
       "cdpProfileNote": "较新版本 Chrome 开启远程调试需要配合独立的 user-data-dir；如需复用登录态，可将日常档案复制到独立目录。",
       "actionsTitle": "支持的操作",
       "actionsDesc": "AI 可调用的浏览器动作；登录、验证码、支付等敏感流程不会自动执行。",

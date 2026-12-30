@@ -68,6 +68,7 @@ describe('desktop screenshot grid overlay & compression fallback', () => {
     expect(prepared).toEqual({
       data: tinyPng.toString('base64'),
       mimeType: 'image/png',
+      gridAnnotated: false,
     });
   });
 });

@@ -48,6 +48,7 @@ export interface DesktopApiDeps {
   observatory?: Partial<ObservatoryService>;
   channels?: Partial<ChannelManager>;
   watchdog?: DesktopAdapter;
+  desktop?: DesktopAdapter;
   artifactSave?: DesktopAdapter;
   docPreviewSave?: DesktopAdapter;
   usageExport?: DesktopAdapter;
@@ -80,6 +81,10 @@ export class DesktopApiError extends Error {
   constructor(public readonly code: "FORBIDDEN" | "INVALID_PARAMS" | "NOT_SUPPORTED" | "SERVICE_UNAVAILABLE", message: string) { super(message); this.name = "DesktopApiError"; }
 }
 const routes = {
+  'desktop:inspect': ['desktop', 'inspect', 's'],
+  'desktop:show': ['desktop', 'show', 's'],
+  'desktop:hide': ['desktop', 'hide', 'S'],
+  'desktop:capturePreview': ['desktop', 'capturePreview', 'o'],
   'company:get': ['company', 'get', ''],
   'company:update': ['company', 'update', 'o'],
   'chat:getSnapshot': ['chat', 'getSnapshot', ''],

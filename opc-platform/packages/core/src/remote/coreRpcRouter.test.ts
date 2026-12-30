@@ -84,6 +84,21 @@ it('电脑和手机使用同一产出库分页接口', async () => {
   }
 });
 
+it('桌面能力回传携带认证设备身份，普通手机不能上报执行器状态', async () => {
+  const onLocalCapabilityResponse = vi.fn();
+  const onLocalCapabilityChanged = vi.fn();
+  const router = new CoreRpcRouter({ onLocalCapabilityResponse, onLocalCapabilityChanged } as never, []);
+  const desktop = { deviceId: 'pc', deviceName: 'PC', tier: 'desktop' as const };
+  const phone = { deviceId: 'phone', deviceName: 'Phone', tier: 'standard' as const };
+  const payload = { requestId: 'r1', ok: true, result: { ok: true } };
+  await router.dispatch('localCapability.respond', payload, desktop);
+  expect(onLocalCapabilityResponse).toHaveBeenCalledWith('r1', payload, desktop);
+  await router.dispatch('localCapability.changed', {}, desktop);
+  expect(onLocalCapabilityChanged).toHaveBeenCalledWith(desktop);
+  await expect(router.dispatch('localCapability.changed', {}, phone)).rejects.toThrow('无权调用');
+  await expect(router.dispatch('localCapability.respond', payload, phone)).rejects.toThrow('无权调用');
+});
+
 describe('CoreRpcRouter remote speech streaming', () => {
   it('routes speech.startStream events to the owning device and enforces stream ownership', async () => {
     const { router, speech, emitDeviceEvent } = makeRouter();

@@ -237,13 +237,13 @@ export function createLocalCapabilityToolExtension(deps: LocalCapabilityToolDeps
       section(
         'local-browser-guidance',
         () =>
-          '## 浏览器操作规范\n优先使用用户已连接的桌面客户端内置浏览器，需要客户端开启「本机浏览器」；手机端单独访问或客户端未开启时，会自动改用服务端无头浏览器。先 `local_browser_open` 打开 http/https 网页，再用 `local_browser_snapshot` 获取 `@eN` 元素编号，之后点击、悬停、填写、选择下拉项或发送按键用对应编号；需要视觉确认时用 `local_browser_screenshot`。遇到登录、扫码、验证码、支付等敏感流程请调用 `local_browser_request_takeover` 让用户接管，不要猜测密码。',
+          '## 浏览器操作规范\n任务首次使用时固定浏览器执行位置，优先使用唯一开启「本机浏览器」的在线电脑；已有桌面绑定时只使用同一台电脑。无在线电脑或全部明确关闭时才选择服务端无头浏览器。多台开启、状态未知或目标掉线时停止操作，不能自行换电脑或中途切换到服务器。每个浏览器同时只接受一个任务。先 `local_browser_open` 打开 http/https 网页，再用 `local_browser_snapshot` 获取 `@eN` 元素编号，之后点击、悬停、填写、选择下拉项或发送按键用对应编号；断线重连后必须重新获取快照。需要视觉确认时用 `local_browser_screenshot`。遇到登录、扫码、验证码、支付等敏感流程请调用 `local_browser_request_takeover` 让用户接管，不要猜测密码。',
       ),
     ],
     tools: [
       defineTool({
         name: 'local_browser_open',
-        description: '打开一个 http/https 网页：优先使用已连接的桌面客户端内置浏览器，手机端或客户端未开启时使用服务端无头浏览器。',
+        description: '在任务固定的浏览器中打开 http/https 网页。首次选择唯一开启浏览器的在线电脑，无电脑或全部明确关闭时选择服务器，任务中途不切换执行位置。',
         parameters: Type.Object({ url: Type.String({ description: '完整 http/https 网址' }) }),
         execute: async (args) => run('open', { url: args.url }),
       }),

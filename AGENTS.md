@@ -5,7 +5,7 @@
 ## 项目结构
 
 - `opc-platform/apps/renderer/src/`：React 19 电脑界面，分层 `app → pages → widgets → features → entities → shared`。
-- `opc-platform/apps/remote-desktop/`：唯一 Electron 客户端，仅保留窗口、外链与主动上传文件的本机桥。
+- `opc-platform/apps/remote-desktop/`：唯一 Electron 客户端，提供窗口、外链、文件传输、本机浏览器及受控桌面执行器。桌面任务业务仍由服务端 core 统一处理。
 - `opc-platform/apps/mobile/src/`：Android（Capacitor）与手机浏览器端。
 - `opc-platform/packages/core/src/`：不依赖 Electron 的业务、SQLite 存储与任务运行时。
 - `opc-platform/packages/shared/`、`remote-protocol/`：共享类型与端到端加密协议。

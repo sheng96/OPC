@@ -79,6 +79,7 @@ import { OcrSettingsStore } from "@opc/core/ocr/settings";
 import { createNodeOcrEngine } from "./ocrEngine";
 import { createUsageCsvExport, readFileForRemoteSave } from "./fileTransfer";
 import { LocalCapabilityHub } from "./localCapabilityHub";
+import { RemoteDesktopBroker } from "./remoteDesktopBroker";
 import { createServerBrowserCapability } from "./serverBrowser";
 import {
   buildRealtimeAlertNotification,
@@ -352,11 +353,17 @@ async function start() {
     }, retryTick);
   }
   let localCapabilityHub: LocalCapabilityHub | null = null;
+  const remoteDesktop = new RemoteDesktopBroker(() => localCapabilityHub);
   const serverBrowser = createServerBrowserCapability({
     userDataDir: path.join(config.dir, "browser", "profile"),
   });
   const localCapabilityInvoker: LocalCapabilityInvoker = {
     listDescriptors: () => LOCAL_CAPABILITY_CATALOG,
+    forTask: (taskId) => ({
+      listDescriptors: () => LOCAL_CAPABILITY_CATALOG,
+      invoke: (input) => localCapabilityInvoker.invoke({ ...input, taskId: taskId() }),
+    }),
+    disposeTask: (taskId) => localCapabilityHub?.disposeTask(taskId),
     invoke: async (input) => {
       if (!localCapabilityHub) throw new Error("本机能力服务尚未就绪");
       return localCapabilityHub.invoke(input);
@@ -384,6 +391,7 @@ async function start() {
     shellExecution,
     ocr,
     localCapabilities: localCapabilityInvoker,
+    desktop: remoteDesktop,
     piSkills,
     piExtensions,
     skillPacks,
@@ -555,8 +563,13 @@ async function start() {
       saveUploadedAttachment: (...args) =>
         gateway.saveUploadedAttachment(...args),
       emitDeviceEvent: (...args) => gateway.sendDeviceEvent(...args),
-      onLocalCapabilityResponse: (requestId, payload) =>
-        localCapabilityHub?.handleResponse(requestId, payload),
+      onLocalCapabilityResponse: (requestId, payload, context) =>
+        localCapabilityHub?.handleResponse(requestId, payload, context.deviceId),
+      onLocalCapabilityChanged: async (context) => {
+        localCapabilityHub?.invalidateDevice(context.deviceId);
+        remoteDesktop.invalidateDevice(context.deviceId);
+        await work.invalidateAllHarnesses();
+      },
     },
     [uploadDir],
   );
@@ -574,7 +587,7 @@ async function start() {
       resolveSessionFile: (id, subPath) =>
         docPreview.resolveProtocolFile(id, subPath),
     },
-    onDeviceDisconnected: (id) => speech.cancelStreamsForOwner(`remote:${id}`),
+    onDeviceDisconnected: (id) => { localCapabilityHub?.disconnectDevice(id); remoteDesktop.invalidateDevice(id); void work.invalidateAllHarnesses(); speech.cancelStreamsForOwner('remote:' + id); },
     onStatusChanged: () => publishDevicesChanged(),
   });
   localCapabilityHub = new LocalCapabilityHub(
@@ -839,6 +852,16 @@ async function start() {
     usageRepository.rowsForExport(filter as UsageFilter),
   );
   const desktopApi = createDesktopApi({
+    desktop: {
+      inspect: (taskId) => remoteDesktop.inspect({ taskId: String(taskId), workerId: 'preview' }),
+      show: (taskId) => remoteDesktop.show(String(taskId)),
+      hide: (taskId) => remoteDesktop.hide(typeof taskId === 'string' ? taskId : undefined),
+      capturePreview: (raw) => {
+        const input = raw as { taskId?: unknown; appId?: unknown };
+        if (typeof input.taskId !== 'string') throw new Error('桌面预览缺少任务 ID');
+        return remoteDesktop.capturePreview(input.taskId, typeof input.appId === 'string' ? input.appId : undefined);
+      },
+    },
     chat,
     company,
     work,

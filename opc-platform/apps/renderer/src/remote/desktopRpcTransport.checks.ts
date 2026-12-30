@@ -104,14 +104,18 @@ export async function runDesktopTransportChecks() {
   assert.deepEqual(shortcutEvent, { globalRegistered: true });
   localRpc.off(IPC.shortcuts.changedEvent, shortcutHandler);
   assert.equal(localListener, undefined);
-  await assert.rejects(localRpc.invoke(IPC.desktop.install), /不支持本机能力/);
+  await localRpc.invoke(IPC.desktop.install);
+  assert.equal(localInvokes.at(-1)?.channel, IPC.desktop.install);
   localRpc.dispose();
   const capCalls: Array<{ method: string; params: unknown }> = [];
+  let capEpoch = 1;
+  const capChanged = new Map<string, () => void>();
+  let pendingLocalResult: Promise<unknown> | undefined;
   let capListener: ((value: unknown) => void) | undefined;
   const capRemote = {
     call: async (method: string, params: unknown) => { capCalls.push({ method, params }); return { ok: true }; },
     on: (_topic: string, callback: (value: unknown) => void) => { capListener = callback; return () => { capListener = undefined; }; },
-    getState: () => ({ activeEndpoint: { httpBaseUrl: 'https://server.test' } }),
+    getState: () => ({ connectionEpoch: capEpoch, activeEndpoint: { httpBaseUrl: 'https://server.test' } }),
     resolveAssetUrl: (path: string) => `https://server.test${path}`,
     uploadAttachment: async (_file: File, name: string) => ({ id: name, path: '/server/upload/authorized', name }),
   } as unknown as RemoteOpcBridge;
@@ -121,20 +125,23 @@ export async function runDesktopTransportChecks() {
     ipc: {
       invoke: async (channel: string, ...args: unknown[]) => {
         capLocalInvocations.push({ channel, args });
+        if (pendingLocalResult && channel === 'local-capability:invoke') return pendingLocalResult;
         return { ok: true, result: { opened: true, url: 'https://example.com/' } };
       },
-      on: () => () => undefined,
+      on: (channel: string, callback: () => void) => { capChanged.set(channel, callback); return () => { capChanged.delete(channel); }; },
     },
   } as unknown as ConstructorParameters<typeof DesktopRpcTransport>[1];
   const capRpc = new DesktopRpcTransport(capRemote, capLocal);
   const stopCapabilities = capRpc.startLocalCapabilities();
+  const browserSession = { taskId: 'browser-task', sessionId: 'browser-session', expiresAt: Date.now() + 60_000 };
+  assert.equal(capCalls.at(-1)?.method, 'localCapability.changed');
   capListener?.({
     channel: 'localCapability:request',
-    payload: encodeDesktopValue({ requestId: 'req-1', capability: 'browser', action: 'open', args: { url: 'https://example.com' } }),
+    payload: encodeDesktopValue({ requestId: 'req-1', capability: 'browser', action: 'open', args: { url: 'https://example.com' }, session: browserSession }),
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(capLocalInvocations.at(-1)?.channel, 'local-capability:invoke');
-  assert.deepEqual(capLocalInvocations.at(-1)?.args[0], { capability: 'browser', action: 'open', args: { url: 'https://example.com' } });
+  assert.deepEqual(capLocalInvocations.at(-1)?.args[0], { capability: 'browser', action: 'open', args: { url: 'https://example.com' }, session: browserSession });
   assert.deepEqual(capCalls.at(-1), {
     method: 'localCapability.respond',
     params: { requestId: 'req-1', ok: true, result: { opened: true, url: 'https://example.com/' } },
@@ -156,8 +163,39 @@ export async function runDesktopTransportChecks() {
     args: { url: 'https://example.com' },
     approved: true,
   });
+  capChanged.get('local-capabilities:changed')?.();
+  assert.equal(capCalls.at(-1)?.method, 'localCapability.changed');
+  capChanged.get(IPC.desktop.changedEvent)?.();
+  assert.equal(capCalls.at(-1)?.method, 'localCapability.changed');
+  capListener?.({
+    channel: 'localCapability:request',
+    payload: encodeDesktopValue({ requestId: 'desktop-1', capability: 'desktop', action: 'state' }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(capLocalInvocations.at(-1)?.args[0], { capability: 'desktop', action: 'state', args: {} });
+  let finishLocal: (value: unknown) => void = () => {};
+  pendingLocalResult = new Promise(resolve => { finishLocal = resolve; });
+  capListener?.({
+    channel: 'localCapability:request',
+    payload: encodeDesktopValue({ requestId: 'desktop-old', capability: 'desktop', action: 'listApps' }),
+  });
+  const repliesBeforeReconnect = capCalls.length;
+  const invocationsBeforeReconnect = capLocalInvocations.length;
+  capEpoch = 2;
+  finishLocal({ ok: true, result: [] });
+  for (const changed of capChanged.values()) changed();
+  capListener?.({
+    channel: 'localCapability:request',
+    payload: encodeDesktopValue({ requestId: 'stale', capability: 'desktop', action: 'listApps' }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(capCalls.length, repliesBeforeReconnect);
+  assert.equal(capLocalInvocations.length, invocationsBeforeReconnect);
   stopCapabilities();
   assert.equal(capListener, undefined);
+  assert.equal(capChanged.size, 0);
+  assert.ok(capLocalInvocations.some(entry => entry.channel === 'local-capabilities:disconnect'));
+  assert.equal(capLocalInvocations.at(-1)?.channel, 'desktop:disconnect');
   capRpc.dispose();
   rpc.dispose();
   return 'Desktop transport checks passed: RPC envelope, binary/undefined codec, events/unsubscribe, native refusal, signed media, relay media, attachment send routing, local window bridge, unsupported audio.';

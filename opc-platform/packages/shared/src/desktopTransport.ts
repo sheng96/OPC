@@ -9,6 +9,10 @@ export type AvatarGenerationResult =
   | ({ ok: true } & BuddyAvatarImage)
   | { ok: false; error: 'unconfigured' | 'invalid' | 'failed' };
 export const DESKTOP_BUSINESS_CHANNELS = [
+  'desktop:inspect',
+  'desktop:show',
+  'desktop:hide',
+  'desktop:capturePreview',
   'company:get',
   'company:update',
   'chat:getSnapshot',

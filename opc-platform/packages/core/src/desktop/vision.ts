@@ -18,6 +18,14 @@ export interface DesktopCaptureFrame {
   capturedAt: number;
 }
 
+export interface PreparedDesktopScreenshot {
+  data: string;
+  mimeType: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  gridAnnotated: boolean;
+}
+
 export interface VisualPointInput {
   nx?: number;
   ny?: number;
@@ -237,7 +245,7 @@ function base64Size(byteLength: number): number {
 export async function prepareDesktopScreenshot(
   pngBytes: Uint8Array,
   options: { annotateGrid?: boolean; imageProcessor?: ImageProcessor } = {},
-): Promise<{ data: string; mimeType: string; imageWidth?: number; imageHeight?: number } | null> {
+): Promise<PreparedDesktopScreenshot | null> {
   const annotateGrid = options.annotateGrid !== false;
   const processor = options.imageProcessor ?? createWorkerImageProcessor();
 
@@ -274,6 +282,7 @@ export async function prepareDesktopScreenshot(
                     mimeType: 'image/jpeg',
                     imageWidth: size.width,
                     imageHeight: size.height,
+                    gridAnnotated: true,
                   };
                 }
               }
@@ -288,5 +297,5 @@ export async function prepareDesktopScreenshot(
 
   const compressed = await compressImageForToolOutput(pngBytes, 'image/png', processor);
   if (!compressed) return null;
-  return compressed;
+  return { ...compressed, gridAnnotated: false };
 }

@@ -2,7 +2,7 @@
 
 服务器上的 Node.js 服务独立运行对话、模型调用、任务和定时计划，使用单个 SQLite 工作区。远程电脑安装 Buddy Remote 后共享聊天、计划与产出库。电脑关机不影响服务器上的服务。
 
-这是当前唯一运行模式：`packages/core` 是业务唯一源码，`services/server` 运行 Node 后端，`apps/remote-desktop` 使用原 `apps/renderer` React 桌面界面，`apps/mobile` 提供手机端。业务请求通过加密网络传输到服务器；对话、任务、模型配置、记忆、渠道和计划由同一后端持有。不再保留原桌面本地模式或旧主进程兼容 facade。获准设备可访问同一份记录、提交任务、确认操作和删除产出，请只批准自己信任的设备。电脑本机桥仅提供窗口、打开外链和主动选择文件上传；桌面控制、图形浏览器接管、Electron OCR、桌宠及系统通知当前不提供。历史版本数据不会自动迁入服务器。
+当前采用唯一的服务器运行模式。`packages/core` 是业务唯一源码，`services/server` 运行 Node 后端，`apps/remote-desktop` 使用原 `apps/renderer` React 桌面界面，`apps/mobile` 提供手机端。业务请求通过加密网络传输到服务器，对话、任务、模型配置、记忆、渠道和计划由同一后端持有。获准设备可访问同一份记录、提交任务、确认操作和删除产出，请只批准自己信任的设备。电脑本机桥提供窗口、外链、文件传输、本机浏览器及按需开启的桌面控制。桌面任务由服务器规划、已授权目标电脑执行，服务器无需安装桌面运行时或图形环境。详见 [Computer Use 恢复与分离部署](../../../docs/computer-use-remote.md)。旧本地业务后端、Electron OCR、桌宠及系统通知仍未提供，历史版本数据不会自动迁入服务器。
 
 ## 1. 在 Linux VPS 或 NAS 部署
 
@@ -148,7 +148,7 @@ pnpm mobile:apk:android
 
 本机测试服务器后端时可用 `npm rebuild better-sqlite3` 为 Node 构建 SQLite，再运行 `pnpm server:check`、`pnpm server:test` 和 `pnpm server:smoke`。测试使用临时目录、回环地址和模拟模型，覆盖配对审批、加密 RPC、附件上传、模型响应、重启重连、计划及历史恢复和设备撤销。SQLite 属于服务器 Node 后端，客户端不需要 Electron SQLite ABI 或离线 OCR 资源。
 
-服务面向个人多设备共用同一工作区。只有上传的文件会发送到服务器。各设备没有独立的数据空间。
+服务面向个人多设备共用同一工作区。主动上传的文件、启用本机能力后读取的界面内容与截图等会按任务需要发送到服务器，截图也可能发送给所配置的模型服务。各设备没有独立的数据空间。
 
 ## 6. 运行日志
 

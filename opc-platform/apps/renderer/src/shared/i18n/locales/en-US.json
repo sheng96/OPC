@@ -708,7 +708,7 @@
     },
     "browser": {
       "title": "Personal Agent browser",
-      "description": "Buddy's native browser capability runs in an isolated built-in desktop window or attaches to your daily Chrome/Edge via CDP; phone-only sessions fall back to the server headless browser.",
+      "description": "Use an isolated browser window or attach to daily Chrome/Edge via CDP. Each task keeps its initial execution location. The server headless browser is selected when no desktop is online or all desktops explicitly disable their browsers.",
       "heroTitle": "Web browser control",
       "moreActions": "More actions",
       "switchOn": "On",
@@ -929,7 +929,8 @@
       "pickRunningApp": "Pick running app",
       "closeAppPicker": "Hide app list",
       "searchRunningApps": "Filter running apps…",
-      "noRunningApps": "No matching running apps found"
+      "noRunningApps": "No matching running apps found",
+      "remoteExecutionDescription": "Models and tasks run on the server. Desktop actions run on this computer. Installation and system permissions stay local, and screenshots are sent to the task workspace. Enable desktop control on only one connected computer for new tasks. Each computer accepts one controlling task at a time. Disconnecting, locking the screen, or disabling control stops subsequent actions."
     },
     "llm": {
       "desc": "Providers and models come from pi's built-in catalog; the default model and thinking level apply to the runtime.",
@@ -2358,7 +2359,8 @@
     },
     "localCapabilities": {
       "title": "Local capabilities",
-      "hint": "Control which local capabilities the connected desktop client allows the AI to use. When Local browser is enabled, the agent operates pages in the client built-in browser; when only a phone is connected or the local capability is off, the server falls back to its headless browser.",
+      "hint": "Control which local capabilities this computer allows the AI to use. A task selects its computer or server on first browser use and keeps that location.",
+      "deviceBindingHint": "When multiple computers are online, enable Local browser only on the intended computer. Each task keeps its assigned computer. Disconnection stops execution without moving it, and reconnection requires a fresh page snapshot. Each browser accepts one task at a time.",
       "unsupported": "This window does not support local capability management. Use the desktop client.",
       "loading": "Loading local capability status…",
       "securityNote": "Local capabilities execute on the client only when enabled there and granted desktop tier by the server; sensitive flows such as login, CAPTCHA, and payments are not automated.",
@@ -2386,9 +2388,9 @@
       "builtinProfileLabel": "Browser profile",
       "builtinProfileHint": "Login state stays in a separate Buddy browser profile and does not read your daily browser data.",
       "builtinProfileValue": "Isolated persistent profile",
-      "serverFallbackLabel": "Phone / desktop disabled",
-      "serverFallbackHint": "When only a phone is connected or the desktop local browser is off, the server falls back to its headless browser.",
-      "serverFallbackValue": "Automatic fallback",
+      "serverFallbackLabel": "Initial task selection",
+      "serverFallbackHint": "For a task without an assigned computer, select the server when no desktop is online or all explicitly disable Local browser. Unknown states or multiple enabled computers stop selection. Execution never changes location mid-task.",
+      "serverFallbackValue": "Fixed per task",
       "cdpProfileNote": "Recent Chrome versions require a separate user-data-dir for remote debugging; copy your daily profile to a dedicated directory if you need existing logins.",
       "actionsTitle": "Supported actions",
       "actionsDesc": "Browser actions available to the AI; sensitive login, CAPTCHA, and payment flows are not automated.",

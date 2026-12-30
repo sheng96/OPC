@@ -18,6 +18,7 @@ import { ConsolidationPage } from './pages/ConsolidationPage';
 import { TriagePage } from './pages/TriagePage';
 import { AssistantToolsPage } from './pages/AssistantToolsPage';
 import { ShortcutsPage } from './pages/ShortcutsPage';
+import { DesktopPage } from './pages/DesktopPage';
 import { LocalCapabilitiesPage } from './pages/LocalCapabilitiesPage';
 
 const AboutPage = lazy(() =>
@@ -54,7 +55,7 @@ const GuidePage = lazy(() =>
 import { ServerConnection } from '@/remote/ServerConnection';
 import { DevicesSection } from './pages/DevicesSection';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Boxes, Brain, Cpu, Globe, Info, Settings2, Share2 } from 'lucide-react';
+import { BookOpen, Boxes, Brain, Cpu, Globe, Info, MousePointerClick, Settings2, Share2 } from 'lucide-react';
 import { ChannelBrandIcon, type ChannelBrandId } from '@/shared/icons/ChannelBrandIcon';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -207,7 +208,16 @@ export function SettingsShell() {
         { id: 'capabilitiesSkills', label: t('settings.page.capabilitiesSkills') },
         { id: 'mcp', label: 'MCP' },
         { id: 'capabilitiesExtensions', label: t('settings.page.capabilitiesExtensions') },
-        { id: 'localCapabilities', label: t('settings.page.localCapabilities') },
+      ],
+    },
+    {
+      id: 'computerUse',
+      label: t('settings.group.computerUse'),
+      icon: MousePointerClick,
+      color: '#2563EB',
+      pages: [
+        { id: 'localCapabilities', label: t('settings.page.browser') },
+        { id: 'desktop', label: t('settings.page.desktop') },
       ],
     },
     {
@@ -287,6 +297,8 @@ export function SettingsShell() {
         return <WatchdogPage />;
       case 'capabilitiesExtensions':
         return <CapabilitiesExtensionsPage />;
+      case 'desktop':
+        return <DesktopPage />;
       case 'localCapabilities':
         return <LocalCapabilitiesPage />;
       case 'capabilitiesSkills':

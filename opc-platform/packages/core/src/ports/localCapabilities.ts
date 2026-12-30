@@ -4,6 +4,7 @@ import type {
 } from '@opc/shared/localCapabilities';
 
 export interface LocalCapabilityInvokeInput {
+  taskId?: string;
   capability: string;
   action: string;
   args?: Record<string, unknown>;
@@ -19,6 +20,8 @@ export interface LocalCapabilityInvokeInput {
 export interface LocalCapabilityInvoker {
   listDescriptors(): readonly LocalCapabilityDescriptor[];
   invoke(input: LocalCapabilityInvokeInput): Promise<unknown>;
+  forTask?(taskId: () => string | undefined): LocalCapabilityInvoker;
+  disposeTask?(taskId: string): void | Promise<void>;
 }
 
 export class LocalCapabilityApprovalRequiredError extends Error {

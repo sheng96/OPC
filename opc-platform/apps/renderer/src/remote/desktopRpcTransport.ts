@@ -57,7 +57,10 @@ export type ChannelRoute = 'local' | 'unsupported' | 'standard' | 'business';
 
 // Native host operations cannot accidentally act on the server filesystem or desktop.
 const nativeGroups = new Set(['wallpaper', 'notifications', 'updates', 'shortcuts', 'desktop', 'browser', 'douyin']);
-const localGroups = new Set(['wallpaper', 'shortcuts']);
+const localGroups = new Set(['wallpaper', 'shortcuts', 'desktop']);
+const desktopTaskChannels = new Set<string>([
+  IPC.desktop.inspect, IPC.desktop.show, IPC.desktop.hide, IPC.desktop.capturePreview,
+]);
 const localChannels = new Set<string>([
   IPC.app.getFavicon, IPC.app.openLocalPath, IPC.app.revealLocalPath,
 ]);
@@ -173,6 +176,7 @@ export class DesktopRpcTransport {
   }
   /** 通道归属判定；新增 IPC 通道必须落进四类之一，由 desktopChannelRegistry.test.ts 强制。 */
   routeOf(channel: string): ChannelRoute {
+    if (desktopTaskChannels.has(channel)) return 'business';
     const group = channel.split(':')[0] ?? '';
     if (localBridgeChannels.has(channel) || localGroups.has(group) || localChannels.has(channel) || channel === IPC.chat.chooseAttachments) return 'local';
     if (nativeOnlyGroups.has(group) || nativeGroups.has(group) || nativeChannels.has(channel)) return 'unsupported';
@@ -219,7 +223,17 @@ export class DesktopRpcTransport {
   /** 处理服务端下发到当前桌面客户端的本机能力调用，并回传执行结果。 */
   startLocalCapabilities(): () => void {
     if (!this.local?.ipc) return () => {};
-    return this.remote.on<unknown>('server:event', (frame) => {
+    const connectionEpoch = this.remote.getState().connectionEpoch;
+    let active = true;
+    const changed = () => {
+      if (!active || this.remote.getState().connectionEpoch !== connectionEpoch) return;
+      void this.remote.call('localCapability.changed', {}, { connectionEpoch }).catch(() => undefined);
+    };
+    const stopChanged = this.local.ipc.on(IPC.desktop.changedEvent, changed);
+    const stopBrowserChanged = this.local.ipc.on('local-capabilities:changed', changed);
+    changed();
+    const stop = this.remote.on<unknown>('server:event', (frame) => {
+      if (!active || this.remote.getState().connectionEpoch !== connectionEpoch) return;
       if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return;
       const record = frame as { channel?: unknown; payload?: unknown };
       if (record.channel !== 'localCapability:request') return;
@@ -237,6 +251,8 @@ export class DesktopRpcTransport {
                 ? { args: raw.args as Record<string, unknown> }
                 : {}),
               ...(raw.approved === true ? { approved: true } : {}),
+              ...(raw.session && typeof raw.session === 'object' && !Array.isArray(raw.session)
+                ? { session: raw.session as NonNullable<LocalCapabilityInvokeRequest['session']> } : {}),
             };
           }
         }
@@ -246,13 +262,16 @@ export class DesktopRpcTransport {
       if (!request) return;
       const requestId = request.requestId;
       if (!requestId) return;
-      const reply = (payload: { ok: boolean; result?: unknown; error?: string; code?: string; approval?: unknown }) =>
-        this.remote.call('localCapability.respond', { requestId, ...payload }).catch(() => undefined);
+      const reply = (payload: { ok: boolean; result?: unknown; error?: string; code?: string; approval?: unknown }) => {
+        if (!active || this.remote.getState().connectionEpoch !== connectionEpoch) return;
+        return this.remote.call('localCapability.respond', { requestId, ...payload }, { connectionEpoch }).catch(() => undefined);
+      };
       void this.local!.ipc!.invoke('local-capability:invoke', {
         capability: request.capability,
         action: request.action,
         args: request.args ?? {},
         ...(request.approved === true ? { approved: true } : {}),
+        ...(request.session ? { session: request.session } : {}),
       }).then((result) => {
         const response = result as LocalCapabilityInvokeResult | undefined;
         return reply({
@@ -264,6 +283,14 @@ export class DesktopRpcTransport {
         });
       }).catch((error) => reply({ ok: false, error: error instanceof Error ? error.message : String(error) }));
     });
+    return () => {
+      active = false;
+      stop();
+      stopChanged();
+      stopBrowserChanged();
+      void this.local!.ipc!.invoke('local-capabilities:disconnect').catch(() => undefined);
+      void this.local!.ipc!.invoke('desktop:disconnect').catch(() => undefined);
+    };
   }
   dispose(): void {
     for (const channels of this.subscriptions.values()) for (const off of channels.values()) off();

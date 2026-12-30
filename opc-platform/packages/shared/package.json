@@ -17,6 +17,7 @@
     "./libraryEntries": "./src/libraryEntries.ts",
     "./mediaFormats": "./src/mediaFormats.ts",
     "./desktopTransport": "./src/desktopTransport.ts",
+    "./desktopCapabilities": "./src/desktopCapabilities.ts",
     "./mcpCatalog": "./src/mcpCatalog.ts",
     "./ocr": "./src/ocr.ts",
     "./quotes": "./src/quotes.ts",

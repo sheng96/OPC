@@ -73,19 +73,20 @@ function formatHotkeyError(rawText: string, combo: string): string {
   return trimmed;
 }
 
-function formatPlatformHint(): string {
-  if (process.platform === 'darwin') {
+function formatPlatformHint(platform: NodeJS.Platform): string {
+  if (platform === 'darwin') {
     return 'macOS（主键使用 `cmd`，如 `cmd+c`、`cmd+v`）';
   }
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     return 'Windows（主键使用 `ctrl`，如 `ctrl+c`、`ctrl+v`）';
   }
   return 'Linux（主键使用 `ctrl`，如 `ctrl+c`、`ctrl+v`）';
 }
 
 export function createDesktopToolExtension(deps: DesktopToolDeps) {
-  const pasteKey = process.platform === 'darwin' ? 'cmd+v' : 'ctrl+v';
-  const selectAllKey = process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a';
+  const platform = () => deps.broker.platform ?? process.platform;
+  const pasteKey = () => platform() === 'darwin' ? 'cmd+v' : 'ctrl+v';
+  const selectAllKey = () => platform() === 'darwin' ? 'cmd+a' : 'ctrl+a';
 
   const session = (): DesktopSessionInput => {
     const taskId = deps.taskId();
@@ -116,12 +117,12 @@ export function createDesktopToolExtension(deps: DesktopToolDeps) {
       if (!focused.ok) return focused;
     }
     if (opts.clearFirst) {
-      const selected = await deps.broker.execute(current, 'press', [selectAllKey], { ...execOpts, headed: true });
+      const selected = await deps.broker.execute(current, 'press', [selectAllKey()], { ...execOpts, headed: true });
       if (!selected.ok) return selected;
     }
     const copied = await deps.broker.execute(current, 'clipboard-set', ['--stdin'], { stdin: text });
     if (!copied.ok) return copied;
-    return deps.broker.execute(current, 'press', [pasteKey], { ...execOpts, headed: true });
+    return deps.broker.execute(current, 'press', [pasteKey()], { ...execOpts, headed: true });
   };
 
   const authorizeAction = async (
@@ -161,10 +162,10 @@ export function createDesktopToolExtension(deps: DesktopToolDeps) {
             : '当前为「纯后台无打扰模式」：仅可执行语义与窗口操作，无法调用物理鼠标坐标点击 (`desktop_visual_act`)。';
         return [
           '## Personal Agent 桌面应用控制规范',
-          `运行平台：${formatPlatformHint()}。${modeLine}`,
+          `运行平台：${formatPlatformHint(platform())}。${modeLine}`,
           '1. **清晰分工**：文件/文档处理优先用办公技能或 `bash`；网页任务优先使用 `browser_*`；只有操作本机桌面软件时才使用 `desktop_*`。',
           '2. **骨架下钻，避免刷爆上下文**：先用 `desktop_list(kind: "windows")` 或 `desktop_observe(mode: "skeleton", app: "...")` 拿概览 `@ref`，再用 `desktop_observe(mode: "interactive", root: "@...")` 下钻局部区域。弹窗/下拉菜单出现后改用 `surface: "menu" | "sheet" | "popover" | "alert"` 观察。',
-          `3. **高效执行与中文/富文本/终端输入**：多步连续操作优先合并到 \`desktop_batch\`（\`hybrid\` 模式下支持无 \`@ref\` 的聚焦态 \`type\` 以及 \`action: "paste"\` 粘贴输入）；遇到 Electron、VS Code 终端或 IM 富文本输入框等不支持无头语义写值校验的场景，优先使用 \`desktop_type({ method: "paste" })\` 或 \`desktop_batch\` 的 \`action: "paste"\`（内部自动写剪贴板并发送 \`${pasteKey}\`）。`,
+          `3. **高效执行与中文/富文本/终端输入**：多步连续操作优先合并到 \`desktop_batch\`（\`hybrid\` 模式下支持无 \`@ref\` 的聚焦态 \`type\` 以及 \`action: "paste"\` 粘贴输入）；遇到 Electron、VS Code 终端或 IM 富文本输入框等不支持无头语义写值校验的场景，优先使用 \`desktop_type({ method: "paste" })\` 或 \`desktop_batch\` 的 \`action: "paste"\`（内部自动写剪贴板并发送 \`${pasteKey()}\`）。`,
           '4. **安全与人工接管（严禁私自绕过）**：严禁猜测密码或绕过校验；遇到账号登录、微信扫码、短信验证码、人机验证、支付确认或需要人拍板的发送前检查，**立即调用 `desktop_request_takeover`** 并附带清晰指引，等待用户点“我已完成，继续执行”。',
         ].join('\n');
       }),
@@ -331,12 +332,13 @@ export function createDesktopToolExtension(deps: DesktopToolDeps) {
               ...(args.app ? { app: args.app } : {}),
               ...(args.windowId ? { windowId: args.windowId } : {}),
               ...(args.screen !== undefined ? { screen: args.screen } : {}),
+              grid: args.grid !== false,
             });
-            if (!shot.ok || !shot.path) return fail(formatDesktopScreenshotError(shot.text));
+            if (!shot.ok || !shot.path) return fail(formatDesktopScreenshotError(shot.text, platform()));
 
             const bytes = await fs.promises.readFile(shot.path);
             const useGrid = args.grid !== false;
-            const prepared = await prepareDesktopScreenshot(bytes, {
+            const prepared = shot.preparedImage ?? await prepareDesktopScreenshot(bytes, {
               annotateGrid: useGrid,
               ...(deps.imageProcessor ? { imageProcessor: deps.imageProcessor } : {}),
             });
@@ -349,8 +351,10 @@ export function createDesktopToolExtension(deps: DesktopToolDeps) {
                   (shot.frame.windowId ? `, windowId=${shot.frame.windowId}` : ''),
               );
             }
-            if (useGrid) {
+            if (useGrid && prepared?.gridAnnotated) {
               lines.push('坐标网格：已按 0–1000 归一化坐标标注，可直接传给 desktop_visual_act({ nx, ny })。');
+            } else if (useGrid) {
+              lines.push('当前截图未叠加网格，可按图像比例使用 0–1000 归一化坐标。');
             }
             lines.push(`产物：${shot.path}`);
 
