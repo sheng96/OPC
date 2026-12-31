@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { collectLibraryEntries, loadLibraryHistory, type LibraryCursor } from '@opc/shared';
 import { ChatService } from '../chat/chatService';
 import { openCompanyDatabase, type CompanyDatabase } from './companyDatabase';
@@ -155,6 +156,70 @@ describe('产出库历史', () => {
     expect(page.messages.map((message) => message.id)).toEqual(['good']);
     expect(page.messages[0]?.attachments[0]?.name).toBe('report.xlsx');
     expect(JSON.stringify(page)).not.toContain('/private');
+  });
+
+  it('跨页按完整任务分类，过滤整页过程文件和聊天引用，保留任务原始记录与上传附件', async () => {
+    addTask(1);
+    const insert = db.prepare(
+      "INSERT INTO artifact (id, task_id, rel_path, bytes, created_at) VALUES (?, 'task-1', ?, 42, 1)",
+    );
+    insert.run('final', 'output/报告.pdf');
+    insert.run('shot', 'browser/shot.png');
+    insert.run('script', 'generate.py');
+    for (let i = 0; i < 98; i++) insert.run('extra-' + i, 'draft-' + i + '.csv');
+    addMessage('references', {
+      attachments: [{ id: 'upload', name: 'upload.py', size: 12 }],
+      content: [
+        { type: 'file', source: { type: 'artifact', taskId: 'task-1', relPath: 'generate.py' } },
+        {
+          type: 'image',
+          source: { type: 'artifact', taskId: 'task-1', relPath: './browser/shot.png' },
+        },
+      ],
+    });
+    expect(repository.listPage().artifacts).toEqual([]);
+    const history = await loadLibraryHistory(
+      async (cursor) => repository.listPage(cursor),
+      new AbortController().signal,
+    );
+    expect(history.artifacts.map((file) => file.relPath)).toEqual(['output/报告.pdf']);
+    expect(history.messages[0]?.content).toEqual([]);
+    const tasks = new TaskRepository(db).listTasks(1);
+    expect(tasks[0]?.artifacts).toHaveLength(102);
+    const entries = collectLibraryEntries({ history, labels });
+    expect(entries.fileEntries.map((file) => file.name)).toEqual(['报告.pdf', 'upload.py']);
+    expect(entries.mediaEntries).toEqual([]);
+    expect(collectLibraryEntries({ tasks, labels }).fileEntries).toEqual(
+      entries.fileEntries.slice(0, 1),
+    );
+  });
+
+  it('保留明确交付的脚本和实际验收路径，不向历史接口泄露任务契约', async () => {
+    addTask(2);
+    const tasks = new TaskRepository(db);
+    tasks.updateContract('task-2', {
+      outputs: [
+        { kind: 'file', path: 'output/task.py', description: '用户要求的脚本' },
+        { kind: 'file', path: 'output/final.pdf', description: '用户要求的报告' },
+      ],
+    });
+    const source = fileURLToPath(import.meta.url);
+    await tasks.addArtifactAsync('task-2', 'output/task.py', source);
+    await tasks.addArtifactAsync('task-2', 'reports/实际名称.pdf', source, 'output/final.pdf');
+    const page = repository.listPage();
+    expect(JSON.stringify(page)).not.toMatch(/用户要求|final.pdf/);
+    const task = tasks.getTask('task-2')!;
+    const entries = collectLibraryEntries({ history: page, labels });
+    expect(entries.fileEntries.map((file) => file.name)).toEqual(['task.py', '实际名称.pdf']);
+    expect(collectLibraryEntries({ tasks: [task], labels })).toEqual(entries);
+  });
+
+  it('损坏的旧任务声明不阻断正常历史', () => {
+    addTask(3);
+    for (const contract of ['{', '{"outputs":"["}', '{"outputs":[null]}']) {
+      db.prepare('UPDATE task SET contract_json = ?').run(contract);
+      expect(repository.listPage().artifacts[0]?.relPath).toBe('report-3.pdf');
+    }
   });
 
   it('拒绝非法分页参数', () => {

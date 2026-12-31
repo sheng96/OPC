@@ -393,7 +393,7 @@ export function createRouterTools(deps: RouterToolDeps) {
                 {
                   minItems: 1,
                   description:
-                    '可选：声明需要验收的最终文本或文件输出；只为最终交付物声明 file（不要把中间脚本或临时文件列入），省略时默认接受文本结论。',
+                    '声明需要验收的最终文本或文件输出。只为最终交付物声明 file，优先放在 output/。用户要求的脚本和源码也要声明，排除辅助脚本和临时文件。省略时默认接受文本结论。',
                 },
               ),
             ),
@@ -587,7 +587,7 @@ export function createRouterTools(deps: RouterToolDeps) {
                   path: Type.String({ description: '工作区内的 POSIX 相对路径（用 / 分隔，推荐统一放在 output/ 目录）。' }),
                 }),
               ]),
-              { description: '可选：同步更新后的最终交付物清单。' },
+              { description: '可选：同步更新最终交付物清单。用户要求的脚本和源码也要声明，排除辅助脚本和临时文件。' },
             ),
           ),
         }),
@@ -645,7 +645,7 @@ export function createRouterTools(deps: RouterToolDeps) {
                         path: Type.String({ description: '工作区内的 POSIX 相对路径（用 / 分隔，推荐统一放在 output/ 目录）。' }),
                       }),
                     ]),
-                    { description: '可选：更新后的最终交付物清单。' },
+                    { description: '可选：更新最终交付物清单。用户要求的脚本和源码也要声明，排除辅助脚本和临时文件。' },
                   ),
                 ),
                 acceptance: Type.Optional(

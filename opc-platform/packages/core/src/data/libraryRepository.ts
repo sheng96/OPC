@@ -1,4 +1,4 @@
-import type { Message } from '@opc/shared/domain';
+import { partitionTaskArtifacts, type Message, type TaskOutputSpec } from '@opc/shared/domain';
 import {
   collectLibraryContent,
   normalizeArtifactRelPath,
@@ -32,6 +32,32 @@ export class LibraryRepository {
   listPage = (input?: unknown): LibraryHistoryPage => {
     const { source, beforeRowId } = readCursor(input);
     const params = beforeRowId === undefined ? [PAGE_SIZE + 1] : [beforeRowId, PAGE_SIZE + 1];
+    // 同一任务可能跨页；只按整项任务分类，分页游标仍按未过滤的原始行推进。
+    const pathsByTask = new Map<string, Set<string>>();
+    const listPaths = this.db.prepare(
+      'SELECT rel_path AS relPath, bytes, matched_output AS matchedOutput FROM artifact WHERE task_id = ?',
+    );
+    const readOutputs = this.db.prepare(
+      `SELECT CASE WHEN json_type(CASE WHEN json_valid(contract_json) THEN contract_json END, '$.outputs') = 'array'
+                   THEN json_extract(contract_json, '$.outputs') END AS outputs
+         FROM task WHERE id = ?`,
+    );
+    const isDeliverable = (taskId: string, relPath: string) => {
+      let paths = pathsByTask.get(taskId);
+      if (!paths) {
+        const files = listPaths.all(taskId) as Array<{
+          relPath: string;
+          bytes: number;
+          matchedOutput?: string;
+        }>;
+        const row = readOutputs.get(taskId) as { outputs: string | null } | undefined;
+        const outputs: TaskOutputSpec[] = row?.outputs ? JSON.parse(row.outputs) : [];
+        const { deliverables } = partitionTaskArtifacts(files, outputs);
+        paths = new Set(deliverables.map((file) => normalizeArtifactRelPath(file.relPath)));
+        pathsByTask.set(taskId, paths);
+      }
+      return paths.has(normalizeArtifactRelPath(relPath));
+    };
     if (source === 'artifact') {
       const rows = this.db
         .prepare(
@@ -44,7 +70,9 @@ export class LibraryRepository {
         .all(...params) as Array<LibraryArtifact & { rowId: number }>;
       const page = rows.slice(0, PAGE_SIZE);
       return {
-        artifacts: page.map(({ rowId: _rowId, ...artifact }) => artifact),
+        artifacts: page
+          .filter(({ taskId, relPath }) => isDeliverable(taskId, relPath))
+          .map(({ rowId: _rowId, ...artifact }) => ({ ...artifact, isDeliverable: true })),
         messages: [],
         nextCursor:
           rows.length > PAGE_SIZE
@@ -79,8 +107,6 @@ export class LibraryRepository {
     }>;
     const page = rows.slice(0, PAGE_SIZE);
     const messages: LibraryMessage[] = [];
-    const pathsByTask = new Map<string, Set<string>>();
-    const listPaths = this.db.prepare('SELECT rel_path FROM artifact WHERE task_id = ?');
     for (const row of page) {
       const message = JSON.parse(row.payload) as Message;
       const attachments = (Array.isArray(message.attachments) ? message.attachments : [])
@@ -93,15 +119,7 @@ export class LibraryRepository {
         .map(({ id, name, size, mimeType }) => ({ id, name, size, mimeType }));
       const content = collectLibraryContent(message.content ?? []).filter((block) => {
         if (block.type === 'markdownImage' || block.source.type !== 'artifact') return true;
-        // 产物删除后聊天记录保留，库里只保留仍登记的文件。
-        const { taskId, relPath } = block.source;
-        let paths = pathsByTask.get(taskId);
-        if (!paths) {
-          const artifacts = listPaths.all(taskId) as Array<{ rel_path: string }>;
-          paths = new Set(artifacts.map((item) => normalizeArtifactRelPath(item.rel_path)));
-          pathsByTask.set(taskId, paths);
-        }
-        return paths.has(normalizeArtifactRelPath(relPath));
+        return isDeliverable(block.source.taskId, block.source.relPath);
       });
       if (attachments.length || content.length) {
         messages.push({ id: row.id, conversationId: row.conversationId, attachments, content });

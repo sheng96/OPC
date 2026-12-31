@@ -251,6 +251,8 @@ export type TaskStatus =
 
 export interface TaskArtifact {
   id: string;
+  /** 实际交付路径与声明不同时，记录验收匹配的原声明。 */
+  matchedOutput?: string;
   /** Path relative to the task workspace. */
   relPath: string;
   bytes: number;

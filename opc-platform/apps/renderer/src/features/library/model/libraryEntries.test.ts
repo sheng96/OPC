@@ -57,6 +57,50 @@ function makeTask(id: string, title: string, updatedAt: number, relPaths: string
 }
 
 describe('desktop libraryEntries helpers', () => {
+  it('兼容未分类的旧服务端历史，聊天引用不能重新加入过程文件', () => {
+    const task = makeTask('t', '项目', 100, [
+      'output/report.pdf',
+      'run.py',
+      'browser/shot.png',
+      'build.js',
+    ]);
+    task.contract = {
+      objective: '交付报告及脚本',
+      deliverable: '报告及脚本',
+      outputs: [{ kind: 'file', path: 'run.py', description: '交付脚本' }],
+    };
+    const { fileEntries, mediaEntries } = collectLibraryEntries({
+      tasks: [task],
+      labels: LABELS,
+      history: {
+        artifacts: task.artifacts.map(({ relPath, bytes }) => ({
+          taskId: task.id,
+          taskUpdatedAt: task.updatedAt,
+          taskTitle: task.title,
+          relPath,
+          bytes,
+        })),
+        messages: [
+          {
+            id: 'm',
+            conversationId: 'c',
+            attachments: [],
+            content: [
+              { type: 'file', source: { type: 'artifact', taskId: 't', relPath: 'build.js' } },
+              {
+                type: 'image',
+                source: { type: 'artifact', taskId: 't', relPath: 'browser/shot.png' },
+              },
+              { type: 'file', source: { type: 'artifact', taskId: 'missing', relPath: 'old.pdf' } },
+            ],
+          },
+        ],
+      },
+    });
+    expect(fileEntries.map((file) => file.name)).toEqual(['report.pdf', 'run.py']);
+    expect(mediaEntries).toEqual([]);
+  });
+
   it('classifies images, videos, and audio accurately by MIME type or extension', () => {
     expect(classifyLibraryMedia('chart.png')).toBe('image');
     expect(classifyLibraryMedia('clip.MP4')).toBe('video');

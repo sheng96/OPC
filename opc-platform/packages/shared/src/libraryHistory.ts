@@ -1,6 +1,8 @@
 import type { ChatAttachmentRef, ChatContentBlock, Conversation, WorkTask } from './domain';
 
 export interface LibraryArtifact {
+  /** 服务端已结合完整任务与验收结果确认，旧版本未提供。 */
+  isDeliverable?: boolean;
   taskId: string;
   taskTitle: string;
   taskUpdatedAt: number;
@@ -100,7 +102,7 @@ export function libraryChangeKey(
   return JSON.stringify([
     tasks
       .filter((task) => task.artifacts?.length)
-      .map((task) => [task.id, task.title, task.artifacts]),
+      .map((task) => [task.id, task.title, task.artifacts, task.contract?.outputs]),
     conversations.flatMap((conversation) =>
       conversation.messages.flatMap((message) => {
         if (message.streaming) return [];

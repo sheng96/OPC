@@ -23,7 +23,7 @@ export interface SqliteProbe {
 }
 
 const REPAIRED_SCHEMA_SETTING_KEY = 'db.repaired_schema_version';
-const REPAIRED_SCHEMA_REVISION = 6;
+const REPAIRED_SCHEMA_REVISION = 7;
 
 function schemaRepairStamp(db: CompanyDatabase): string {
   const schemaVersion = Number(db.pragma('schema_version', { simple: true }));
@@ -81,6 +81,7 @@ export function openCompanyDatabase(file: string): CompanyDatabase {
   repairTriggerSourceConstraint(db);
   ensureRealtimeFlowTables(db);
   ensureReportChoiceColumn(db);
+  ensureArtifactOutputColumn(db);
   ensurePerformanceIndexes(db);
   markSchemaRepaired(db);
   return db;
@@ -218,6 +219,14 @@ export function ensureRemoteTables(db: CompanyDatabase): void {
       CREATE INDEX idx_remote_device_active ON remote_paired_device(revoked_at, last_seen_at DESC);
     `);
   })();
+}
+
+// 旧任务没有验收映射，保留空值并在读取时兼容分类。
+function ensureArtifactOutputColumn(db: CompanyDatabase): void {
+  const columns = db.prepare('PRAGMA table_info(artifact)').all() as { name: string }[];
+  if (columns.length && !columns.some((column) => column.name === 'matched_output')) {
+    db.exec('ALTER TABLE artifact ADD COLUMN matched_output TEXT');
+  }
 }
 
 /** 问题卡片的候选答案列；幂等补齐，不占用 SCHEMA_VERSION 迁移以免触发未发布的 V59。 */

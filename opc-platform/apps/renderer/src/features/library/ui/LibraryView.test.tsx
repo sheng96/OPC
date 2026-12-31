@@ -46,6 +46,8 @@ const sampleTasks: WorkTask[] = [
       { id: 'a1', relPath: 'output/report.pdf', bytes: 2048, sha256: 'abc' },
       { id: 'a2', relPath: 'output/cover.png', bytes: 4096, sha256: 'def' },
       { id: 'a3', relPath: 'output/demo.mp4', bytes: 8192, sha256: 'ghi' },
+      { id: 'a4', relPath: 'work/generate.py', bytes: 128, sha256: 'aux' },
+      { id: 'a5', relPath: 'browser/shot.png', bytes: 128, sha256: 'shot' },
     ],
     attempts: 1,
     tokensUsed: 500,
@@ -106,6 +108,7 @@ describe('Desktop LibraryView & NavRail integration', () => {
     expect(zhHtml).toContain('>文件<');
     expect(zhHtml).toContain('>媒体<');
     expect(zhHtml).toContain('report.pdf');
+    expect(zhHtml).not.toContain('generate.py');
     expect(zhHtml).toContain('Q4 Launch Summary');
     expect(zhHtml).toContain('2 KB');
     expect(zhHtml).toContain('<svg');
@@ -142,6 +145,7 @@ describe('Desktop LibraryView & NavRail integration', () => {
       </I18nextProvider>,
     );
     expect(html).toContain('aria-label="预览图片内容 cover.png"');
+    expect(html).not.toContain('shot.png');
     expect(html).toContain('aria-label="删除 cover.png"');
     expect(html).toContain('src="opc-media://asset/cover-token"');
     expect(html).toContain('aria-label="预览视频内容 demo.mp4"');

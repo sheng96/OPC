@@ -75,6 +75,7 @@ describe('stageAttachmentsToWorkspace and listWorkspaceFiles', () => {
     fs.writeFileSync(path.join(workspace, 'nested', 'a', 'b.txt'), 'hello');
 
     const relPaths = listWorkspaceFiles(workspace).map((file) => file.relPath).sort();
+    expect(listWorkspaceFiles(workspace, 1)[0]?.relPath).toBe('output/张浮生_中文简历.pdf');
     expect(relPaths).toEqual(['nested/a/b.txt', 'output/张浮生_中文简历.pdf']);
     expect(relPaths.every((p) => !p.includes('\\'))).toBe(true);
   });

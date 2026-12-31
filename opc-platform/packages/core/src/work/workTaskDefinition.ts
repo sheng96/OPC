@@ -540,11 +540,12 @@ const definition: TaskDefinition<WorkTaskInput, WorkTaskState, WorkTaskResult, o
       const artifactMap = new Map<string, WorkspaceFile>();
       for (const file of files) artifactMap.set(file.relPath, file);
       for (const file of check.discoveredFiles) artifactMap.set(file.relPath, file);
+      const declaredByPath = new Map(check.mapped.map(({ actual, declared }) => [actual, declared]));
       repository.clearArtifacts(workTask.id);
       if (artifactMap.size > 0) {
         await Promise.all(
           [...artifactMap.values()].map((file) =>
-            repository.addArtifactAsync(workTask.id, file.relPath, file.absolutePath),
+            repository.addArtifactAsync(workTask.id, file.relPath, file.absolutePath, declaredByPath.get(file.relPath)),
           ),
         );
       }

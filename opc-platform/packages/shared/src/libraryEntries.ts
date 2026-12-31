@@ -1,9 +1,10 @@
 import { classifyMediaFileName as classifyLibraryMedia } from './mediaFormats';
+import { partitionTaskArtifacts } from './artifacts';
 import type { Conversation, WorkTask } from './domain';
 import { formatFileSize } from './fileIcons';
 import type { DocPreviewSource } from './ipc';
 import { normalizeArtifactRelPath } from './libraryDeletion';
-import { collectLibraryContent, type LibraryHistory } from './libraryHistory';
+import { collectLibraryContent, type LibraryArtifact, type LibraryHistory } from './libraryHistory';
 
 export { classifyLibraryMedia };
 
@@ -57,7 +58,7 @@ function basenameFromPath(rawPath: string): string {
 
 // 优先使用完整历史。首次加载或旧服务器没有历史接口时，使用最近任务和会话。
 export function collectLibraryEntries(input: {
-  tasks?: readonly Pick<WorkTask, 'id' | 'title' | 'updatedAt' | 'artifacts'>[];
+  tasks?: readonly Pick<WorkTask, 'id' | 'title' | 'updatedAt' | 'artifacts' | 'contract'>[];
   conversations?: readonly Conversation[];
   history?: LibraryHistory | null;
   labels: LibrarySourceLabels;
@@ -111,10 +112,27 @@ export function collectLibraryEntries(input: {
   };
 
   if (history) {
-    const artifacts = [...history.artifacts].sort(
+    // 旧服务器返回未分类的历史，合并所有分页后再按任务判断。
+    const legacy = new Map<string, LibraryArtifact[]>();
+    const artifacts: LibraryArtifact[] = [];
+    for (const file of history.artifacts) {
+      if (file.isDeliverable === undefined) {
+        const group = legacy.get(file.taskId) ?? [];
+        group.push(file);
+        legacy.set(file.taskId, group);
+      } else if (file.isDeliverable) artifacts.push(file);
+    }
+    const outputs = new Map(tasks.map((task) => [task.id, task.contract?.outputs]));
+    for (const [taskId, group] of legacy) {
+      artifacts.push(...partitionTaskArtifacts(group, outputs.get(taskId)).deliverables);
+    }
+    artifacts.sort(
       (a, b) => b.taskUpdatedAt - a.taskUpdatedAt || a.relPath.localeCompare(b.relPath),
     );
     for (const artifact of artifacts) {
+      const paths = taskArtifactsById.get(artifact.taskId) ?? new Set<string>();
+      paths.add(normalizeArtifactRelPath(artifact.relPath));
+      taskArtifactsById.set(artifact.taskId, paths);
       addArtifact(
         artifact.taskId,
         artifact.taskTitle,
@@ -127,7 +145,8 @@ export function collectLibraryEntries(input: {
     for (const task of sortedTasks) {
       const artifactPaths = new Set<string>();
       taskArtifactsById.set(task.id, artifactPaths);
-      for (const artifact of task.artifacts ?? []) {
+      const { deliverables } = partitionTaskArtifacts(task.artifacts ?? [], task.contract?.outputs);
+      for (const artifact of deliverables) {
         const relPath = normalizeArtifactRelPath(artifact.relPath);
         artifactPaths.add(relPath);
         addArtifact(task.id, task.title, relPath, artifact.bytes);
@@ -135,10 +154,11 @@ export function collectLibraryEntries(input: {
     }
   }
 
-  const isDeletedKnownTaskArtifact = (taskId?: string, relPath?: string): boolean => {
-    if (!taskId || !relPath) return false;
+  const isVisibleArtifact = (taskId: string, relPath: string): boolean => {
     const knownPaths = taskArtifactsById.get(taskId);
-    return Boolean(knownPaths && !knownPaths.has(relPath));
+    if (knownPaths) return knownPaths.has(relPath);
+    // 快照可能缺少较早的任务，完整历史则必须有对应的交付记录。
+    return !history && partitionTaskArtifacts([{ relPath }]).deliverables.length > 0;
   };
 
   const messages =
@@ -155,7 +175,7 @@ export function collectLibraryEntries(input: {
     for (const block of msg.content ?? []) {
       if (block.type === 'file') {
         const relPath = normalizeArtifactRelPath(block.source.relPath);
-        if (isDeletedKnownTaskArtifact(block.source.taskId, relPath)) continue;
+        if (!isVisibleArtifact(block.source.taskId, relPath)) continue;
         const rawName = block.name || relPath;
         const name = basenameFromPath(rawName);
         const mediaKind = classifyLibraryMedia(relPath) ?? classifyLibraryMedia(name);
@@ -202,7 +222,7 @@ export function collectLibraryEntries(input: {
         const taskId = block.source.type === 'artifact' ? block.source.taskId : undefined;
         const rawRelPath = block.source.type === 'artifact' ? block.source.relPath : undefined;
         const relPath = rawRelPath ? normalizeArtifactRelPath(rawRelPath) : undefined;
-        if (!isUrl && isDeletedKnownTaskArtifact(taskId, relPath)) continue;
+        if (!isUrl && (!taskId || !relPath || !isVisibleArtifact(taskId, relPath))) continue;
         const mediaKey = isUrl ? `media:url:${url}` : `media:artifact:${taskId}:${relPath}`;
         if (seen.has(mediaKey)) continue;
         seen.add(mediaKey);

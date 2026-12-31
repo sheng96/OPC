@@ -32,6 +32,28 @@ function seedAtVersion(file: string, steps: number, seed?: (db: Database.Databas
  * "no such column: company_id" and rolled back — on every single launch.
  */
 describe('opening an upgraded database', () => {
+  it('旧库补齐产物验收路径列，重复打开保留原记录', () => {
+    const file = path.join(dir, 'old-artifacts.db');
+    const initial = openCompanyDatabase(file);
+    initial.exec(`
+      ALTER TABLE artifact DROP COLUMN matched_output;
+      INSERT INTO task (id, title, owner_id, workspace_rel_path, created_at, updated_at)
+        VALUES ('task', '旧记录', 'worker', 'workspace', 1, 1);
+      INSERT INTO artifact (id, task_id, rel_path, created_at) VALUES ('old', 'task', 'a.pdf', 1);
+    `);
+    initial.close();
+    for (let i = 0; i < 2; i++) {
+      const db = openCompanyDatabase(file);
+      try {
+        expect(db.prepare('SELECT rel_path, matched_output FROM artifact').all()).toEqual([
+          { rel_path: 'a.pdf', matched_output: null },
+        ]);
+      } finally {
+        db.close();
+      }
+    }
+  });
+
   it('repairs legacy tables instead of dying on the migration', () => {
     const file = path.join(dir, `opc-legacy-${Date.now()}.db`);
     const legacy = new Database(file);

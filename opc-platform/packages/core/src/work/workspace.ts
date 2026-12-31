@@ -307,7 +307,13 @@ export function listWorkspaceFiles(rootDir: string, limit = 50): WorkspaceFile[]
   const root = path.resolve(rootDir);
   const walk = (dir: string) => {
     if (results.length >= limit) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    if (dir === root) {
+      // 有扫描数量上限，先登记交付目录，避免大量中间文件挤掉成品。
+      const priority = (entry: fs.Dirent) => Number(entry.isDirectory() && /^outputs?$/i.test(entry.name));
+      entries.sort((a, b) => priority(b) - priority(a));
+    }
+    for (const entry of entries) {
       if (results.length >= limit) return;
       if (IGNORED.has(entry.name)) continue;
       // Top-level `inputs/` holds staged user attachments, never generated deliverables.

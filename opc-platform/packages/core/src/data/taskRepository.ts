@@ -379,8 +379,8 @@ export class TaskRepository {
     if (!row) return undefined;
 
     const artifacts = this.statement(
-      'SELECT id, rel_path, bytes, sha256 FROM artifact WHERE task_id = ? ORDER BY rel_path',
-    ).all(row.id) as { id: string; rel_path: string; bytes: number; sha256: string }[];
+      'SELECT id, rel_path, bytes, sha256, matched_output FROM artifact WHERE task_id = ? ORDER BY rel_path',
+    ).all(row.id) as { id: string; rel_path: string; bytes: number; sha256: string; matched_output: string | null }[];
 
     const acceptance = this.statement(
       `SELECT verdict, reason, evidence, created_at FROM acceptance
@@ -446,6 +446,7 @@ export class TaskRepository {
       artifacts: artifacts.map((artifact) => ({
         id: artifact.id,
         relPath: artifact.rel_path,
+        ...(artifact.matched_output ? { matchedOutput: artifact.matched_output } : {}),
         bytes: artifact.bytes,
         sha256: artifact.sha256,
       })),
@@ -808,13 +809,13 @@ export class TaskRepository {
 
   private readonly artifactHashCache = new Map<string, { size: number; mtimeMs: number; sha256: string }>();
 
-  private upsertArtifactRow(taskId: string, relPath: string, bytes: number, sha256: string): void {
+  private upsertArtifactRow(taskId: string, relPath: string, bytes: number, sha256: string, matchedOutput?: string): void {
     this.statement(
-      `INSERT INTO artifact (id, task_id, rel_path, bytes, sha256, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO artifact (id, task_id, rel_path, bytes, sha256, created_at, matched_output)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(task_id, rel_path) DO UPDATE SET
-         bytes = excluded.bytes, sha256 = excluded.sha256`,
-    ).run(`art-${crypto.randomUUID()}`, taskId, relPath, bytes, sha256, Date.now());
+         bytes = excluded.bytes, sha256 = excluded.sha256, matched_output = excluded.matched_output`,
+    ).run(`art-${crypto.randomUUID()}`, taskId, relPath, bytes, sha256, Date.now(), matchedOutput ?? null);
   }
 
   private rememberArtifactHash(absolutePath: string, size: number, mtimeMs: number, sha256: string): void {
@@ -839,11 +840,11 @@ export class TaskRepository {
   };
 
   /** Async streaming SHA-256 artifact registration so large binaries never block the main event loop. */
-  addArtifactAsync = async (taskId: string, relPath: string, absolutePath: string): Promise<void> => {
+  addArtifactAsync = async (taskId: string, relPath: string, absolutePath: string, matchedOutput?: string): Promise<void> => {
     const stat = await fs.stat(absolutePath);
     const cached = this.artifactHashCache.get(absolutePath);
     if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
-      this.upsertArtifactRow(taskId, relPath, stat.size, cached.sha256);
+      this.upsertArtifactRow(taskId, relPath, stat.size, cached.sha256, matchedOutput);
       return;
     }
     const sha256 = await new Promise<string>((resolve, reject) => {
@@ -854,7 +855,7 @@ export class TaskRepository {
       stream.on('end', () => resolve(hash.digest('hex')));
     });
     this.rememberArtifactHash(absolutePath, stat.size, stat.mtimeMs, sha256);
-    this.upsertArtifactRow(taskId, relPath, stat.size, sha256);
+    this.upsertArtifactRow(taskId, relPath, stat.size, sha256, matchedOutput);
   };
 
   private selectIds(sql: string, ...params: unknown[]): WorkTask[] {

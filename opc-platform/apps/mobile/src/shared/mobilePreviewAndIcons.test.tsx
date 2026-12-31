@@ -99,6 +99,7 @@ vi.mock('../app/RemoteContext', () => ({
         createdAt: Date.now(),
         updatedAt: Date.now(),
         artifacts: [
+          { id: 'helper', relPath: 'work/make-summary.js', bytes: 120, sha256: 'aux' },
           {
             id: 'art-1',
             relPath: 'output/summary.md',
@@ -261,6 +262,7 @@ describe('mobile file icons, markdown preview, Meta Muse settings primitives, an
     expect(libHtml).toContain('>文件<');
     expect(libHtml).toContain('>媒体<');
     expect(libHtml).toContain('summary.md');
+    expect(libHtml).not.toContain('make-summary.js');
     expect(libHtml).toContain('older-report.pdf');
     expect(libHtml).toContain('aria-label="更多操作 summary.md"');
     expect(libHtml).toContain('整理季度分析报告');
