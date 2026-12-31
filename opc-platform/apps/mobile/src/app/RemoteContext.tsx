@@ -1332,6 +1332,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         const res = await downloadAndInstallAndroidApk({
           url: target.url,
           fileName: target.fileName ?? current.result.fileName,
+          expectedSha256: current.result.sha256,
         });
         if (res.ok) {
           setMobileUpdate((prev) => ({

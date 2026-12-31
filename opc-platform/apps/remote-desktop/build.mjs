@@ -9,12 +9,17 @@ import { rolldown } from 'rolldown';
 const here = import.meta.dirname;
 const stage = resolve(here, 'dist');
 const pkg = createRequire(import.meta.url)('../../package.json');
-const desktopBundle = await rolldown({
-  input: resolve(here, 'desktop/service.ts'), platform: 'node',
-  external: id => id === 'electron' || id.startsWith('node:'),
-});
-await desktopBundle.write({ file: resolve(stage, 'desktopCapability.cjs'), format: 'cjs' });
-await desktopBundle.close();
+for (const [entry, output] of [
+  ['desktop/service.ts', 'desktopCapability.cjs'],
+  ['updater.mjs', 'updater.cjs'],
+]) {
+  const bundle = await rolldown({
+    input: resolve(here, entry), platform: 'node',
+    external: id => id === 'electron' || id.startsWith('node:'),
+  });
+  await bundle.write({ file: resolve(stage, output), format: 'cjs' });
+  await bundle.close();
+}
 await build({
   configFile: false,
   root: resolve(here, '../renderer'),
@@ -30,8 +35,6 @@ await build({
 });
 await copyFile(resolve(here, 'main.cjs'), resolve(stage, 'main.cjs'));
 await copyFile(resolve(here, 'preload.cjs'), resolve(stage, 'preload.cjs'));
-await copyFile(resolve(here, 'updater.cjs'), resolve(stage, 'updater.cjs'));
-await copyFile(resolve(here, 'updatePolicy.cjs'), resolve(stage, 'updatePolicy.cjs'));
 await copyFile(resolve(here, 'shortcuts.cjs'), resolve(stage, 'shortcuts.cjs'));
 await copyFile(resolve(here, 'wallpaper.cjs'), resolve(stage, 'wallpaper.cjs'));
 await copyFile(resolve(here, 'tray.cjs'), resolve(stage, 'tray.cjs'));

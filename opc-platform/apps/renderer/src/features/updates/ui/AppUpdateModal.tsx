@@ -67,7 +67,11 @@ export function AppUpdateModal() {
         : t('updates.actions.installNow');
 
   const downloadLabel =
-    installMode === 'release-page' ? t('updates.actions.goRelease') : t('updates.actions.downloadNow');
+    installMode === 'release-page'
+      ? t('updates.actions.goRelease')
+      : installMode === 'auto'
+        ? t('updates.actions.updateNow')
+        : t('updates.actions.downloadNow');
 
   return (
     <div

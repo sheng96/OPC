@@ -1,17 +1,16 @@
-'use strict';
-
-const { createHash } = require('node:crypto');
-const { createWriteStream } = require('node:fs');
-const { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises');
-const { Readable } = require('node:stream');
-const { spawn } = require('node:child_process');
-const path = require('node:path');
-const policy = require('./updatePolicy.cjs');
+import { createHash } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import policy from './updatePolicy.cjs';
+import { createUpdateCache, MAX_DOWNLOAD_BYTES } from './updateCache.mjs';
 
 const STARTUP_DELAY_MS = 8_000;
 const PERIODIC_CHECK_MS = 6 * 60 * 60 * 1_000;
 const CHECK_TIMEOUT_MS = 15_000;
-const MAX_DOWNLOAD_BYTES = 1_200 * 1_000_000;
 
 function formatError(error) {
   const raw = error instanceof Error ? error.message : String(error);
@@ -19,15 +18,17 @@ function formatError(error) {
   return firstLine.length > 260 ? `${firstLine.slice(0, 257)}…` : firstLine;
 }
 
-function createUpdateService({ app, net, shell, getWindows }) {
-  const platform = process.platform;
-  const arch = process.arch;
+export function createUpdateService({ app, net, shell, getWindows, platform = process.platform, arch = process.arch, spawnProcess = spawn }) {
   const installMode = policy.resolveInstallMode({
     platform,
     packaged: app.isPackaged,
     appImagePath: process.env.APPIMAGE,
   });
   const prefsPath = path.join(app.getPath('userData'), 'update-prefs.json');
+  const cache = createUpdateCache({ directory: path.join(app.getPath('userData'), 'updates'), currentVersion: app.getVersion() });
+  let initialization = null;
+  let cleanupTimer = null;
+  let cleanupRetry = null;
 
   let prefs = policy.sanitizeUpdatePrefs(null);
   let availableRelease = null;
@@ -35,6 +36,7 @@ function createUpdateService({ app, net, shell, getWindows }) {
   let promptDismissedVersion = null;
   let activeCheck = null;
   let activeDownload = null;
+  let activeInstall = null;
   let startupTimer = null;
   let periodicTimer = null;
   let snapshot = {
@@ -96,8 +98,11 @@ function createUpdateService({ app, net, shell, getWindows }) {
   };
 
   const check = ({ manual = false } = {}) => {
+    if (activeInstall) return Promise.resolve(snapshot);
+    if (activeDownload) return activeDownload;
     if (activeCheck) return activeCheck;
     activeCheck = (async () => {
+      await init();
       update({ state: 'checking', error: undefined });
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
@@ -134,12 +139,13 @@ function createUpdateService({ app, net, shell, getWindows }) {
         }
         availableRelease = release;
         availableAsset = policy.selectPlatformAsset(release, { platform, arch });
+        const downloadedPath = availableAsset && installMode !== 'release-page' ? await cache.find(release, availableAsset) : null;
         const skipped = prefs.skippedVersion === release.version;
         const remindActive = prefs.remindAfter !== null && prefs.remindAfter > now;
         const promptVisible =
           !skipped && (manual || !remindActive) && promptDismissedVersion !== release.version;
         return update({
-          state: 'available',
+          state: downloadedPath ? 'ready' : 'available',
           checkedAt: now,
           availableVersion: release.version,
           releaseTitle: release.title,
@@ -148,8 +154,8 @@ function createUpdateService({ app, net, shell, getWindows }) {
           htmlUrl: release.htmlUrl,
           assetName: availableAsset?.name,
           assetSize: availableAsset?.size,
-          progress: undefined,
-          downloadedPath: undefined,
+          progress: downloadedPath ? 100 : undefined,
+          downloadedPath: downloadedPath ?? undefined,
           promptVisible,
           error: undefined,
         });
@@ -179,6 +185,8 @@ function createUpdateService({ app, net, shell, getWindows }) {
   };
 
   const download = () => {
+    if (activeCheck) return Promise.reject(new Error('正在检查更新，请稍后重试'));
+    if (activeInstall) return Promise.resolve(snapshot);
     if (activeDownload) return activeDownload;
     if (installMode === 'release-page') {
       return openReleasePage(snapshot.availableVersion).then(() => snapshot);
@@ -186,70 +194,70 @@ function createUpdateService({ app, net, shell, getWindows }) {
     if (!availableAsset || !availableRelease) {
       return Promise.reject(new Error('当前没有可下载的更新'));
     }
-    if (snapshot.state === 'ready' && snapshot.downloadedPath) return Promise.resolve(snapshot);
+    const release = availableRelease;
+    const asset = availableAsset;
     activeDownload = (async () => {
-      const dir = app.getPath('downloads');
-      const targetPath = path.join(dir, availableAsset.name);
-      const tempPath = `${targetPath}.download`;
-      update({ state: 'downloading', progress: 0, error: undefined, promptVisible: false });
+      await init();
+      await cleanupRetry;
+      update({ state: 'downloading', progress: 0, error: undefined, downloadedPath: undefined });
+      let tempPath;
       try {
-        await mkdir(dir, { recursive: true });
-        const response = await net.fetch(availableAsset.downloadUrl, {
+        const cachedPath = await cache.find(release, asset);
+        if (cachedPath) return update({ state: 'ready', progress: 100, downloadedPath: cachedPath, error: undefined });
+        const targetPath = await cache.prepare(asset.name);
+        tempPath = `${targetPath}.download`;
+        const response = await net.fetch(asset.downloadUrl, {
           headers: {
             Accept: 'application/octet-stream',
             'User-Agent': `Buddy-Remote/${app.getVersion()}`,
           },
         });
         if (!response.ok || !response.body) throw new Error(`下载更新失败：HTTP ${response.status}`);
-        const total = Number(response.headers.get('content-length')) || availableAsset.size || 0;
+        const total = Number(response.headers.get('content-length')) || asset.size || 0;
+        if (total > MAX_DOWNLOAD_BYTES) throw new Error('更新包体积异常，已中止下载');
         await rm(tempPath, { force: true });
-        const output = createWriteStream(tempPath);
+        const output = createWriteStream(tempPath, { flags: 'wx', mode: 0o600 });
         const hash = createHash('sha256');
         let received = 0;
         let lastEmit = 0;
-        try {
-          for await (const chunk of Readable.fromWeb(response.body)) {
+        const monitor = new Transform({
+          transform(chunk, _encoding, callback) {
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
             received += buffer.length;
-            if (received > MAX_DOWNLOAD_BYTES) throw new Error('更新包体积异常，已中止下载');
+            if (received > MAX_DOWNLOAD_BYTES) return callback(new Error('更新包体积异常，已中止下载'));
             hash.update(buffer);
-            if (!output.write(buffer)) {
-              await new Promise((resolve) => output.once('drain', resolve));
-            }
             const now = Date.now();
             if (now - lastEmit >= 200) {
               lastEmit = now;
               const percent = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 0;
               update({ progress: percent });
             }
-          }
-          await new Promise((resolve, reject) => {
-            output.end(resolve);
-            output.once('error', reject);
-          });
-        } catch (error) {
-          output.destroy();
-          await rm(tempPath, { force: true });
-          throw error;
+            callback(null, buffer);
+          },
+        });
+        await pipeline(Readable.fromWeb(response.body), monitor, output);
+        if (received === 0 || (total > 0 && received !== total) || (asset.size > 0 && received !== asset.size)) {
+          throw new Error('更新包下载不完整，请重试');
         }
-        const expected = availableAsset.digest?.startsWith('sha256:')
-          ? availableAsset.digest.slice('sha256:'.length).toLowerCase()
+        const sha256 = hash.digest('hex');
+        const expected = asset.digest?.startsWith('sha256:')
+          ? asset.digest.slice('sha256:'.length).toLowerCase()
           : null;
-        if (expected && hash.digest('hex') !== expected) {
-          await rm(tempPath, { force: true });
+        if (expected && sha256 !== expected) {
           throw new Error('更新包 SHA-256 校验失败，已丢弃下载文件');
         }
         await rm(targetPath, { force: true });
         await rename(tempPath, targetPath);
+        await cache.remember({ name: asset.name, version: release.version, size: received, sha256 });
         return update({
           state: 'ready',
           progress: 100,
           downloadedPath: targetPath,
-          promptVisible: false,
           error: undefined,
         });
       } catch (error) {
-        return update({ state: 'error', progress: undefined, error: formatError(error) });
+        if (tempPath) await rm(tempPath, { force: true }).catch(() => undefined);
+        return update({ state: 'error', progress: undefined, downloadedPath: undefined, error: formatError(error) });
       } finally {
         activeDownload = null;
       }
@@ -257,12 +265,15 @@ function createUpdateService({ app, net, shell, getWindows }) {
     return activeDownload;
   };
 
-  const install = async () => {
+  const installReady = async () => {
     if (snapshot.state !== 'ready' || !snapshot.downloadedPath) {
       throw new Error('更新包尚未下载完成');
     }
     const downloadedPath = snapshot.downloadedPath;
     try {
+      if (!availableRelease || !availableAsset || (await cache.find(availableRelease, availableAsset)) !== downloadedPath) {
+        throw new Error('更新包已失效，请重新下载');
+      }
       if (installMode === 'release-page') {
         await openReleasePage(snapshot.availableVersion);
         return { ok: true };
@@ -275,7 +286,7 @@ function createUpdateService({ app, net, shell, getWindows }) {
       if (platform === 'win32') {
         setTimeout(() => {
           app.once('quit', () => {
-            const child = spawn(downloadedPath, ['/S'], { detached: true, stdio: 'ignore' });
+            const child = spawnProcess(downloadedPath, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true });
             child.unref();
           });
           app.quit();
@@ -290,7 +301,7 @@ function createUpdateService({ app, net, shell, getWindows }) {
         await rename(staged, current);
         setTimeout(() => {
           app.once('quit', () => {
-            const child = spawn(current, [], { detached: true, stdio: 'ignore' });
+            const child = spawnProcess(current, [], { detached: true, stdio: 'ignore' });
             child.unref();
           });
           app.quit();
@@ -300,9 +311,17 @@ function createUpdateService({ app, net, shell, getWindows }) {
       throw new Error('当前系统不支持自动安装，请前往发布页下载');
     } catch (error) {
       const message = formatError(error);
-      update({ state: 'error', error: message });
+      update({ state: 'error', error: message, downloadedPath: undefined });
       return { ok: false, error: message };
     }
+  };
+
+  const install = () => {
+    if (activeInstall) return activeInstall;
+    activeInstall = installReady().finally(() => {
+      if (installMode !== 'auto' || snapshot.state !== 'ready') activeInstall = null;
+    });
+    return activeInstall;
   };
 
   const setAutoCheck = async (enabled) => {
@@ -334,17 +353,23 @@ function createUpdateService({ app, net, shell, getWindows }) {
     return update({ promptVisible: false });
   };
 
-  const init = async () => {
-    await loadPrefs();
-    snapshot = {
-      ...snapshot,
-      autoCheck: prefs.autoCheck,
-      skippedVersion: prefs.skippedVersion,
-      remindAfter: prefs.remindAfter,
-    };
-    scheduleAutoCheck();
-    broadcast();
-    return snapshot;
+  const init = () => {
+    if (initialization) return initialization;
+    initialization = (async () => {
+      await loadPrefs();
+      if (app.isPackaged) {
+        // Windows 可能在新版启动时仍占用安装包，稍后重试一次。
+        await cache.cleanup().catch(() => {
+          cleanupTimer = setTimeout(() => {
+            if (!activeDownload && !activeInstall) cleanupRetry = cache.cleanup().catch(() => undefined);
+          }, 10_000);
+          cleanupTimer.unref();
+        });
+      }
+      scheduleAutoCheck();
+      return update({});
+    })();
+    return initialization;
   };
 
   return {
@@ -358,8 +383,9 @@ function createUpdateService({ app, net, shell, getWindows }) {
     remindLater,
     dismissPrompt,
     openReleasePage,
-    dispose: clearTimers,
+    dispose: () => {
+      clearTimers();
+      if (cleanupTimer) clearTimeout(cleanupTimer);
+    },
   };
 }
-
-module.exports = { createUpdateService };

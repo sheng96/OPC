@@ -32,6 +32,7 @@ win:
     - nsis
     - zip
 nsis:
+  include: apps/remote-desktop/update-cleanup.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

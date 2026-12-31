@@ -239,7 +239,9 @@ export function AboutPage() {
                     ? t('updates.actions.downloadingPct', { percent: progress })
                     : snapshot?.installMode === 'release-page'
                       ? t('updates.actions.goRelease')
-                      : t('updates.actions.downloadNow')}
+                      : snapshot?.installMode === 'auto'
+                        ? t('updates.actions.updateNow')
+                        : t('updates.actions.downloadNow')}
                 </button>
               ) : null}
               {ready ? (

@@ -35,6 +35,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.Executors
 
 /**
  * Capacitor bridge exposing Android-only capabilities to Buddy Mobile:
@@ -56,10 +57,19 @@ class BuddyNativePlugin : Plugin() {
     private val apkDownloadInFlight = AtomicBoolean(false)
     private val apkDownloadCancelled = AtomicBoolean(false)
     @Volatile
-    private var pendingInstallApkPath: String? = null
+    private var pendingInstallApk: ApkUpdateCache.CachedApk? = null
+    private lateinit var apkCache: ApkUpdateCache
 
     override fun load() {
         super.load()
+        apkCache = ApkUpdateCache(context)
+        apkWorker.execute {
+            try {
+                apkCache.cleanup()
+            } catch (_: Exception) {
+                // 缓存清理失败不影响应用启动，下一次更新时再次尝试。
+            }
+        }
         BuddyConnectionService.ensureChannels(context)
         synchronized(lock) {
             activePlugin = WeakReference(this)
@@ -247,60 +257,20 @@ class BuddyNativePlugin : Plugin() {
 
     @PluginMethod
     fun installDownloadedApk(call: PluginCall) {
-        val updatesDir = File(context.cacheDir, "updates")
-        val requestedPath = call.getString("filePath")?.trim()
-        val candidatePath = if (!requestedPath.isNullOrEmpty()) requestedPath else pendingInstallApkPath
-        val targetFile = candidatePath?.let { File(it) }
-        val updatesCanonical = try {
-            updatesDir.canonicalPath
-        } catch (_: Exception) {
-            updatesDir.absolutePath
-        }
-        val targetCanonical = try {
-            targetFile?.canonicalPath
-        } catch (_: Exception) {
-            null
-        }
-        if (targetFile == null || targetCanonical == null || !targetCanonical.startsWith(updatesCanonical + File.separator) || !targetFile.exists() || targetFile.length() <= 4L) {
-            call.resolve(
-                JSObject()
-                    .put("ok", false)
-                    .put("error", "apk_not_found")
-                    .put("message", "未找到已下载的安装包，请重新下载")
-            )
-            return
-        }
-        if (!hasInstallPackagesPermission()) {
-            launchUnknownSourcesSettings()
-            call.resolve(
-                JSObject()
-                    .put("ok", false)
-                    .put("permissionRequired", true)
-                    .put("filePath", targetFile.absolutePath)
-                    .put("message", "请开启「允许来自此来源的应用」后返回继续安装")
-            )
-            return
-        }
-        try {
-            launchApkInstaller(targetFile)
-            emitApkProgress(
-                JSObject()
-                    .put("phase", "installing")
-                    .put("percent", 100)
-            )
-            call.resolve(
-                JSObject()
-                    .put("ok", true)
-                    .put("installing", true)
-                    .put("filePath", targetFile.absolutePath)
-            )
-        } catch (err: Exception) {
-            call.resolve(
-                JSObject()
-                    .put("ok", false)
-                    .put("error", "install_launch_failed")
-                    .put("message", err.message ?: "无法调起系统安装器")
-            )
+        val pending = pendingInstallApk
+        val requested = call.getString("filePath")?.trim()
+        apkWorker.execute {
+            val cached = runCatching {
+                if (pending != null && (requested.isNullOrEmpty() || pending.file.absolutePath == requested)) {
+                    apkCache.find(pending.file.name, pending.sha256)
+                } else null
+            }.getOrNull()
+            if (cached == null) {
+                call.resolve(JSObject().put("ok", false).put("error", "apk_not_found")
+                    .put("message", "安装包已失效，请重新下载"))
+            } else {
+                resolveApkInstall(call, cached)
+            }
         }
     }
 
@@ -332,21 +302,21 @@ class BuddyNativePlugin : Plugin() {
         val expectedSha256 = call.getString("expectedSha256")?.trim()?.lowercase(Locale.US).orEmpty()
         apkDownloadCancelled.set(false)
 
-        val worker = Thread({
-            val updatesDir = File(context.cacheDir, "updates")
-            val tempFile = File(updatesDir, "$sanitizedName.tmp")
-            val targetFile = File(updatesDir, sanitizedName)
+        apkWorker.execute {
+            val tempFile = File(apkCache.directory, "$sanitizedName.tmp")
+            var ownsTempFile = false
             var conn: HttpURLConnection? = null
             try {
-                if (!updatesDir.exists()) {
-                    updatesDir.mkdirs()
+                val cached = apkCache.find(sanitizedName, expectedSha256)
+                if (cached != null) {
+                    if (apkDownloadCancelled.get()) throw InterruptedException("cancelled")
+                    resolveApkInstall(call, cached)
+                    return@execute
                 }
-                updatesDir.listFiles()?.forEach { existing ->
-                    if (existing.isFile && existing.name != sanitizedName) {
-                        existing.delete()
-                    }
-                }
-                if (tempFile.exists()) tempFile.delete()
+                pendingInstallApk = null
+                val targetFile = apkCache.prepare(sanitizedName)
+                check(tempFile.createNewFile()) { "无法创建更新临时文件" }
+                ownsTempFile = true
 
                 emitApkProgress(
                     JSObject()
@@ -367,6 +337,7 @@ class BuddyNativePlugin : Plugin() {
                 } else {
                     conn.contentLength.toLong()
                 }
+                if (totalBytes > ApkUpdateCache.MAX_APK_BYTES) throw IllegalStateException("安装包体积异常，已中止下载")
                 val digest = MessageDigest.getInstance("SHA-256")
                 val header = ByteArray(4)
                 var headerCount = 0
@@ -391,6 +362,7 @@ class BuddyNativePlugin : Plugin() {
                                 headerCount += take
                             }
                             receivedBytes += read
+                            if (receivedBytes > ApkUpdateCache.MAX_APK_BYTES) throw IllegalStateException("安装包体积异常，已中止下载")
 
                             val now = System.currentTimeMillis()
                             if (now - lastEmitAt >= 120L) {
@@ -416,6 +388,7 @@ class BuddyNativePlugin : Plugin() {
                 if (apkDownloadCancelled.get()) {
                     throw InterruptedException("cancelled")
                 }
+                if (totalBytes > 0 && receivedBytes != totalBytes) throw IllegalStateException("安装包下载不完整，请重试")
 
                 emitApkProgress(
                     JSObject()
@@ -443,7 +416,7 @@ class BuddyNativePlugin : Plugin() {
                             .put("error", "invalid_apk_file")
                             .put("message", "下载的文件不是有效的安卓安装包，请检查网络或改用浏览器下载")
                     )
-                    return@Thread
+                    return@execute
                 }
 
                 val computedSha256 = digest.digest().joinToString("") { "%02x".format(Locale.US, it) }
@@ -460,54 +433,20 @@ class BuddyNativePlugin : Plugin() {
                             .put("error", "sha256_mismatch")
                             .put("message", "安装包 SHA-256 完整性校验失败，请重试")
                     )
-                    return@Thread
+                    return@execute
                 }
 
-                if (targetFile.exists()) targetFile.delete()
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.copyTo(targetFile, overwrite = true)
-                    tempFile.delete()
+                check(tempFile.renameTo(targetFile)) { "无法保存更新安装包" }
+                try {
+                    apkCache.validate(targetFile)
+                } catch (err: Exception) {
+                    targetFile.delete()
+                    throw err
                 }
-                pendingInstallApkPath = targetFile.absolutePath
-
-                if (!hasInstallPackagesPermission()) {
-                    launchUnknownSourcesSettings()
-                    emitApkProgress(
-                        JSObject()
-                            .put("phase", "permission_required")
-                            .put("receivedBytes", receivedBytes)
-                            .put("totalBytes", receivedBytes)
-                            .put("percent", 100)
-                            .put("message", "请在系统设置中允许 Buddy 安装未知应用，返回后将自动继续安装")
-                    )
-                    call.resolve(
-                        JSObject()
-                            .put("ok", false)
-                            .put("permissionRequired", true)
-                            .put("filePath", targetFile.absolutePath)
-                            .put("sha256", computedSha256)
-                            .put("message", "请在系统设置中允许 Buddy 安装未知应用，返回后将自动继续安装")
-                    )
-                    return@Thread
-                }
-
-                launchApkInstaller(targetFile)
-                emitApkProgress(
-                    JSObject()
-                        .put("phase", "installing")
-                        .put("receivedBytes", receivedBytes)
-                        .put("totalBytes", receivedBytes)
-                        .put("percent", 100)
-                )
-                call.resolve(
-                    JSObject()
-                        .put("ok", true)
-                        .put("installing", true)
-                        .put("filePath", targetFile.absolutePath)
-                        .put("sha256", computedSha256)
-                )
+                if (apkDownloadCancelled.get()) throw InterruptedException("cancelled")
+                resolveApkInstall(call, ApkUpdateCache.CachedApk(targetFile, computedSha256))
             } catch (_: InterruptedException) {
-                tempFile.delete()
+                if (ownsTempFile) tempFile.delete()
                 emitApkProgress(JSObject().put("phase", "cancelled"))
                 call.resolve(
                     JSObject()
@@ -516,7 +455,7 @@ class BuddyNativePlugin : Plugin() {
                         .put("error", "cancelled")
                 )
             } catch (err: Exception) {
-                tempFile.delete()
+                if (ownsTempFile) tempFile.delete()
                 val msg = err.message ?: "安装包下载失败"
                 emitApkProgress(JSObject().put("phase", "error").put("message", msg))
                 call.resolve(
@@ -533,9 +472,26 @@ class BuddyNativePlugin : Plugin() {
                 }
                 apkDownloadInFlight.set(false)
             }
-        }, "buddy-apk-download")
-        worker.isDaemon = true
-        worker.start()
+        }
+    }
+
+    private fun resolveApkInstall(call: PluginCall, cached: ApkUpdateCache.CachedApk) {
+        val (file, sha256) = cached
+        pendingInstallApk = cached
+        mainHandler.post {
+            try {
+                val allowed = hasInstallPackagesPermission()
+                if (allowed) launchApkInstaller(file) else launchUnknownSourcesSettings()
+                val message = if (allowed) "已拉起系统安装界面" else "请在系统设置中允许 Buddy 安装未知应用，返回后将自动继续安装"
+                emitApkProgress(JSObject().put("phase", if (allowed) "installing" else "permission_required")
+                    .put("percent", 100).put("receivedBytes", file.length()).put("totalBytes", file.length()).put("message", message))
+                call.resolve(JSObject().put("ok", allowed).put("installing", allowed).put("permissionRequired", !allowed)
+                    .put("filePath", file.absolutePath).put("sha256", sha256).put("message", message))
+            } catch (err: Exception) {
+                call.resolve(JSObject().put("ok", false).put("error", "install_launch_failed")
+                    .put("filePath", file.absolutePath).put("message", err.message ?: "无法调起系统安装器"))
+            }
+        }
     }
 
     private fun openFollowingRedirects(initialUrl: String, maxRedirects: Int): HttpURLConnection {
@@ -614,9 +570,12 @@ class BuddyNativePlugin : Plugin() {
         }
     }
 
+    internal var apkContentUri: (File) -> Uri = { file ->
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
     private fun launchApkInstaller(apkFile: File) {
-        val authority = "${context.packageName}.fileprovider"
-        val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
+        val apkUri = apkContentUri(apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(apkUri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -827,6 +786,10 @@ class BuddyNativePlugin : Plugin() {
     }
 
     companion object {
+        // 串行处理清理、下载与授权后重试，避免 Activity 重建时删除正在写入的文件。
+        private val apkWorker = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "buddy-apk-update").apply { isDaemon = true }
+        }
         private const val MAX_SHARED_FILE_BYTES = 12 * 1024 * 1024
         private val URL_REGEX = Regex("""https?://\S+""")
         private val lock = Any()

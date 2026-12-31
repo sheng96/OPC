@@ -19,6 +19,7 @@ export interface MobileUpdateCheckResult {
   hasUpdate: boolean;
   available: boolean;
   size?: number;
+  sha256?: string;
   notes?: string;
   releaseUrl?: string;
   githubDownloadUrl?: string;
@@ -116,7 +117,7 @@ async function fetchLatestFromGitHubDirectly(): Promise<AndroidApkReleaseInfo> {
       html_url?: string;
       body?: string;
       published_at?: string;
-      assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>;
+      assets?: Array<{ name?: string; size?: number; browser_download_url?: string; digest?: string }>;
     }>;
     if (!Array.isArray(list)) {
       return { available: false, error: '无效的版本响应格式' };
@@ -145,6 +146,9 @@ async function fetchLatestFromGitHubDirectly(): Promise<AndroidApkReleaseInfo> {
       version: picked.version,
       fileName: picked.asset.name,
       size: picked.asset.size,
+      sha256: /^sha256:[a-f0-9]{64}$/i.test(picked.asset.digest ?? '')
+        ? picked.asset.digest!.slice(7).toLowerCase()
+        : undefined,
       releaseUrl: picked.item.html_url,
       githubDownloadUrl: picked.asset.browser_download_url,
       notes: picked.item.body,
@@ -172,6 +176,7 @@ export async function checkMobileUpdate(
       hasUpdate: compareMobileSemver(direct.version, currentVersion) > 0,
       available: true,
       size: direct.size,
+      sha256: direct.sha256,
       notes: direct.notes,
       releaseUrl: direct.releaseUrl,
       githubDownloadUrl: direct.githubDownloadUrl,

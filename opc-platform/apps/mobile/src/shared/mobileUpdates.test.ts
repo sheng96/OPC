@@ -61,6 +61,7 @@ describe('mobileUpdates', () => {
               {
                 name: 'Buddy-0.3.1-android.apk',
                 size: 20_000_000,
+                digest: 'sha256:' + 'ab'.repeat(32),
                 browser_download_url: 'https://example.com/Buddy-0.3.1-android.apk',
               },
             ],
@@ -88,6 +89,7 @@ describe('mobileUpdates', () => {
       expect(checked.available).toBe(true);
       expect(checked.hasUpdate).toBe(true);
       expect(checked.latestVersion).toBe('0.3.1');
+      expect(checked.sha256).toBe('ab'.repeat(32));
       expect(checked.githubDownloadUrl).toBe('https://example.com/Buddy-0.3.1-android.apk');
     } finally {
       fetchSpy.mockRestore();

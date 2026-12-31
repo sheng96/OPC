@@ -3671,7 +3671,7 @@
       "lastChecked": "Last checked: {{time}}"
     },
     "readyHint": {
-      "auto": "Update verified and ready. Click Install & restart to update in place silently and relaunch Buddy—your data stays intact.",
+      "auto": "Update verified and ready. Click Install & restart to update silently and relaunch Buddy. The new version will clean up the installer. Your data stays intact.",
       "win": "Checksum verified. Click Install & restart to launch the setup wizard and close Buddy cleanly.",
       "mac": "Checksum verified. Click Open DMG, then drag the app to Applications to replace your current copy.",
       "linux": "Package downloaded and verified. Opening your download folder to install or run it."
@@ -3680,6 +3680,7 @@
       "checkNow": "Check now",
       "checking": "Checking…",
       "downloadNow": "Download update",
+      "updateNow": "Update & restart",
       "goRelease": "Open release page",
       "downloadingPct": "Downloading {{percent}}%",
       "installNow": "Install & restart",

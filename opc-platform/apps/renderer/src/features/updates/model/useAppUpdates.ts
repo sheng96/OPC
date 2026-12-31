@@ -65,6 +65,10 @@ export const useAppUpdates = create<AppUpdatesState>((set, get) => ({
     try {
       const snapshot = await bridge.download();
       set({ snapshot, actionError: snapshot.error ?? null });
+      if (snapshot.state === 'ready' && snapshot.installMode === 'auto') {
+        const result = await bridge.install();
+        if (!result.ok) set({ actionError: result.error ?? '安装更新失败' });
+      }
     } catch (error) {
       set({ actionError: errorMessage(error) });
     }
