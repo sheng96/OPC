@@ -1046,7 +1046,8 @@ export function createRouterHost(deps: RouterHostDeps): RouterHost {
             )
           ).trim();
         }
-        if (!pendingResponse && (openedLineThisTurn || handledAsyncActionThisTurn)) {
+        // 后台操作可静默完成，同轮生成的最终正文仍需交付。
+        if (!pendingResponse && !directText && (openedLineThisTurn || handledAsyncActionThisTurn)) {
           deps.streamReply?.({ type: "clear" });
           traceCollector.setPhase("idle", { error: null });
           traceCollector.record({

@@ -34,6 +34,13 @@ const avatarPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/
 const animatedAvatarSmoke = process.env.BUDDY_SMOKE_ANIMATED_AVATAR === '1';
 const avatarPrompt = '请用 AVATAR_SMOKE_TEST 小狐狸替换 Buddy 的头像';
 const afterAvatarPrompt = '请回复 AFTER_AVATAR_OK_TEST_REQUEST';
+const stopReplyGoal = 'STOP_REPLY_WORKER 等待用户停止';
+const stopReplyCorrection = 'STOP_REPLY_FIRST 我说的是自然微动，你理解错了';
+const stopReplyQuestion = 'STOP_REPLY_SECOND 先不要做，你先告诉我你理解的是什么';
+const stopReplyAnswer = '我理解的是保持构图不变，只让脸部自然微动。';
+const stopReplyThread = Promise.withResolvers();
+let stopReplyWorkerStarted = false;
+let stopReplyToolResult;
 const avatarToolStages = [];
 let imageRequests = 0;
 let videoRequests = 0;
@@ -68,6 +75,12 @@ const mock = createServer(async (req, res) => {
   modelBodies.push(body);
   const routerRequest = isRouterModelRequest(body);
   if (routerRequest) requests++;
+  if (!routerRequest && !stopReplyWorkerStarted && body.tools?.length && JSON.stringify(body.messages).includes(stopReplyGoal)) {
+    stopReplyWorkerStarted = true;
+    // 保持任务运行，直到用户停止它。
+    await once(res, 'close');
+    return;
+  }
   if (!routerRequest && memoryResponseGate) {
     heldMemoryRequests++;
     await memoryResponseGate.promise;
@@ -79,7 +92,22 @@ const mock = createServer(async (req, res) => {
     role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
   }, null], [{}, 'tool_calls']];
   let reply = [[{ role: 'assistant', content: routerRequest ? 'SERVER_OK' : '{}' }, null], [{}, 'stop']];
-  if (last?.role === 'user' && JSON.stringify(last).includes(avatarPrompt)) {
+  const userInput = last?.role === 'user' ? JSON.stringify(last) : '';
+  if (!stopReplyToolResult && userInput.includes(stopReplyQuestion)) {
+    reply = toolReply('call_stop_reply', 'abort_line', { thread_id: await stopReplyThread.promise, reason: '用户要求先停止' });
+  } else if (!stopReplyToolResult && userInput.includes(stopReplyCorrection)) {
+    // 让第一条消息确定进入模型，再由第二条消息打断并合并重试。
+    await once(res, 'close');
+    return;
+  } else if (!stopReplyWorkerStarted && userInput.includes(stopReplyGoal)) {
+    reply = toolReply('call_stop_reply_open', 'open_line_of_work', {
+      thread_id: await stopReplyThread.promise,
+      contract: { objective: stopReplyGoal, deliverable: '文字结论' },
+    });
+  } else if (last?.role === 'tool' && last.tool_call_id === 'call_stop_reply') {
+    stopReplyToolResult = last.content;
+    reply = [[{ role: 'assistant', content: stopReplyAnswer }, null], [{}, 'stop']];
+  } else if (last?.role === 'user' && JSON.stringify(last).includes(avatarPrompt)) {
     avatarToolStages.push({ stage: 'search', avatarToolOffered });
     if (toolNames.includes('tool_search')) {
       reply = toolReply('call_avatar_search', 'tool_search', { query: 'buddy avatar' });
@@ -349,6 +377,31 @@ try {
   assert.equal(await invoke(office, "models:getThinking"), "low");
   await assert.rejects(invoke(home, "models:getKey", "buddy-server"));
   await assert.rejects(invoke(home, "chat:sendMessage", { conversationId: await home.call("chat.ensureAssistant"), text: "bad path", attachments: [{ path: "/etc/passwd", name: "secret" }] }));
+  const stopReplyDeltas = [];
+  const unsubscribeStopReplyDeltas = office.on('chat:delta', delta => stopReplyDeltas.push(delta));
+  stopReplyThread.resolve((await invoke(home, 'threads:start', stopReplyGoal)).id);
+  await waitFor(() => stopReplyWorkerStarted, 'worker running before stop');
+  const beforeStopReply = modelBodies.length;
+  await invoke(home, 'chat:sendMessage', { conversationId, text: stopReplyCorrection });
+  await waitFor(() => findRouterModelRequest(modelBodies, beforeStopReply, stopReplyCorrection), 'first message reaches the model');
+  await invoke(home, 'chat:sendMessage', { conversationId, text: stopReplyQuestion });
+  const combinedStopReplyRequest = await waitFor(() => findRouterModelRequest(modelBodies, beforeStopReply, stopReplyQuestion), 'combined stop and explain request');
+  assert.ok(JSON.stringify(combinedStopReplyRequest.messages.at(-1)).includes(stopReplyCorrection));
+  await waitFor(() => stopReplyToolResult, 'stop tool completed');
+  assert.match(String(stopReplyToolResult), /已中止工作线上的后台任务（1 个）/);
+  const stopReplyMessage = await waitFor(async () => {
+    const snapshot = await invoke(office, 'chat:getSnapshot');
+    const replies = snapshot.conversations.find(c => c.id === conversationId).messages.filter(message => message.text === stopReplyAnswer);
+    assert.ok(replies.length <= 1, 'stop and explain should only produce one reply');
+    return replies.find(message => !message.streaming);
+  }, 'final reply after stopping a worker');
+  await waitFor(() => stopReplyDeltas.some(delta => {
+    const messages = delta.fullSnapshot?.conversations.find(c => c.id === conversationId)?.messages ?? delta.conversation?.upsertedMessages;
+    const append = delta.conversation?.textAppend;
+    return messages?.some(message => message.id === stopReplyMessage.id && !message.streaming)
+      || (append?.messageId === stopReplyMessage.id && append.streaming === false);
+  }), 'desktop received finalized reply after stopping a worker');
+  unsubscribeStopReplyDeltas();
   home.disconnect(); office.disconnect();
   client.disconnect();
   await stop();
@@ -370,6 +423,8 @@ try {
   assert.equal(restoredFeedback.reactionVersion, 2);
   assert.equal(restoredFeedback.reactions, undefined);
   assert.deepEqual(restoredQuote.quoteMeta, feedbackQuote);
+  const [restoredStopReply] = await client.call('chat.getMessages', { conversationId, messageIds: [stopReplyMessage.id] });
+  assert.equal(restoredStopReply?.text, stopReplyAnswer);
   assert.ok(JSON.stringify(await client.call('chat.getSnapshot')).includes('SERVER_OK_TEST_REQUEST'));
   const restartedCache = await sendCachePrompt('CACHE_AFTER_RESTART');
   assert.ok(!JSON.stringify(restartedCache.messages.at(-1)).includes('会话初始上下文'));
@@ -403,7 +458,7 @@ try {
   }, 'background memory completion');
   assert.ok((await admin(`revoke/${request.deviceId}`)).ok);
   assert.equal((await admin('list')).devices.some(device => device.id === request.deviceId), false);
-  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, cache prefix, context delta, restart, reset, background memory, schedules, history, revocation');
+  console.log('PASS: pairing, encrypted RPC, upload, model reply, shared chat avatar, reactions, quoted replies, cache prefix, context delta, stop and explain reply, restart, reset, background memory, schedules, history, revocation');
 } finally {
   memoryResponseGate?.resolve();
   for (const extra of extraClients) extra.disconnect();
