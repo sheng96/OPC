@@ -77,6 +77,8 @@ Docker 引擎拉取基础镜像 `node:22-bookworm` 和 `node:22-bookworm-slim` �
 
 推送 `v*` 标签后，GitHub Actions（`.github/workflows/release-server-image.yml`）会自动构建 `server` 目标的多架构镜像（linux/amd64、linux/arm64）并推送到 GHCR，服务器上不再需要本地 `--build`。镜像标签为 `ghcr.io/sheng96/buddy-server:版本号` 与 `latest`（预发布版为 `prerelease`）；`compose.yaml` 已将该镜像设为默认 image，可用 `.env` 的 `BUDDY_IMAGE_TAG` 固定版本。
 
+两种架构分别在原生机器上并行构建，使用同一份提交。发布流程先检查合并后的清单包含两种 Linux 架构，再更新版本标签和对应的滚动标签。GHCR 中的 `buildcache-stable-*` 和 `buildcache-prerelease-*` 仅用于跨版本复用构建缓存，请勿将它们填入 `BUDDY_IMAGE_TAG`。首次构建或缓存失效时会重新安装依赖并获取所需资源。仅修改应用版本号时可复用依赖安装层，修改业务源码时可复用独立的 OCR 模型层。
+
 ```sh
 docker compose pull
 docker compose up -d

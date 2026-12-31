@@ -31,7 +31,7 @@ for (const file of ['Dockerfile', 'Dockerfile.dockerignore', 'compose.yaml', '.e
   'check-deps.mjs', 'build.mjs', 'README.md', 'tsconfig.json']) {
   await add('services/server/' + file);
 }
-for (const file of ['fetch-ocr-assets.mjs', 'ocr-proxy.mjs']) await add('scripts/' + file);
+for (const file of ['fetch-ocr-assets.mjs', 'ocr-proxy.mjs', 'prepare-server-manifest.mjs']) await add('scripts/' + file);
 for (const pkg of ['core', 'shared', 'remote-protocol']) {
   await add('packages/' + pkg + '/package.json');
   await add('packages/' + pkg + '/tsconfig.json');

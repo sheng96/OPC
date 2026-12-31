@@ -1,7 +1,17 @@
-FROM node:22-bookworm AS base
+FROM node:22-bookworm AS tooling
 WORKDIR /app
 RUN npm install -g pnpm@10.15.0
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+
+FROM tooling AS dependency-manifest
+WORKDIR /manifest
+COPY package.json ./
+COPY scripts/prepare-server-manifest.mjs ./
+# 单独生成依赖清单，让仅修改版本号的发布复用依赖层。
+RUN node prepare-server-manifest.mjs package.json dependencies.json
+
+FROM tooling AS base
+COPY --from=dependency-manifest /manifest/dependencies.json ./package.json
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY packages/remote-protocol/package.json packages/remote-protocol/
 COPY packages/shared/package.json packages/shared/
 COPY packages/core/package.json packages/core/
@@ -13,17 +23,23 @@ RUN node check-deps.mjs
 
 FROM base AS build
 RUN pnpm install --frozen-lockfile --ignore-scripts
-COPY tsconfig.base.json ./
+COPY package.json tsconfig.base.json ./
 COPY packages packages
-COPY services/server services/server
+COPY services/server/build.mjs services/server/tsconfig.json services/server/
+COPY services/server/src services/server/src
+RUN node services/server/build.mjs
+
+# OCR 模型与业务源码无关，单独缓存，避免每次改代码都重复下载。
+FROM node:22-bookworm-slim AS ocr-assets
+WORKDIR /app
 COPY scripts/fetch-ocr-assets.mjs scripts/ocr-proxy.mjs ./scripts/
 ENV OCR_MODEL_MIRROR=0
-RUN node services/server/build.mjs && node scripts/fetch-ocr-assets.mjs
+RUN node scripts/fetch-ocr-assets.mjs
 
 FROM base AS mobile-build
 COPY apps/mobile/package.json apps/mobile/
 RUN pnpm install --frozen-lockfile --ignore-scripts
-COPY tsconfig.base.json ./
+COPY package.json tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY packages/remote-protocol packages/remote-protocol
 COPY apps/mobile apps/mobile
@@ -47,7 +63,7 @@ COPY --from=runtime-deps /app/node_modules ./node_modules
 COPY --from=build /app/services/server/dist ./dist
 COPY resources/skills resources/skills
 COPY resources/skill-packs resources/skill-packs
-COPY --from=build /app/resources/ocr ./resources/ocr
+COPY --from=ocr-assets /app/resources/ocr ./resources/ocr
 COPY services/server/admin.mjs ./
 USER root
 EXPOSE 18790
