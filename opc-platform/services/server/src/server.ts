@@ -26,6 +26,7 @@ import { PiSkillHost } from "@opc/core/skills/host";
 import { SkillPackService } from "@opc/core/skills/packs";
 import { ImageService } from "@opc/core/models/imageService";
 import { generateBuddyAvatar } from "@opc/core/models/buddyAvatar";
+import { FfmpegBuddyAvatarAnimationProcessor } from '@opc/core/models/buddyAvatarAnimation';
 import { VideoService } from "@opc/core/models/videoService";
 import { RealtimeFlowRepository } from "@opc/core/data/realtimeFlowRepository";
 import { RealtimeEngine } from "@opc/core/realtime/engine";
@@ -370,9 +371,20 @@ async function start() {
     },
   };
   const images = new ImageService(modelConfig, network, usageRepository);
+  const videos = new VideoService(modelConfig, network, usageRepository);
+  const avatarProcessor = new FfmpegBuddyAvatarAnimationProcessor();
+  let avatarGeneration: AbortController | null = null;
   const buddyAvatar = new BuddyAvatarRepository(db);
-  assistantTools.setAvatarGenerator(async (description) => {
-    const generated = await generateBuddyAvatar(images, description);
+  assistantTools.setAvatarGenerator(async (description, animated, toolSignal) => {
+    avatarGeneration?.abort();
+    const generation = new AbortController();
+    avatarGeneration = generation;
+    const generated = await generateBuddyAvatar(images, description, {
+      animated, videos, processor: avatarProcessor,
+      signal: toolSignal ? AbortSignal.any([generation.signal, toolSignal]) : generation.signal,
+    });
+    if (avatarGeneration !== generation || generation.signal.aborted || toolSignal?.aborted) return { ok: false, error: 'superseded' };
+    avatarGeneration = null;
     if (generated.ok) {
       buddyAvatar.save(generated);
       eventHub.publish("avatar:changed", null);
@@ -398,7 +410,7 @@ async function start() {
     channelStore,
     mcp: () => readMcpConfig({ userDataDir: config.dir }).servers,
     images,
-    videos: new VideoService(modelConfig, network, usageRepository),
+    videos,
     upsertTaskCard: () => undefined,
     onApprovalCard: ({ report, task, tool, shell, mcp }) => {
       chat.appendApprovalCard(conversation, {
@@ -1075,6 +1087,7 @@ async function start() {
       .catch((error) => console.warn("[router] 预热失败", error));
   });
   async function shutdown() {
+    avatarGeneration?.abort();
     if (closing) return;
     closing = true;
     log.info("收到退出信号，开始收尾");

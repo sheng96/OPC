@@ -64,6 +64,19 @@ function createKlingMockNetwork(): NetworkClient {
 }
 
 describe('VideoService pricing & usage recording', () => {
+  it('does not offer a text-only model for reference-based character animation', () => {
+    const provider = {
+      id: 'fal', name: 'test', hasKey: true, models: [{
+        id: 'kling/v4/text-to-video', capability: 'video', videoEnabled: true,
+      }],
+    } as ProviderConfig;
+    const models = createModelsStub([provider], { video: { providerId: 'fal', modelId: provider.models[0]!.id } } as ModelDefaults);
+    const videos = new VideoService(models);
+    expect(videos.isAvailable()).toBe(true);
+    expect(videos.isImageToVideoAvailable()).toBe(false);
+    provider.models[0]!.id = 'kling/v4/image-to-video';
+    expect(videos.isImageToVideoAvailable()).toBe(true);
+  });
   it('computes per-second USD cost from stored usdPerSecond and records it in UsageRepository', async () => {
     const models = createModelsStub(
       [

@@ -44,6 +44,7 @@ export class ImageService {
     prompt: string;
     modelId?: string;
     options?: GenerateImageOptions;
+    signal?: AbortSignal;
   }) => {
     const resolved = this.resolveTarget(input);
     if ("error" in resolved)
@@ -60,6 +61,7 @@ export class ImageService {
         providerId: resolved.providerId,
         protocol: resolved.protocol,
         network: this.network,
+        signal: input.signal,
       });
       this.usage?.recordSafely({
         idempotencyKey: `image:${crypto.randomUUID()}`,

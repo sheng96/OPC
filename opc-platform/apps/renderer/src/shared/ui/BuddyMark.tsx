@@ -8,6 +8,7 @@ import {
   type BuddyCrossfadeSnapshot,
 } from '@opc/shared/buddyActions';
 import type { AssistantActivityPhase } from '@opc/shared/ipc';
+import { resolveBuddyAvatarSource } from '@opc/shared/buddyAvatar';
 import { useBuddyAvatar, type BuddyAvatar } from '@/shared/prefs/buddyAvatar';
 import { BuddyPet } from './BuddyPet';
 import codingClip from '@opc/shared/buddy/coding.webp';
@@ -180,13 +181,13 @@ export const BuddyMark = memo(function BuddyMark({
   showAura?: boolean;
 }) {
   const savedAvatar = useBuddyAvatar();
-  const { kind, image } = avatar ?? savedAvatar;
+  const { kind, image, animations } = avatar ?? savedAvatar;
   const rootRef = useRef<HTMLSpanElement>(null);
   const [poked, setPoked] = useState(false);
   const [pokeCount, setPokeCount] = useState(0);
   const prefersReducedMotion = usePrefersReducedMotion();
   const isAnimated = animated && !prefersReducedMotion;
-  const enableLookAt = (lookAt ?? interactive) && isAnimated;
+  const enableLookAt = (lookAt ?? interactive) && isAnimated && kind !== 'custom';
   const renderAura = showAura ?? size !== 'xs';
 
   useEffect(() => {
@@ -261,6 +262,7 @@ export const BuddyMark = memo(function BuddyMark({
     <span
       ref={rootRef}
       data-buddy-avatar={kind}
+      data-buddy-clip={isAnimated ? clip : 'static'}
       onClick={interactive ? handlePoke : undefined}
       className={[
         'buddy-mark',
@@ -276,18 +278,28 @@ export const BuddyMark = memo(function BuddyMark({
         .join(' ')}
       aria-hidden
     >
-      {renderAura ? <span className="buddy-mark-aura" aria-hidden /> : null}
+      {renderAura && kind !== 'custom' ? <span className="buddy-mark-aura" aria-hidden /> : null}
       {showShadow ? <span className="buddy-mark-shadow" aria-hidden /> : null}
-      <span className="buddy-mark-stage relative z-10 flex size-full items-center justify-center">
+      <span
+        className="buddy-mark-stage relative z-10 flex size-full items-center justify-center"
+        style={
+          kind === 'custom'
+            ? { transform: 'none', scale: '1', rotate: 'none', animation: 'none' }
+            : undefined
+        }
+      >
         {kind === 'cat' || kind === 'rabbit' || (kind === 'custom' && image) ? (
           <span
             key={replayKey}
             data-clip={isAnimated ? clip : 'idle'}
-            className="buddy-mark-media buddy-pet size-full"
+            className={`buddy-mark-media ${kind === 'custom' ? '' : 'buddy-pet'} size-full`}
           >
             {kind === 'custom' ? (
               <img
-                src={image!}
+                src={resolveBuddyAvatarSource({ image: image!, animations }, clip, isAnimated)}
+                onError={(event) => {
+                  if (event.currentTarget.src !== image) event.currentTarget.src = image!;
+                }}
                 draggable={false}
                 alt=""
                 className="size-full rounded-full object-cover"

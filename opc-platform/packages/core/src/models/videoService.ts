@@ -75,6 +75,11 @@ export class VideoService {
 
   isAvailable = (): boolean => !('error' in this.resolveTargetMeta());
 
+  isImageToVideoAvailable = (): boolean => {
+    const target = this.resolveTargetMeta();
+    return !('error' in target) && !/(?:text-to-video|text_to_video|text2video|t2v)/i.test(target.modelId);
+  };
+
   generateBytes = async (
     input: VideoGenerateBytesInput,
   ): Promise<VideoGenerateBytesResult> => {

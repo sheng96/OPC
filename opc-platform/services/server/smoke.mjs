@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { rolldown } from 'rolldown';
 import { encodeDesktopValue, decodeDesktopValue } from '../../packages/shared/src/desktopTransport.ts';
 import { findRouterModelRequest, isRouterModelRequest } from './smokeRequests.mjs';
+import { BUDDY_AVATAR_ANIMATION_KEYS, parseBuddyAvatarImage } from '../../packages/shared/src/buddyAvatar.ts';
 
 const bundle = await rolldown({ input: 'apps/mobile/src/transport/remoteOpcBridge.ts', platform: 'node' });
 await bundle.write({ file: 'services/server/dist/client-test.mjs', format: 'es', codeSplitting: false });
@@ -30,17 +31,33 @@ const key = randomBytes(32).toString('hex');
 let requests = 0;
 const modelBodies = [];
 const avatarPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5n0AAAAASUVORK5CYII=';
+const animatedAvatarSmoke = process.env.BUDDY_SMOKE_ANIMATED_AVATAR === '1';
 const avatarPrompt = '请用 AVATAR_SMOKE_TEST 小狐狸替换 Buddy 的头像';
 const afterAvatarPrompt = '请回复 AFTER_AVATAR_OK_TEST_REQUEST';
 const avatarToolStages = [];
 let imageRequests = 0;
+let videoRequests = 0;
 let memoryResponseGate = null;
 let heldMemoryRequests = 0;
 const mock = createServer(async (req, res) => {
-  if (req.headers.authorization !== 'Bearer server-test') return res.writeHead(400).end();
+  if (animatedAvatarSmoke && req.url?.startsWith('/avatar-clips/')) {
+    const clip = req.url.slice('/avatar-clips/'.length).replace('.mp4', '');
+    if (!BUDDY_AVATAR_ANIMATION_KEYS.includes(clip)) return res.writeHead(404).end();
+    res.writeHead(200, { 'Content-Type': 'video/mp4' });
+    return res.end(readFileSync(new URL('../../vedios/' + clip + '.mp4', import.meta.url)));
+  }
+  if (req.headers.authorization !== 'Bearer server-test' && !(animatedAvatarSmoke && req.headers.authorization === 'Key server-test')) return res.writeHead(400).end();
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
+  if (animatedAvatarSmoke && req.url === '/v1/avatar-motion') {
+    const clip = BUDDY_AVATAR_ANIMATION_KEYS[videoRequests++];
+    assert.ok(clip);
+    assert.equal(body.image_url, 'data:image/png;base64,' + avatarPng);
+    assert.equal(body.generate_audio, false);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ video: { url: 'http://' + host + ':' + mock.address().port + '/avatar-clips/' + clip + '.mp4' } }));
+  }
   if (req.url === '/v1/images/generations') {
     imageRequests++;
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -73,6 +90,7 @@ const mock = createServer(async (req, res) => {
       reply = toolReply('call_avatar', 'set_buddy_avatar', { description: 'AVATAR_SMOKE_TEST 小狐狸' });
     }
   } else if (last?.role === 'tool' && last.tool_call_id === 'call_avatar') {
+    avatarToolResult = last.content;
     reply = [[{ role: 'assistant', content: 'AVATAR_UPDATED' }, null], [{}, 'stop']];
   } else if (last?.role === 'user' && JSON.stringify(last).includes(afterAvatarPrompt)) {
     avatarToolStages.push({ stage: 'after', avatarToolOffered });
@@ -89,8 +107,9 @@ const mock = createServer(async (req, res) => {
 }).listen(0, host);
 await once(mock, 'listening');
 let child;
-async function waitFor(check, label) {
-  const until = Date.now() + 15000;
+let avatarToolResult;
+async function waitFor(check, label, timeout = 15000) {
+  const until = Date.now() + timeout;
   while (Date.now() < until) {
     if (child.exitCode !== null) throw new Error(`Backend exited with ${child.exitCode}`);
     const result = await check();
@@ -200,17 +219,61 @@ try {
     { id: imageModel, name: 'Avatar smoke', api: 'openai-images', capability: 'image', imageEnabled: true },
   ]);
   await invoke(home, 'models:setDefault', 'image', { providerId: imageProvider, modelId: imageModel });
+  if (animatedAvatarSmoke) {
+    const providerId = 'avatar-video-smoke';
+    await invoke(home, 'models:saveProvider', {
+      id: providerId, name: 'Avatar animation smoke', baseUrl: 'http://' + host + ':' + mock.address().port + '/v1',
+      api: 'fal-queue', isCustom: true, apiKey: 'server-test', apiKeyScope: 'video',
+    });
+    await invoke(home, 'models:setModels', providerId, [
+      { id: 'avatar-motion', name: 'Avatar animation smoke', api: 'fal-queue', capability: 'video', videoEnabled: true },
+    ]);
+    await invoke(home, 'models:setDefault', 'video', { providerId, modelId: 'avatar-motion' });
+  }
   let mobileAvatarChanged = false;
   let desktopAvatarChanged = false;
   client.on('avatar:changed', () => { mobileAvatarChanged = true; });
   office.on('avatar:changed', () => { desktopAvatarChanged = true; });
   assert.ok((await client.call('chat.sendMessage', { text: avatarPrompt })).ok);
-  await waitFor(() => mobileAvatarChanged && desktopAvatarChanged, 'shared avatar update');
+  await waitFor(() => {
+    if (avatarToolResult && !(mobileAvatarChanged && desktopAvatarChanged)) {
+      const result = JSON.stringify(avatarToolResult);
+      assert.match(result, /已经生成并应用成功/, `头像生成失败（图像请求 ${imageRequests} 次，视频请求 ${videoRequests} 次）`);
+    }
+    return mobileAvatarChanged && desktopAvatarChanged;
+  }, 'shared avatar update', animatedAvatarSmoke ? 120000 : 15000);
   assert.equal(imageRequests, 1);
-  const avatar = { mimeType: 'image/png', base64: avatarPng };
+  const avatar = await client.call('avatar.get');
+  if (animatedAvatarSmoke) {
+    assert.equal(videoRequests, 6);
+    assert.ok(parseBuddyAvatarImage(avatar));
+    assert.deepEqual(Object.keys(avatar.animations), [...BUDDY_AVATAR_ANIMATION_KEYS]);
+    assert.equal(avatar.base64, avatarPng);
+    const expectedDurations = { idle: 10000, thinking: 10000, working: 10000, waiting_user: 4000, completed: 10000, error: 7917 };
+    for (const key of BUDDY_AVATAR_ANIMATION_KEYS) {
+      const bytes = Buffer.from(avatar.animations[key].base64, 'base64');
+      let frames = 0;
+      let duration = 0;
+      for (let offset = 12; offset + 8 <= bytes.length;) {
+        const size = bytes.readUInt32LE(offset + 4);
+        if (bytes.toString('ascii', offset, offset + 4) === 'ANMF') {
+          frames++;
+          duration += bytes.readUIntLE(offset + 20, 3);
+        }
+        offset += 8 + size + size % 2;
+      }
+      // 防止转码重新降到 12 帧或固定截短原始动作。
+      assert.ok(Math.abs(duration - expectedDurations[key]) < 50, key + ' preserves source duration');
+      assert.ok(frames >= expectedDurations[key] / 1000 * 20, key + ' preserves smooth motion');
+    }
+  } else {
+    assert.equal(videoRequests, 0);
+    assert.deepEqual(avatar, { mimeType: 'image/png', base64: avatarPng });
+  }
   assert.deepEqual(await client.call('avatar.get'), avatar);
   assert.deepEqual(await office.call('avatar.get'), avatar);
   await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('AVATAR_UPDATED"'), 'avatar reply');
+  assert.match(JSON.stringify(avatarToolResult), animatedAvatarSmoke ? /六种状态的角色动画已经生成并应用成功/ : /没有可用的图生视频模型.*静态头像已经生成并应用成功/);
   assert.ok((await client.call('chat.sendMessage', { text: afterAvatarPrompt })).ok);
   await waitFor(async () => JSON.stringify(await client.call('chat.getSnapshot')).includes('AFTER_AVATAR_OK"'), 'chat after avatar update');
   assert.deepEqual(avatarToolStages, [

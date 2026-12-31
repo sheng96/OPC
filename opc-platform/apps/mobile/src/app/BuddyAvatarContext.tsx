@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { subscribeBuddyAvatar } from '../transport/buddyAvatarSync';
 import type { RemoteOpcBridge } from '../transport/remoteOpcBridge';
+import type { BuddyAvatarSources } from '@opc/shared/buddyAvatar';
 
-const BuddyAvatarContext = createContext<string | null>(null);
+const BuddyAvatarContext = createContext<BuddyAvatarSources | null>(null);
 
 export function BuddyAvatarProvider({
   bridge,
@@ -11,11 +12,17 @@ export function BuddyAvatarProvider({
   bridge: RemoteOpcBridge;
   children: ReactNode;
 }) {
-  const [image, setImage] = useState<string | null>(null);
-  useEffect(() => subscribeBuddyAvatar(bridge, setImage), [bridge]);
-  return <BuddyAvatarContext.Provider value={image}>{children}</BuddyAvatarContext.Provider>;
+  const [avatar, setAvatar] = useState<BuddyAvatarSources | null>(null);
+  useEffect(
+    () =>
+      subscribeBuddyAvatar(bridge, (image, animations) => {
+        setAvatar(image ? { image, ...(animations ? { animations } : {}) } : null);
+      }),
+    [bridge],
+  );
+  return <BuddyAvatarContext.Provider value={avatar}>{children}</BuddyAvatarContext.Provider>;
 }
 
-export function useMobileBuddyAvatar(): string | null {
+export function useMobileBuddyAvatar(): BuddyAvatarSources | null {
   return useContext(BuddyAvatarContext);
 }

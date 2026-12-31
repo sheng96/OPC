@@ -38,6 +38,8 @@ type Stored = {
 export class AssistantToolsService {
   private avatarGenerator?: (
     description: string,
+    animated: boolean,
+    signal?: AbortSignal,
   ) => Promise<AvatarGenerationResult>;
   constructor(
     private readonly db: CompanyDatabase,
@@ -45,7 +47,7 @@ export class AssistantToolsService {
   ) {}
 
   setAvatarGenerator(
-    generator: (description: string) => Promise<AvatarGenerationResult>,
+    generator: (description: string, animated: boolean, signal?: AbortSignal) => Promise<AvatarGenerationResult>,
   ): void {
     this.avatarGenerator = generator;
   }
@@ -54,16 +56,34 @@ export class AssistantToolsService {
     return Boolean(this.avatarGenerator);
   }
 
-  async generateAvatar(description: string): Promise<string> {
-    if (!this.avatarGenerator) return "头像生成暂不可用，请稍后重试。";
-    const result = await this.avatarGenerator(description.trim().slice(0, AVATAR_DESCRIPTION_LIMIT));
+  async generateAvatar(description: string, animated = true, signal?: AbortSignal): Promise<string> {
+    return (await this.generateAvatarResult(description, animated, signal)).text;
+  }
+
+  async generateAvatarResult(
+    description: string,
+    animated = true,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; text: string }> {
+    if (!this.avatarGenerator) return { ok: false, text: "头像生成暂不可用，请稍后重试。" };
+    const result = await this.avatarGenerator(description.trim().slice(0, AVATAR_DESCRIPTION_LIMIT), animated, signal);
     if (!result.ok) {
-      if (result.error === "unconfigured")
-        return "尚未配置图像模型，请先在设置中的模型 → Image 配置。";
-      if (result.error === "invalid") return "生成的头像图片无法使用，请重试。";
-      return "头像生成失败，请检查图像模型或服务器连接后重试。";
+      const messages: Record<string, string> = {
+        unconfigured: "尚未配置图像模型，请先在设置中的模型 → Image 配置。",
+        video_unconfigured: "动态头像需要图生视频模型，请先在设置 → 模型 → Video 选择并配置支持图片参考的视频模型。旧头像保持不变。",
+        processor_unavailable: "服务器缺少支持动画 WebP 的 FFmpeg，暂时无法制作角色动作。旧头像保持不变。",
+        animation_failed: "角色动画生成未完成，旧头像保持不变。部分视频请求可能已计费，请先检查视频生成记录后再决定是否重试。",
+        superseded: "这次头像生成已被较新的更换请求取代。",
+        invalid: "生成的头像素材无法使用，旧头像保持不变。部分生成请求可能已计费，不会自动重试。",
+      };
+      return { ok: false, text: messages[result.error] ?? "头像生成失败，请检查图像模型或服务器连接后重试。" };
     }
-    return "头像已经生成并应用成功。";
+    if (result.animations) return { ok: true, text: "六种状态的角色动画已经生成并应用成功。" };
+    if (result.staticFallback === "video_unconfigured") {
+      return { ok: true, text: "当前没有可用的图生视频模型，静态头像已经生成并应用成功。" };
+    }
+    if (animated) return { ok: false, text: "生成结果缺少完整的角色动画，不能作为动态头像使用。" };
+    return { ok: true, text: "静态头像已经生成并应用成功。" };
   }
 
   private stored(): Stored {
@@ -714,8 +734,9 @@ export function createAssistantToolsExtension(
               name: "set_buddy_avatar",
               deferred: true,
               description:
-                "根据用户在当前对话中提出的形象描述，生成并立即应用 Buddy 的新头像。用户明确要求生成、设计或更换助手形象时使用。调用会使用已配置的图像模型，可能产生费用。用户没有指定细节时传空描述，让图像模型自由设计。",
+                "根据用户在当前对话中提出的形象描述生成并应用 Buddy 的头像。有可用的图生视频模型时，调用 1 次图像模型和 6 次图生视频制作真实角色动作，可能产生费用且耗时较长。没有图生视频模型时自动生成静态头像，只调用 1 次图像模型。全部生成成功后统一替换，失败保留旧头像，不自动重试。不使用九宫格或骨骼动画。用户明确要求静态头像时将 animated 设为 false。未指定外观时传空描述。",
               parameters: Type.Object({
+                animated: Type.Optional(Type.Boolean({ description: '默认 true，有图生视频模型时生成六种角色动作，没有模型时自动使用静态头像。用户明确要求静态图片时传 false。' })),
                 description: Type.Optional(
                   Type.String({
                     maxLength: AVATAR_DESCRIPTION_LIMIT,
@@ -723,15 +744,19 @@ export function createAssistantToolsExtension(
                   }),
                 ),
               }),
-              async execute(args) {
+              async execute(args, api) {
                 try {
+                  const result = await service.generateAvatarResult(
+                    args.description ?? "",
+                    args.animated !== false,
+                    (api as { signal?: AbortSignal }).signal,
+                  );
                   return {
+                    ...(!result.ok ? { isError: true } : {}),
                     output: [
                       {
                         type: "text",
-                        text: await service.generateAvatar(
-                          args.description ?? "",
-                        ),
+                        text: result.text,
                       },
                     ],
                   };

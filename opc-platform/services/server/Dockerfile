@@ -39,7 +39,7 @@ ENV NODE_ENV=production BUDDY_DATA_DIR=/data
 # tzdata 保证 TZ=Asia/Shanghai 在 Node 与 Python 里都生效。
 # 最终镜像以 root 运行，让 Agent 能在容器内自行安装缺失依赖。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bubblewrap curl chromium ca-certificates python3 python3-venv tzdata \
+    && apt-get install -y --no-install-recommends bubblewrap curl chromium ca-certificates python3 python3-venv tzdata ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data \
     && chown node:node /data

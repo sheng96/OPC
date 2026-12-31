@@ -18,12 +18,13 @@ export class BuddyAvatarRepository {
   };
 
   save(image: BuddyAvatarImage): void {
-    const { base64, mimeType } = image;
+    const parsed = parseBuddyAvatarImage(image);
+    if (!parsed) throw new Error('头像或动作素材无效');
     this.db
       .prepare(
         `INSERT INTO app_setting (key, value, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       )
-      .run(AVATAR_KEY, JSON.stringify({ base64, mimeType }), Date.now());
+      .run(AVATAR_KEY, JSON.stringify(parsed), Date.now());
   }
 }

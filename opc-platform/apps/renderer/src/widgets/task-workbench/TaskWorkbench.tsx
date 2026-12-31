@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import type { AssistantActivity } from '@opc/shared/ipc';
 import {
   Brain,
   ChevronRight,
@@ -23,8 +24,9 @@ import { ServerContext } from '@/remote/ServerConnection';
 import { cn } from '@/shared/lib/cn';
 import { BuddyMark } from '@/shared/ui/BuddyMark';
 import { emitBuddySignal } from '@/shared/ui/buddyEvents';
-import { groupWorkbenchTasks } from './taskWorkbenchModel';
+import { groupWorkbenchTasks, type TaskWorkbenchGroups } from './taskWorkbenchModel';
 import { ActionList, TaskActivity } from './TaskActivity';
+import { useWorkbenchAvatar } from './useWorkbenchAvatar';
 
 const tabs = [
   { id: 'activity', icon: List },
@@ -33,7 +35,7 @@ const tabs = [
 ] as const;
 const wideScreen = '(min-width: 1120px)';
 
-export function TaskWorkbench() {
+export function TaskWorkbench({ activity }: { activity?: AssistantActivity }) {
   const { t } = useTranslation();
   const [wide, setWide] = useState(
     () => typeof window === 'undefined' || window.matchMedia(wideScreen).matches,
@@ -99,7 +101,7 @@ export function TaskWorkbench() {
       >
         <X size={17} strokeWidth={1.6} />
       </button>
-      <AssistantProfile onLeave={dismiss} />
+      <AssistantProfile activity={activity} groups={groups} onLeave={dismiss} />
       <div
         role="tablist"
         aria-label={t('common.appName')}
@@ -193,15 +195,34 @@ export function TaskWorkbench() {
   );
 }
 
-function AssistantProfile({ onLeave }: { onLeave: () => void }) {
+function AssistantProfile({
+  activity,
+  groups,
+  onLeave,
+}: {
+  activity?: AssistantActivity;
+  groups: TaskWorkbenchGroups;
+  onLeave: () => void;
+}) {
   const { t } = useTranslation();
   const name = assistantName(useCompanyProfile());
   const connected = useContext(ServerContext)?.connection.phase === 'connected';
+  const visual = useWorkbenchAvatar(activity, groups, connected);
+  const status = t(`workbench.avatarActivity.${visual.actionKind}`, {
+    defaultValue: t(`chat.activity.${visual.actionKind}`),
+  });
   return (
     <header className="flex shrink-0 flex-col items-center px-5 pt-5 pb-9 [@media(max-height:600px)]:pb-5">
       <div className="relative size-[114px] [@media(max-height:560px)]:size-16">
         <div className="flex size-full overflow-hidden rounded-full border border-line-strong/80 bg-surface [&_.buddy-mark-media]:filter-none">
-          <BuddyMark size="fill" animated={false} showShadow={false} showAura={false} />
+          <BuddyMark
+            size="fill"
+            phase={activity?.phase ?? 'idle'}
+            actionKind={visual.actionKind}
+            clipOverride={visual.clip}
+            showShadow={false}
+            showAura={false}
+          />
         </div>
         <button
           type="button"
@@ -222,6 +243,11 @@ function AssistantProfile({ onLeave }: { onLeave: () => void }) {
       >
         {name}
       </h2>
+      {connected && (
+        <p role="status" className="mb-1 text-xs text-ink-tertiary">
+          {status}
+        </p>
+      )}
       <Link
         to="/settings?page=remote"
         className="flex items-center gap-1 text-base leading-5 text-ink-secondary hover:text-ink"

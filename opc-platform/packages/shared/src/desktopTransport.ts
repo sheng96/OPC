@@ -6,8 +6,8 @@ export const DESKTOP_INVOKE_METHOD = 'server.invoke' as const;
 export const DESKTOP_EVENT_TOPIC = 'server:event' as const;
 export const AVATAR_DESCRIPTION_LIMIT = 500;
 export type AvatarGenerationResult =
-  | ({ ok: true } & BuddyAvatarImage)
-  | { ok: false; error: 'unconfigured' | 'invalid' | 'failed' };
+  | ({ ok: true; staticFallback?: 'video_unconfigured' } & BuddyAvatarImage)
+  | { ok: false; error: 'unconfigured' | 'video_unconfigured' | 'processor_unavailable' | 'invalid' | 'failed' | 'animation_failed' | 'superseded' };
 export const DESKTOP_BUSINESS_CHANNELS = [
   'desktop:inspect',
   'desktop:show',

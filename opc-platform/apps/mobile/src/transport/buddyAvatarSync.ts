@@ -1,21 +1,34 @@
-import { buddyAvatarDataUrl, parseBuddyAvatarImage } from '@opc/shared/buddyAvatar';
+import {
+  BUDDY_AVATAR_ANIMATION_KEYS,
+  buddyAvatarAnimationSources,
+  buddyAvatarDataUrl,
+  parseBuddyAvatarImage,
+  type BuddyAvatarAnimationSources,
+} from '@opc/shared/buddyAvatar';
 import type { RemoteOpcBridge } from './remoteOpcBridge';
 
 type AvatarBridge = Pick<RemoteOpcBridge, 'call' | 'getState' | 'on' | 'subscribeState'>;
 
 export function subscribeBuddyAvatar(
   bridge: AvatarBridge,
-  setImage: (image: string | null) => void,
+  setImage: (image: string | null, animations?: BuddyAvatarAnimationSources) => void,
 ) {
   let hostId: string | null = null;
   let connectedEpoch: number | null = null;
   let latestRequest = 0;
   let currentImage: string | null = null;
+  let currentAnimations: BuddyAvatarAnimationSources | undefined;
 
-  const update = (image: string | null) => {
-    if (image === currentImage) return;
+  const update = (image: string | null, animations?: BuddyAvatarAnimationSources) => {
+    if (
+      image === currentImage &&
+      BUDDY_AVATAR_ANIMATION_KEYS.every((key) => animations?.[key] === currentAnimations?.[key])
+    )
+      return;
     currentImage = image;
-    setImage(image);
+    currentAnimations = animations;
+    if (animations) setImage(image, animations);
+    else setImage(image);
   };
 
   const refresh = async () => {
@@ -32,7 +45,7 @@ export function subscribeBuddyAvatar(
         return;
       }
       const avatar = parseBuddyAvatarImage(result);
-      if (avatar) update(buddyAvatarDataUrl(avatar));
+      if (avatar) update(buddyAvatarDataUrl(avatar), buddyAvatarAnimationSources(avatar));
     } catch {
       // 读失败时保留当前服务器的头像，下次重连或收到更新时再尝试。
     }

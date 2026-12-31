@@ -40,6 +40,15 @@
     "close": "收起任务侧栏",
     "avatar": "在对话中更换头像",
     "avatarPrompt": "请把你的头像换成",
+    "avatarActivity": {
+      "idle": "随时待命",
+      "searching": "正在搜索资料",
+      "reading_docs": "正在阅读文档",
+      "coding": "正在编写代码",
+      "image_gen": "正在生成图片",
+      "video_gen": "正在生成视频",
+      "sleeping": "休息中"
+    },
     "connected": "已连接",
     "disconnected": "未连接",
     "activity": "任务动态",

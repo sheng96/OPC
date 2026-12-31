@@ -109,7 +109,7 @@ export function AppShell() {
                   </div>
                 ) : null}
               </div>
-              {isChat ? <TaskWorkbench /> : null}
+              {isChat ? <TaskWorkbench activity={chatActivity} /> : null}
             </div>
           </div>
         </div>

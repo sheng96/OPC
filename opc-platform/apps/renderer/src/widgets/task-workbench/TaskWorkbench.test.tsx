@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { ContextType } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import type { RouterSchedule } from '@opc/shared/domain';
 import '@/shared/i18n';
+import { ServerContext } from '@/remote/ServerConnection';
 import { TaskWorkbench } from './TaskWorkbench';
 import { ScheduledTasks } from './TaskActivity';
 
@@ -65,6 +67,8 @@ it('links the pending request to its chat card and shows the completed result se
   expect(html).toContain('href="/schedules"');
   expect(html).not.toContain('切换形象');
   expect(html).toContain('data-buddy-avatar="bear"');
+  expect(html).toContain('data-buddy-clip="idle"');
+  expect(html).not.toContain('buddy-mark-static');
   expect(html).not.toContain('buddy-profile-slot');
   expect(html).not.toContain('buddy-companion');
   expect(html).toContain('href="/chat/main?message=msg%261"');
@@ -109,4 +113,22 @@ it('previews active plans in order and links to the right schedule, including es
   expect(html).not.toContain('暂停中');
   expect(html).not.toContain('已结束');
   expect(html.indexOf('每日简报')).toBeLessThan(html.indexOf('更晚'));
+});
+
+it('animates the profile and announces pending decisions when connected', () => {
+  const session = { connection: { phase: 'connected' } } as ContextType<typeof ServerContext>;
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <ServerContext.Provider value={session}>
+        <TaskWorkbench
+          activity={{ phase: 'working', toolName: 'web_search', updatedAt: Date.now() }}
+        />
+      </ServerContext.Provider>
+    </MemoryRouter>,
+  );
+  expect(html).toContain('data-buddy-clip="waiting_user"');
+  expect(html).toContain('waiting_user.webp');
+  expect(html).toContain('role="status"');
+  expect(html).toContain('等你确认');
+  expect(html).not.toContain('buddy-mark-static');
 });

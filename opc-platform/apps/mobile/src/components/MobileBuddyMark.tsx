@@ -8,6 +8,7 @@ import {
   type BuddyCrossfadeSnapshot,
 } from '@opc/shared/buddyActions';
 import type { AssistantActivityPhase } from '@opc/shared/ipc';
+import { resolveBuddyAvatarSource } from '@opc/shared/buddyAvatar';
 import codingClip from '@opc/shared/buddy/coding.webp';
 import completedClip from '@opc/shared/buddy/completed.webp';
 import errorClip from '@opc/shared/buddy/error.webp';
@@ -213,16 +214,23 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
 
   const body = (
     <>
-      {renderAura ? <span className="buddy-mark-aura" aria-hidden="true" /> : null}
+      {renderAura && !avatar ? <span className="buddy-mark-aura" aria-hidden="true" /> : null}
       {showShadow ? <span className="buddy-mark-shadow" aria-hidden="true" /> : null}
       <span
+        style={
+          avatar ? { transform: 'none', scale: '1', rotate: 'none', animation: 'none' } : undefined
+        }
         className={`buddy-mark-stage relative z-10 flex size-full items-center justify-center ${
           fill && !avatar ? 'scale-[1.12]' : ''
         }`}
       >
         {avatar ? (
           <img
-            src={avatar}
+            key={poked ? pokeCount : 0}
+            src={resolveBuddyAvatarSource(avatar, clip, isAnimated)}
+            onError={(event) => {
+              if (event.currentTarget.src !== avatar.image) event.currentTarget.src = avatar.image;
+            }}
             alt=""
             draggable={false}
             className="buddy-mark-media relative z-10 size-full rounded-full object-cover"
@@ -283,6 +291,7 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
       <button
         type="button"
         data-buddy-avatar={avatar ? 'custom' : 'bear'}
+        data-buddy-clip={isAnimated ? clip : 'static'}
         aria-label={ariaLabel}
         onClick={handleClick}
         className={`${classes} cursor-pointer rounded-full border-0 bg-transparent p-0`}
@@ -293,7 +302,12 @@ export const MobileBuddyMark = memo(function MobileBuddyMark({
   }
 
   return (
-    <span className={classes} data-buddy-avatar={avatar ? 'custom' : 'bear'} aria-hidden="true">
+    <span
+      className={classes}
+      data-buddy-avatar={avatar ? 'custom' : 'bear'}
+      data-buddy-clip={isAnimated ? clip : 'static'}
+      aria-hidden="true"
+    >
       {body}
     </span>
   );

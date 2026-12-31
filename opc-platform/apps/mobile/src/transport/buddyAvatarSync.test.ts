@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { subscribeBuddyAvatar } from './buddyAvatarSync';
 import type { ConnectionSnapshot } from './remoteOpcBridge';
+import { animatedAvatarFixture } from '../../../../packages/shared/test/fixtures/buddyAvatar';
+import { buddyAvatarAnimationSources } from '@opc/shared/buddyAvatar';
 
 const image = { mimeType: 'image/webp', base64: 'AQID' };
 const url = 'data:image/webp;base64,AQID';
@@ -62,6 +64,26 @@ it('refreshes on connect, change and reconnect, keeping the last image while off
   changed();
   await Promise.resolve();
   expect(apply).toHaveBeenLastCalledWith(null);
+});
+
+it('synchronizes complete character animations and clears them on a server change', async () => {
+  const { apply, call, connect, changed, stop } = setup();
+  await Promise.resolve();
+  const avatar = animatedAvatarFixture();
+  call.mockResolvedValue(avatar);
+  changed();
+  await Promise.resolve();
+  expect(apply).toHaveBeenLastCalledWith(
+    'data:image/png;base64,AQID',
+    buddyAvatarAnimationSources(avatar),
+  );
+  const count = apply.mock.calls.length;
+  changed();
+  await Promise.resolve();
+  expect(apply).toHaveBeenCalledTimes(count);
+  connect('connected', 2, 'other');
+  expect(apply).toHaveBeenLastCalledWith(null);
+  stop();
 });
 
 it('ignores malformed data, failed reads and results from a previous host', async () => {

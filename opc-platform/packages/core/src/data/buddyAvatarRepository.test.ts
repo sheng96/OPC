@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { BuddyAvatarRepository } from './buddyAvatarRepository';
 import { openCompanyDatabase } from './companyDatabase';
+import { animatedAvatarFixture } from '../../../shared/test/fixtures/buddyAvatar';
 
 it('keeps the latest avatar after reopening the server database', () => {
   const dir = mkdtempSync(join(tmpdir(), 'buddy-avatar-'));
@@ -21,6 +22,20 @@ it('keeps the latest avatar after reopening the server database', () => {
   } finally {
     if (db.open) db.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('saves the complete animation set atomically and preserves it after a rejected replacement', () => {
+  const db = openCompanyDatabase(':memory:');
+  try {
+    const repository = new BuddyAvatarRepository(db);
+    const avatar = animatedAvatarFixture();
+    repository.save(avatar);
+    const { error: _error, ...incomplete } = avatar.animations!;
+    expect(() => repository.save({ ...avatar, animations: incomplete } as typeof avatar)).toThrow();
+    expect(repository.get()).toEqual(avatar);
+  } finally {
+    db.close();
   }
 });
 

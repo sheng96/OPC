@@ -12,6 +12,7 @@ import {
 } from "./assistantTools";
 import type { CompanyDatabase } from "../data/companyDatabase";
 import type { NetworkClient } from "../network/networkClient";
+import { animatedAvatarFixture } from '../../../shared/test/fixtures/buddyAvatar';
 
 function database() {
   const rows = new Map<string, string>();
@@ -39,6 +40,44 @@ function response(body: unknown, status = 200): Response {
 
 describe("assistant tools", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('reports complete animation success and preserves dependency or generation failures', async () => {
+    const { db } = database();
+    const service = new AssistantToolsService(db, { fetch: vi.fn() } as unknown as NetworkClient);
+    const generator = vi.fn(async () => ({ ok: true as const, ...animatedAvatarFixture() }));
+    service.setAvatarGenerator(generator);
+    expect(await service.generateAvatar('小狐狸')).toContain('六种状态的角色动画');
+    expect(generator).toHaveBeenCalledWith('小狐狸', true, undefined);
+    service.setAvatarGenerator(async () => ({ ok: false, error: 'video_unconfigured' }));
+    expect(await service.generateAvatar('小狐狸')).toContain('图生视频模型');
+    service.setAvatarGenerator(async () => ({ ok: false, error: 'processor_unavailable' }));
+    expect(await service.generateAvatar('小狐狸')).toContain('FFmpeg');
+    service.setAvatarGenerator(async () => ({ ok: false, error: 'animation_failed' }));
+    expect(await service.generateAvatar('小狐狸')).toContain('可能已计费');
+    expect(await service.generateAvatarResult('小狐狸')).toMatchObject({ ok: false });
+    service.setAvatarGenerator(async () => ({ ok: true, base64: 'AQID', mimeType: 'image/png' }));
+    expect(await service.generateAvatarResult('小狐狸')).toMatchObject({ ok: false });
+    service.setAvatarGenerator(generator);
+    expect(await service.generateAvatarResult('小狐狸')).toMatchObject({ ok: true });
+  });
+
+  it('reports an automatic static fallback as success without claiming animation', async () => {
+    const { db } = database();
+    const service = new AssistantToolsService(db, { fetch: vi.fn() } as unknown as NetworkClient);
+    const generator = vi.fn(async () => ({
+      ok: true as const,
+      base64: 'AQID',
+      mimeType: 'image/png' as const,
+      staticFallback: 'video_unconfigured' as const,
+    }));
+    service.setAvatarGenerator(generator);
+    const result = await service.generateAvatarResult('小狐狸');
+    expect(result.ok).toBe(true);
+    expect(result.text).toContain('没有可用的图生视频模型');
+    expect(result.text).toContain('静态头像已经生成并应用成功');
+    expect(result.text).not.toContain('六种状态');
+    expect(generator).toHaveBeenCalledWith('小狐狸', true, undefined);
+  });
 
   it("only registers the configured avatar action for chat as a deferred tool", async () => {
     const { db } = database();
@@ -68,10 +107,10 @@ describe("assistant tools", () => {
         (tool) => tool.name === "set_buddy_avatar",
       ),
     ).toMatchObject({ deferred: true });
-    expect(await service.generateAvatar("  小狐狸  ")).toContain(
+    expect(await service.generateAvatar("  小狐狸  ", false)).toContain(
       "头像已经生成并应用成功",
     );
-    expect(generator).toHaveBeenCalledWith("小狐狸");
+    expect(generator).toHaveBeenCalledWith("小狐狸", false, undefined);
   });
 
   it("uses validated IANA time zones and persists the preference", () => {

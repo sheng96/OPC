@@ -40,6 +40,15 @@
     "close": "Close task sidebar",
     "avatar": "Change avatar in chat",
     "avatarPrompt": "Please change your avatar to ",
+    "avatarActivity": {
+      "idle": "Ready when you are",
+      "searching": "Searching for information",
+      "reading_docs": "Reading documents",
+      "coding": "Writing code",
+      "image_gen": "Generating an image",
+      "video_gen": "Generating a video",
+      "sleeping": "Resting"
+    },
     "connected": "Connected",
     "disconnected": "Disconnected",
     "activity": "Activity",
