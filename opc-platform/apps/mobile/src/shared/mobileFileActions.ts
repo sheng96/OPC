@@ -98,24 +98,7 @@ export interface FileDownloadInput {
   fileName: string;
 }
 
-export type FileDownloadResult = 'saved' | 'started' | 'cancelled' | 'failed';
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result !== 'string' || !result.includes(',')) {
-        reject(new Error('invalid_file_content'));
-        return;
-      }
-      resolve(result.slice(result.indexOf(',') + 1));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('file_read_failed'));
-    reader.onabort = () => reject(new Error('file_read_aborted'));
-    reader.readAsDataURL(blob);
-  });
-}
+export type FileDownloadResult = 'downloads' | 'saved' | 'started' | 'cancelled' | 'failed';
 
 /** Android 必须等待系统保存结果，网页中的链接点击无法证明 WebView 已下载文件。 */
 export async function triggerFileDownload(input: FileDownloadInput): Promise<FileDownloadResult> {
@@ -144,13 +127,14 @@ export async function triggerFileDownload(input: FileDownloadInput): Promise<Fil
           blob = await response.blob();
         }
         result = await saveNativeFile({
-          dataBase64: await blobToBase64(blob),
+          blob,
           mimeType: input.mimeType || blob.type,
           fileName: safeName,
         });
       }
       if (result.cancelled) return 'cancelled';
-      return result.ok ? 'saved' : 'failed';
+      if (!result.ok) return 'failed';
+      return result.destination === 'downloads' ? 'downloads' : 'saved';
     } catch {
       return 'failed';
     }

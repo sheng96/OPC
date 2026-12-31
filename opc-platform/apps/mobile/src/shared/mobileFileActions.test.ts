@@ -7,24 +7,9 @@ vi.mock('../native/fileSave', () => ({
   supportsNativeFileSave: vi.fn(),
 }));
 
-class TestFileReader {
-  result: string | null = null;
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onabort: (() => void) | null = null;
-
-  readAsDataURL(blob: Blob) {
-    void blob.arrayBuffer().then((bytes) => {
-      this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;
-      this.onload?.();
-    });
-  }
-}
-
 beforeEach(() => {
   vi.mocked(supportsNativeFileSave).mockReturnValue(true);
   vi.mocked(saveNativeFile).mockResolvedValue({ ok: true });
-  vi.stubGlobal('FileReader', TestFileReader);
 });
 
 afterEach(() => {
@@ -72,6 +57,9 @@ describe('Android file saving', () => {
   });
 
   it.each([
+    [{ ok: true, destination: 'downloads' }, 'downloads'],
+    [{ ok: true, destination: 'selected' }, 'saved'],
+    [{ ok: false, destination: 'downloads' }, 'failed'],
     [{ ok: false, cancelled: true }, 'cancelled'],
     [{ ok: false, error: 'http_404' }, 'failed'],
     [{ ok: false, error: 'no_space' }, 'failed'],
@@ -102,7 +90,7 @@ describe('Android file saving', () => {
       const blob = new Blob([bytes], { type: mimeType });
       expect(await triggerFileDownload({ blob, fileName: '文件' })).toBe('saved');
       expect(saveNativeFile).toHaveBeenCalledWith({
-        dataBase64: 'AP8BgA==',
+        blob,
         mimeType,
         fileName: '文件',
       });
@@ -118,16 +106,20 @@ describe('Android file saving', () => {
       }),
     ).toBe('saved');
     expect(saveNativeFile).toHaveBeenLastCalledWith({
-      dataBase64: Buffer.from('你好').toString('base64'),
+      blob: expect.any(Blob),
       mimeType: 'text/markdown',
       fileName: '笔记.md',
     });
+    const first = vi.mocked(saveNativeFile).mock.calls[0]![0];
+    expect('blob' in first && (await first.blob.text())).toBe('你好');
     expect(await triggerFileDownload({ text: '', fileName: '' })).toBe('saved');
     expect(saveNativeFile).toHaveBeenLastCalledWith({
-      dataBase64: '',
+      blob: expect.any(Blob),
       mimeType: 'text/plain;charset=utf-8',
       fileName: 'download',
     });
+    const empty = vi.mocked(saveNativeFile).mock.calls[1]![0];
+    expect('blob' in empty && empty.blob.size).toBe(0);
   });
 
   it.each(['blob:https://localhost/cached-file', 'data:image/png;base64,AA=='])(
@@ -140,10 +132,12 @@ describe('Android file saving', () => {
       expect(await triggerFileDownload({ url, fileName: 'photo.png' })).toBe('saved');
       expect(fetch).toHaveBeenCalledWith(url);
       expect(saveNativeFile).toHaveBeenCalledWith({
-        dataBase64: Buffer.from('cached').toString('base64'),
+        blob: expect.any(Blob),
         mimeType: 'image/png',
         fileName: 'photo.png',
       });
+      const cached = vi.mocked(saveNativeFile).mock.calls[0]![0];
+      expect('blob' in cached && (await cached.blob.text())).toBe('cached');
     },
   );
 
@@ -159,18 +153,6 @@ describe('Android file saving', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('revoked Blob')));
     expect(await triggerFileDownload({ url: 'blob:expired', fileName: 'file' })).toBe('failed');
     expect(saveNativeFile).not.toHaveBeenCalled();
-  });
-
-  it('reports FileReader failures', async () => {
-    vi.stubGlobal(
-      'FileReader',
-      class extends TestFileReader {
-        override readAsDataURL() {
-          this.onerror?.();
-        }
-      },
-    );
-    expect(await triggerFileDownload({ text: 'text', fileName: 'file' })).toBe('failed');
   });
 });
 

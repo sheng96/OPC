@@ -16,6 +16,9 @@ export function useMobileFileDownload(showToast: (message: string) => void) {
       try {
         const result = await action();
         switch (result) {
+          case 'downloads':
+            showToast(t('已保存到系统「下载」目录', 'Saved to the Downloads folder'));
+            break;
           case 'saved':
             showToast(t('已保存到所选位置', 'Saved to the selected location'));
             break;
