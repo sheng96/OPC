@@ -180,6 +180,8 @@ jobs:
             opc-platform/release/remote-desktop/*.zip
             opc-platform/release/remote-desktop/*.exe
             opc-platform/release/remote-desktop/*.AppImage
+            opc-platform/release/remote-desktop/*.deb
+            opc-platform/release/remote-desktop/*.rpm
             opc-platform/release/remote-desktop/*.blockmap
             opc-platform/release/remote-desktop/*.yml
           if-no-files-found: error

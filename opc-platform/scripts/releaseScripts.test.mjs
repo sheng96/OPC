@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,13 @@ import { verifyUnpackedDirectory } from './verify-packaged-assets.mjs';
 import { createPackage } from '@electron/asar';
 
 const tempDirs = [];
+
+it('发布流程上传 Linux 构建所生成的全部安装包格式', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/release-desktop.yml', import.meta.url), 'utf8');
+  for (const extension of ['AppImage', 'deb', 'rpm']) {
+    expect(workflow).toContain('opc-platform/release/remote-desktop/*.' + extension);
+  }
+});
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
