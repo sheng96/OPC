@@ -32,6 +32,7 @@ import type { ChatService } from '../chat/chatService';
 import {
   CHAT_MEDIA_ORIGIN,
   readChatMediaDataUrl,
+  readChatMediaThumbnail,
   registerArtifactMedia,
   registerLocalMediaFile,
   registerRemoteMedia,
@@ -416,13 +417,31 @@ export class CoreRpcRouter {
         return cancelled;
       }
 
-      case 'chatMedia.register': {
+      case "chatMedia.register": {
         const reg = await this.registerChatMedia(p);
         if (!reg.ok) return { ok: false, error: reg.error };
+        if (p.thumbnail === true) {
+          if (p.kind !== "video")
+            return { ok: false, error: "仅视频支持封面提取" };
+          try {
+            return {
+              ok: true,
+              thumbnailDataUrl: await readChatMediaThumbnail(reg.token),
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              error: error instanceof Error ? error.message : "封面生成失败",
+            };
+          }
+        }
         return {
           ok: true,
           token: reg.token,
-          url: this.deps.signRemoteAssetPath(`/api/media/${encodeURIComponent(reg.token)}`, ctx.deviceId),
+          url: this.deps.signRemoteAssetPath(
+            `/api/media/${encodeURIComponent(reg.token)}`,
+            ctx.deviceId,
+          ),
         };
       }
 

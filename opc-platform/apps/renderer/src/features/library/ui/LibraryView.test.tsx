@@ -12,6 +12,7 @@ import { LibraryView } from './LibraryView';
 const TEST_CACHE_KEYS = [
   'image:artifact:task-1:output/cover.png',
   'video:artifact:task-1:output/demo.mp4',
+  'thumbnail:video:artifact:task-1:output/demo.mp4',
   'audio:artifact:task-1:output/voice.mp3',
 ];
 
@@ -132,8 +133,10 @@ describe('Desktop LibraryView & NavRail integration', () => {
 
   it('renders the media tile grid when initialTab="media" with resolved thumbnails', () => {
     mediaUrlCache.set('image:artifact:task-1:output/cover.png', 'opc-media://asset/cover-token');
-    mediaUrlCache.set('video:artifact:task-1:output/demo.mp4', 'opc-media://asset/video-token');
-
+    mediaUrlCache.set(
+      'thumbnail:video:artifact:task-1:output/demo.mp4',
+      'data:image/jpeg;base64,/9j/2Q==',
+    );
     const zh = i18n.cloneInstance({ lng: 'zh-CN' });
     const html = renderToStaticMarkup(
       <I18nextProvider i18n={zh}>
@@ -149,8 +152,9 @@ describe('Desktop LibraryView & NavRail integration', () => {
     expect(html).toContain('aria-label="删除 cover.png"');
     expect(html).toContain('src="opc-media://asset/cover-token"');
     expect(html).toContain('aria-label="预览视频内容 demo.mp4"');
-    expect(html).toContain('<video src="opc-media://asset/video-token"');
-
+    expect(html).toContain('<img src="data:image/jpeg;base64,/9j/2Q=="');
+    expect(html).not.toContain('<video');
+    expect(html).toContain('loading="lazy"');
     const en = i18n.cloneInstance({ lng: 'en-US' });
     const enHtml = renderToStaticMarkup(
       <I18nextProvider i18n={en}>

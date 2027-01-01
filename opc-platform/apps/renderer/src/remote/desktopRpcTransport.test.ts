@@ -27,10 +27,28 @@ describe('DesktopRpcTransport media', () => {
     await rpc.invoke(IPC.chat.getMessages, 'c', ['m']);
     expect(call).toHaveBeenLastCalledWith('chat.getMessages', { conversationId: 'c', messageIds: ['m'] });
   });
-  it('does not request a video thumbnail over the relay', async () => {
+  it('通过中继读取小封面，不下载原始视频', async () => {
     const { rpc, call } = createTransport(null);
-    expect(await rpc.invoke(IPC.chatMedia.register, { kind: 'video' }, { thumbnail: true })).toEqual({ ok: false });
-    expect(call).not.toHaveBeenCalled();
+    call.mockResolvedValueOnce({
+      ok: true,
+      thumbnailDataUrl: 'data:image/jpeg;base64,/9j/2Q==',
+    } as never);
+    expect(
+      await rpc.invoke(IPC.chatMedia.register, { kind: 'video' }, { thumbnail: true }),
+    ).toEqual({ ok: true, url: 'data:image/jpeg;base64,/9j/2Q==' });
+    expect(call).toHaveBeenCalledExactlyOnceWith(
+      'chatMedia.register',
+      { kind: 'video', thumbnail: true },
+      { timeoutMs: 35_000, connectionEpoch: 1 },
+    );
+  });
+
+  it('旧服务端没有封面能力时保留占位，不把视频地址当作图片', async () => {
+    const { rpc, call } = createTransport('https://server.test');
+    expect(
+      await rpc.invoke(IPC.chatMedia.register, { kind: 'video' }, { thumbnail: true }),
+    ).toMatchObject({ ok: false });
+    expect(call).toHaveBeenCalledTimes(1);
   });
 
   it('passes a signed direct URL to the player', async () => {
@@ -40,7 +58,9 @@ describe('DesktopRpcTransport media', () => {
     expect(call).toHaveBeenCalledTimes(1);
   });
 
-  it.each([null, 'https://server.test'])('reads a video Blob when direct playback is unavailable (%s)', async (httpBaseUrl) => {
+  it.each([null, 'https://server.test'])(
+    'reads a video Blob when direct playback is unavailable (%s)',
+    async (httpBaseUrl) => {
     const { rpc, call } = createTransport(httpBaseUrl);
     const signal = new AbortController().signal;
     const { blob } = await rpc.invoke<{ ok: boolean; blob: Blob }>(
@@ -51,5 +71,6 @@ describe('DesktopRpcTransport media', () => {
     expect(call).toHaveBeenLastCalledWith(
       'chatMedia.read', { token: 'video-token', offset: 0 }, { connectionEpoch: 1, timeoutMs: 35_000 },
     );
-  });
+  },
+  );
 });

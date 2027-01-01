@@ -3790,6 +3790,8 @@
       "previewAria": "Preview {{kind}} {{title}}",
       "loading": "Loading media…",
       "loadFailed": "Failed to load media. Retry",
+      "downloadProgress": "Downloading {{loaded}} / {{total}}",
+      "cancelLoading": "Cancel loading",
       "pinned": "Pinned",
       "closePreview": "Close media preview",
       "playVideo": "Play video",

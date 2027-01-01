@@ -1314,6 +1314,7 @@ export interface ChatMediaBridge {
     thumbnail?: boolean;
     preferBlob?: boolean;
     signal?: AbortSignal;
+    onProgress?: (progress: { loadedBytes: number; totalBytes: number }) => void;
   }): Promise<{ ok: boolean; url?: string; blob?: Blob; error?: string }>;
 }
 

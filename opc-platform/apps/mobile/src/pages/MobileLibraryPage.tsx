@@ -1,3 +1,4 @@
+import { useMediaVisibility } from '../shared/useMediaVisibility';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
@@ -275,9 +276,10 @@ function LibraryMediaTile({
 }) {
   const { bridge, connection } = useRemote();
   const { isEn, t } = useMobileI18n();
-  const { src, failed, handleMediaError } = useRemoteMediaSource({
-    enabled: autoLoad && (item.kind === 'image' || (item.kind === 'video' && Boolean(connection.activeEndpoint?.httpBaseUrl))),
-    thumbnail: item.kind === 'video',
+  const { ref, visible } = useMediaVisibility<HTMLButtonElement>();
+  const { src, failed, handleMediaError, retryLoad } = useRemoteMediaSource({
+    enabled: autoLoad && visible && item.kind !== "audio",
+    thumbnail: item.kind === "video",
     cacheKey: item.cacheKey,
     kind: item.kind,
     url: item.url,
@@ -291,101 +293,117 @@ function LibraryMediaTile({
   });
 
   const mediaTypeLabel =
-    item.kind === 'video'
+    item.kind === "video"
       ? isEn
-        ? 'video'
-        : '视频'
-      : item.kind === 'audio'
+        ? "video"
+        : "视频"
+      : item.kind === "audio"
         ? isEn
-          ? 'audio'
-          : '音频'
+          ? "audio"
+          : "音频"
         : isEn
-          ? 'image'
-          : '图片';
+          ? "image"
+          : "图片";
 
   return (
-    <button
-      type="button"
-      aria-label={t(`预览${mediaTypeLabel} ${item.title}`, `Preview ${mediaTypeLabel} ${item.title}`)}
-      aria-pressed={selectMode ? selected : undefined}
-      onClick={() => {
-        void hapticTap('light');
-        if (selectMode) onToggleSelect();
-        else onSelect();
-      }}
-      className={`relative aspect-square w-full overflow-hidden rounded-[20px] bg-[var(--m-surface-muted)] text-left transition active:scale-[0.97] ${
-        selectMode && selected ? 'ring-2 ring-[var(--m-accent)]' : ''
-      }`}
-    >
-      {item.kind === 'audio' ? (
-        <div className="flex size-full flex-col items-center justify-center gap-2 bg-[var(--m-surface-muted)] px-2.5 text-center">
-          <div className="flex size-10 items-center justify-center rounded-full bg-[var(--m-surface)] text-[var(--m-ink)] shadow-[var(--m-shadow-card)]">
-            <Volume2 size={18} />
+    <div className="relative">
+      <button
+        ref={ref}
+        type="button"
+        aria-label={t(
+          `预览${mediaTypeLabel} ${item.title}`,
+          `Preview ${mediaTypeLabel} ${item.title}`,
+        )}
+        aria-pressed={selectMode ? selected : undefined}
+        onClick={() => {
+          void hapticTap("light");
+          if (selectMode) onToggleSelect();
+          else onSelect();
+        }}
+        className={`relative aspect-square w-full overflow-hidden rounded-[20px] bg-[var(--m-surface-muted)] text-left transition active:scale-[0.97] ${
+          selectMode && selected ? "ring-2 ring-[var(--m-accent)]" : ""
+        }`}
+      >
+        {item.kind === "audio" ? (
+          <div className="flex size-full flex-col items-center justify-center gap-2 bg-[var(--m-surface-muted)] px-2.5 text-center">
+            <div className="flex size-10 items-center justify-center rounded-full bg-[var(--m-surface)] text-[var(--m-ink)] shadow-[var(--m-shadow-card)]">
+              <Volume2 size={18} />
+            </div>
+            <span className="line-clamp-2 w-full text-[11px] font-medium text-[var(--m-ink-secondary)]">
+              {item.title}
+            </span>
           </div>
-          <span className="line-clamp-2 w-full text-[11px] font-medium text-[var(--m-ink-secondary)]">
-            {item.title}
-          </span>
-        </div>
-      ) : !src || failed ? (
-        <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-[var(--m-surface-muted)] px-2 text-center text-[var(--m-ink-tertiary)]">
-          {item.kind === 'video' ? (
-            <Play size={24} fill="currentColor" className="opacity-70" />
-          ) : (
-            <ImageIcon size={22} strokeWidth={1.7} className="opacity-70" />
-          )}
-        </div>
-      ) : item.kind === 'video' ? (
-        <>
-          <video
+        ) : !src || failed ? (
+          <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-[var(--m-surface-muted)] px-2 text-center text-[var(--m-ink-tertiary)]">
+            {item.kind === "video" ? (
+              <Play size={24} fill="currentColor" className="opacity-70" />
+            ) : (
+              <ImageIcon size={22} strokeWidth={1.7} className="opacity-70" />
+            )}
+          </div>
+        ) : item.kind === "video" ? (
+          <>
+            <img
+              src={src}
+              alt={item.title}
+              loading="lazy"
+              decoding="async"
+              onError={handleMediaError}
+              className="size-full bg-black object-cover"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+            >
+              <Play
+                size={28}
+                fill="white"
+                className="translate-x-0.5 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
+              />
+            </span>
+          </>
+        ) : (
+          <img
             src={src}
-            preload="metadata"
-            muted
-            playsInline
+            alt={item.title}
             onError={handleMediaError}
-            className="size-full bg-black object-cover"
+            className="size-full object-cover"
           />
+        )}
+
+        {pinned ? (
+          <span
+            aria-label={t("已置顶", "Pinned")}
+            className="pointer-events-none absolute top-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs"
+          >
+            <Pin size={12} />
+          </span>
+        ) : null}
+
+        {selectMode ? (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+            className={`pointer-events-none absolute top-2 left-2 inline-flex size-6 items-center justify-center rounded-full border transition ${
+              selected
+                ? "border-[var(--m-accent)] bg-[var(--m-accent)] text-white shadow-[var(--m-shadow-card)]"
+                : "border-white/75 bg-black/40 text-transparent backdrop-blur-xs"
+            }`}
           >
-            <Play
-              size={28}
-              fill="white"
-              className="translate-x-0.5 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
-            />
+            <Check size={13} strokeWidth={2.6} />
           </span>
-        </>
-      ) : (
-        <img
-          src={src}
-          alt={item.title}
-          onError={handleMediaError}
-          className="size-full object-cover"
-        />
-      )}
-
-      {pinned ? (
-        <span
-          aria-label={t('已置顶', 'Pinned')}
-          className="pointer-events-none absolute top-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs"
+        ) : null}
+      </button>
+      {failed && item.kind === "video" && !selectMode ? (
+        <button
+          type="button"
+          onClick={retryLoad}
+          aria-label={t("重新加载封面", "Reload cover")}
+          className="absolute right-2 bottom-2 rounded-full bg-[var(--m-surface)] p-2 text-[var(--m-ink)]"
         >
-          <Pin size={12} />
-        </span>
+          <RefreshCw size={14} />
+        </button>
       ) : null}
-
-      {selectMode ? (
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute top-2 left-2 inline-flex size-6 items-center justify-center rounded-full border transition ${
-            selected
-              ? 'border-[var(--m-accent)] bg-[var(--m-accent)] text-white shadow-[var(--m-shadow-card)]'
-              : 'border-white/75 bg-black/40 text-transparent backdrop-blur-xs'
-          }`}
-        >
-          <Check size={13} strokeWidth={2.6} />
-        </span>
-      ) : null}
-    </button>
+    </div>
   );
 }
 

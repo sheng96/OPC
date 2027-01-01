@@ -9,8 +9,39 @@ function makeBridge() {
   return { call, getState: vi.fn().mockReturnValue({ connectionEpoch: 5 }) };
 }
 
-describe('readMediaBlob', () => {
-  it('assembles consecutive parts into a Blob with the media MIME type', async () => {
+describe("readMediaBlob", () => {
+  it("分段读取报告进度，整体超时或取消会结束等待", async () => {
+    const bridge = makeBridge();
+    const progress = vi.fn();
+    bridge.call.mockResolvedValue({
+      ok: true,
+      offset: 0,
+      totalBytes: 2,
+      dataUrl: dataUrl(Buffer.from("ab")),
+    });
+    await readMediaBlob(
+      bridge,
+      "progress",
+      "video",
+      new AbortController().signal,
+      { onProgress: progress },
+    );
+    expect(progress).toHaveBeenLastCalledWith({
+      loadedBytes: 2,
+      totalBytes: 2,
+    });
+    bridge.call.mockImplementation(() => new Promise(() => undefined));
+    await expect(
+      readMediaBlob(bridge, "timeout", "video", new AbortController().signal, {
+        timeoutMs: 10,
+      }),
+    ).rejects.toThrow("超时");
+    const controller = new AbortController();
+    const pending = readMediaBlob(bridge, "cancel", "video", controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toHaveProperty("name", "AbortError");
+  });
+  it("assembles consecutive parts into a Blob with the media MIME type", async () => {
     const bridge = makeBridge();
     const first = Buffer.alloc(MEDIA_CHUNK_BYTES, 2);
     const last = Buffer.from([8, 3]);
@@ -27,7 +58,7 @@ describe('readMediaBlob', () => {
     );
   });
 
-  it('accepts a legacy server response without range metadata', async () => {
+  it("accepts a legacy server response without range metadata", async () => {
     const bridge = makeBridge();
     bridge.call.mockResolvedValue({ ok: true, dataUrl: dataUrl(Buffer.from('video')) });
     const blob = await readMediaBlob(bridge, 'legacy', 'video', new AbortController().signal);
@@ -35,7 +66,7 @@ describe('readMediaBlob', () => {
     expect(bridge.call).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects inconsistent offsets, lengths, and media types', async () => {
+  it("rejects inconsistent offsets, lengths, and media types", async () => {
     const bridge = makeBridge();
     const data = dataUrl(Buffer.alloc(5));
     const signal = new AbortController().signal;
@@ -50,7 +81,7 @@ describe('readMediaBlob', () => {
     expect(bridge.call).toHaveBeenCalledTimes(3);
   });
 
-  it('stops issuing requests when the preview closes during a read', async () => {
+  it("stops issuing requests when the preview closes during a read", async () => {
     const bridge = makeBridge();
     const controller = new AbortController();
     bridge.call.mockImplementation(async () => {

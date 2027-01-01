@@ -9,6 +9,12 @@ import {
 } from './mediaUrlCache';
 import { deleteDiskMedia, readDiskMedia, writeDiskMedia } from './mediaDiskCache';
 import { createChatMediaQueue } from './chatMediaQueue';
+import {
+  mediaUrlExpiresAt,
+  runMediaRequest,
+  type MediaLoadProgress,
+} from "@opc/shared/mediaLoading";
+import { createMediaRequestQueue } from "@opc/shared/mediaRequestQueue";
 
 export type RemoteMediaKind = 'image' | 'video' | 'audio';
 
@@ -35,9 +41,14 @@ const MAX_BLOB_FETCH_BYTES = 25 * 1024 * 1024;
 const MAX_PERSIST_BYTES = 8 * 1024 * 1024;
 type ChatMediaResult = { blob: Blob } | { url: string };
 const requestChatMedia = createChatMediaQueue<ChatMediaResult>();
+const requestThumbnail = createMediaRequestQueue<string>(2);
 class MediaTooLargeError extends Error {}
 
-async function fetchMediaBlob(url: string, signal: AbortSignal): Promise<Blob> {
+async function fetchMediaBlob(
+  url: string,
+  signal: AbortSignal,
+  onProgress?: (progress: MediaLoadProgress) => void,
+): Promise<Blob> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal.aborted) abort();
@@ -50,6 +61,8 @@ async function fetchMediaBlob(url: string, signal: AbortSignal): Promise<Blob> {
       abort();
       throw new MediaTooLargeError('媒体超过自动加载大小上限');
     }
+    const declaredLength = Number(response.headers.get('content-length'));
+    const totalBytes = Number.isSafeInteger(declaredLength) && declaredLength > 0 ? declaredLength : 0;
     const reader = response.body.getReader();
     const chunks: BlobPart[] = [];
     let count = 0;
@@ -63,6 +76,7 @@ async function fetchMediaBlob(url: string, signal: AbortSignal): Promise<Blob> {
           throw new MediaTooLargeError('媒体超过自动加载大小上限');
         }
         chunks.push(value.slice());
+        onProgress?.({ loadedBytes: count, totalBytes });
       }
     } finally {
       reader.releaseLock();
@@ -121,7 +135,13 @@ export function useRemoteMediaSource({
   const hostId = transport?.host?.hostId;
   const epoch = transport?.connectionEpoch;
   const httpBase = transport?.activeEndpoint?.httpBaseUrl;
-  const cacheKey = chatMedia && sourceKey ? JSON.stringify(['chat', hostId, sourceKey]) : sourceKey;
+  const cacheKey =
+    sourceKey &&
+    (thumbnail
+      ? JSON.stringify(["thumbnail", hostId, sourceKey])
+      : chatMedia
+        ? JSON.stringify(["chat", hostId, sourceKey])
+        : sourceKey);
   const loadedKeyRef = useRef<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [src, setSrc] = useState<string | null>(() =>
@@ -129,7 +149,14 @@ export function useRemoteMediaSource({
   );
   const [failed, setFailed] = useState(false);
   const [mediaError, setMediaError] = useState<string>();
-  const [retryState, setRetryState] = useState<{ key: string | null; step: number; attempt?: number }>({
+  const [progress, setProgress] = useState<MediaLoadProgress | null>(null);
+  const [sourceStateKey, setSourceStateKey] = useState(cacheKey);
+  const errorAttempt = useRef("");
+  const [retryState, setRetryState] = useState<{
+    key: string | null;
+    step: number;
+    attempt?: number;
+  }>({
     key: null,
     step: 0,
   });
@@ -149,6 +176,7 @@ export function useRemoteMediaSource({
   useEffect(() => revokeOwnedBlob, [revokeOwnedBlob]);
 
   useEffect(() => {
+    setSourceStateKey(cacheKey);
     if (!enabled || !cacheKey || !kind) {
       loadedKeyRef.current = null;
       setLoadedKey(null);
@@ -196,6 +224,7 @@ export function useRemoteMediaSource({
     let active = true;
     setFailed(false);
     setMediaError(undefined);
+    setProgress(null);
 
     const params: Record<string, unknown> = { kind };
     if (url) {
@@ -207,6 +236,53 @@ export function useRemoteMediaSource({
     } else if (taskId && relPath) {
       params.taskId = taskId;
       params.relPath = relPath;
+    }
+
+    if (thumbnail) {
+      const request = requestThumbnail(
+        JSON.stringify([cacheKey, epoch, retryStep, retryAttempt]),
+        (signal) =>
+          runMediaRequest(
+            async () => {
+              const result = await bridge.call<{
+                ok: boolean;
+                thumbnailDataUrl?: string;
+                error?: string;
+              }>(
+                "chatMedia.register",
+                { ...params, thumbnail: true },
+                { timeoutMs: 35_000, connectionEpoch: epoch },
+              );
+              if (
+                !result.ok ||
+                !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(
+                  result.thumbnailDataUrl ?? "",
+                )
+              ) {
+                throw new Error(result.error || "服务端暂时无法提供视频封面");
+              }
+              return result.thumbnailDataUrl!;
+            },
+            signal,
+            40_000,
+          ),
+      );
+      void request.promise
+        .then((value) => {
+        if (!active) return;
+          setCachedMediaUrl(cacheKey, value, 5 * 60_000);
+          setSrc(value);
+          setFailed(false);
+        })
+        .catch((error) => {
+          if (active) {
+            setFailed(true);
+            setMediaError(
+              error instanceof Error ? error.message : "封面生成失败",
+            );
+          }
+        });
+      return () => { active = false; request.release(); };
     }
 
     if (chatMedia) {
@@ -280,17 +356,41 @@ export function useRemoteMediaSource({
       setSrc(blobUrlRef.current);
       setFailed(false);
     };
-    const tryRpcFallback = async (registeredToken?: string, httpFallbackUrl?: string): Promise<boolean> => {
+    const tryRpcFallback = async (
+      registeredToken?: string,
+      httpFallbackUrl?: string,
+    ): Promise<boolean> => {
       if (thumbnail) return false;
-      if (kind !== 'image' && registeredToken) {
+      if (kind !== "image" && registeredToken) {
         try {
+          const reportProgress = (value: MediaLoadProgress) => {
+            if (active) setProgress(value);
+          };
           // Android WebView 有时无法用播放器直接读取签名 HTTP 链接。
           const blob = httpFallbackUrl
-            ? await fetchMediaBlob(httpFallbackUrl, controller.signal).catch(() => {
-                controller.signal.throwIfAborted();
-                return readMediaBlob(bridge, registeredToken, kind, controller.signal);
-              })
-            : await readMediaBlob(bridge, registeredToken, kind, controller.signal);
+            ? await fetchMediaBlob(httpFallbackUrl, controller.signal, reportProgress).catch(
+                () => {
+                  controller.signal.throwIfAborted();
+                  return readMediaBlob(
+                    bridge,
+                    registeredToken,
+                    kind,
+                    controller.signal,
+                    {
+                      onProgress: reportProgress,
+                    },
+                  );
+                },
+              )
+            : await readMediaBlob(
+                bridge,
+                registeredToken,
+                kind,
+                controller.signal,
+                {
+                  onProgress: reportProgress,
+                },
+              );
           if (active) showBlob(blob);
           return true;
         } catch (error) {
@@ -323,8 +423,8 @@ export function useRemoteMediaSource({
           return true;
         }
       } catch {
-        if (!active) return true;
-      }
+          if (!active) return true;
+        }
 
       // 某些工作区图片未登记为任务产物，保留原有读取方式。
       if (kind === 'image' && taskId && relPath) {
@@ -393,10 +493,11 @@ export function useRemoteMediaSource({
       }
       try {
         const forceRpcOrBlob = retryStep >= 2;
-        const reg = await bridge.call<{ ok: boolean; token?: string; url?: string }>(
-          'chatMedia.register',
-          params,
-        );
+        const reg = await bridge.call<{
+          ok: boolean;
+          token?: string;
+          url?: string;
+        }>("chatMedia.register", params);
         if (!active) return;
 
         const hasHttpBase = Boolean(bridge.getState().activeEndpoint?.httpBaseUrl);
@@ -425,7 +526,15 @@ export function useRemoteMediaSource({
       }
     };
 
-    void load();
+    void runMediaRequest(() => load(), controller.signal, 125_000).catch(
+      (error) => {
+        if (!active) return;
+        setFailed(true);
+        setMediaError(error instanceof Error ? error.message : "媒体加载失败");
+        active = false;
+        controller.abort();
+      },
+    );
 
     return () => {
       active = false;
@@ -456,9 +565,40 @@ export function useRemoteMediaSource({
     url,
   ]);
 
+  useEffect(() => {
+    if (!enabled || chatMedia || !src || !cacheKey) return;
+    const expiresAt = mediaUrlExpiresAt(src);
+    if (!Number.isFinite(expiresAt)) return;
+    const expire = () => {
+      if (Date.now() < expiresAt) return;
+      deleteCachedMediaUrl(cacheKey);
+      loadedKeyRef.current = null;
+      setSrc(null);
+      setFailed(false);
+      setRetryState((previous) => ({
+        key: cacheKey,
+        step: 0,
+        attempt: (previous.attempt ?? 0) + 1,
+      }));
+    };
+    const timer = setTimeout(expire, Math.max(0, expiresAt - Date.now()));
+    window.addEventListener("focus", expire);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", expire);
+    };
+  }, [cacheKey, chatMedia, enabled, src]);
+
   const handleMediaError = useCallback(() => {
+    const attempt = JSON.stringify([cacheKey, retryStep, retryAttempt]);
+    if (errorAttempt.current === attempt) return;
+    errorAttempt.current = attempt;
     if (thumbnail) {
-      setFailed(true);
+      if (retryStep === 0 && cacheKey) {
+        deleteCachedMediaUrl(cacheKey);
+        setSrc(null);
+        setRetryState({ key: cacheKey, step: 1 });
+      } else setFailed(true);
       return;
     }
     if (!cacheKey) {
@@ -472,7 +612,13 @@ export function useRemoteMediaSource({
     revokeOwnedBlob();
 
     // If URL was from cache, step 1 refreshes signed URL; if already fresh HTTP, jump straight to step 2 (RPC/Blob).
-    const nextStep = fromCacheRef.current && retryStep === 0 ? 1 : retryStep < 2 ? 2 : 3;
+    const nextStep = chatMedia
+      ? fromCacheRef.current && retryStep === 0
+        ? 1
+        : retryStep < 2
+          ? 2
+          : 3
+      : retryStep + 1;
     fromCacheRef.current = false;
 
     if (nextStep <= 2) {
@@ -482,10 +628,19 @@ export function useRemoteMediaSource({
       return;
     }
     setFailed(true);
-  }, [cacheKey, retryStep, revokeOwnedBlob, thumbnail]);
+    setMediaError("媒体加载失败或格式不受支持，请重试或下载后打开");
+  }, [
+    cacheKey,
+    chatMedia,
+    retryAttempt,
+    retryStep,
+    revokeOwnedBlob,
+    thumbnail,
+  ]);
 
   const retryLoad = useCallback(() => {
     if (!cacheKey) return;
+    errorAttempt.current = "";
     loadedKeyRef.current = null;
     setLoadedKey(null);
     deleteCachedMediaUrl(cacheKey);
@@ -496,10 +651,22 @@ export function useRemoteMediaSource({
     setFailed(false);
     setRetryState((prev) => ({
       key: cacheKey,
-      step: mediaError && kind === 'image' ? 1 : 0,
+      step: mediaError && kind === "image" ? 1 : 0,
       attempt: (prev.attempt ?? 0) + 1,
     }));
   }, [cacheKey, kind, mediaError, revokeOwnedBlob]);
 
-  return { src: enabled && (!chatMedia || loadedKey === cacheKey) ? src : null, failed, mediaError, handleMediaError, retryLoad };
+  return {
+    src:
+      enabled &&
+      sourceStateKey === cacheKey &&
+      (!chatMedia || loadedKey === cacheKey)
+        ? src
+        : null,
+    failed,
+    mediaError,
+    progress,
+    handleMediaError,
+    retryLoad,
+  };
 }

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   Download,
   Loader2,
@@ -12,21 +19,24 @@ import {
   Volume2,
   VolumeX,
   X,
-} from 'lucide-react';
-import { useRemote } from '../app/RemoteContext';
-import { hapticTap } from '../native/androidBridge';
+} from "lucide-react";
+import { useRemote } from "../app/RemoteContext";
+import { hapticTap } from "../native/androidBridge";
 import {
   formatMediaDuration,
   shareOrCopyItem,
   triggerFileDownload,
-} from './mobileFileActions';
-import { useMobileI18n } from './mobileI18n';
-import { useMobileFileDownload } from './useMobileFileDownload';
-import { useRemoteMediaSource } from './useRemoteMedia';
+} from "./mobileFileActions";
+import { useMobileI18n } from "./mobileI18n";
+import { useMobileFileDownload } from "./useMobileFileDownload";
+import { useRemoteMediaSource } from "./useRemoteMedia";
+import { watchMediaPlayback } from "@opc/shared/mediaPlayback";
+import { formatFileSize } from "@opc/shared/fileIcons";
+import { downloadRemoteFile } from "./downloadRemoteFile";
 
 export interface MobileMediaPreviewItem {
   key: string;
-  kind: 'image' | 'video' | 'audio';
+  kind: "image" | "video" | "audio";
   title: string;
   subtitle?: string;
   cacheKey: string;
@@ -57,6 +67,9 @@ export function MobileMediaPreviewDialog({
   const { t } = useMobileI18n();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackRef = useRef({ key: "", time: 0, playing: false });
+  const [buffering, setBuffering] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const titleId = useId();
 
@@ -69,10 +82,10 @@ export function MobileMediaPreviewDialog({
 
   const showToast = useCallback((message: string) => {
     setToast(message);
-    if (toastTimerRef.current !== null && typeof window !== 'undefined') {
+    if (toastTimerRef.current !== null && typeof window !== "undefined") {
       window.clearTimeout(toastTimerRef.current);
     }
-    if (typeof window !== 'undefined') {
+    if (typeof window !== "undefined") {
       toastTimerRef.current = window.setTimeout(() => {
         toastTimerRef.current = null;
         setToast(null);
@@ -83,7 +96,7 @@ export function MobileMediaPreviewDialog({
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current !== null && typeof window !== 'undefined') {
+      if (toastTimerRef.current !== null && typeof window !== "undefined") {
         window.clearTimeout(toastTimerRef.current);
       }
     };
@@ -94,7 +107,7 @@ export function MobileMediaPreviewDialog({
     if (!item) {
       if (dialog?.open) {
         dialog.close();
-        dialog.returnValue = '';
+        dialog.returnValue = "";
       }
       setMenuOpen(false);
       setPlaying(false);
@@ -112,54 +125,107 @@ export function MobileMediaPreviewDialog({
     }
   }, [item]);
 
-  const { src, failed, handleMediaError, retryLoad } = useRemoteMediaSource({
-    enabled: Boolean(item),
-    cacheKey: item?.cacheKey ?? null,
-    kind: item?.kind,
-    url: item?.url,
-    taskId: item?.taskId,
-    relPath: item?.relPath,
-    messageId: item?.messageId,
-    attachmentId: item?.attachmentId,
-    conversationId: item?.conversationId,
-    bridge,
-    connectionPhase: connection.phase,
-  });
+  const { src, failed, mediaError, progress, handleMediaError, retryLoad } =
+    useRemoteMediaSource({
+      enabled: Boolean(item),
+      cacheKey: item?.cacheKey ?? null,
+      kind: item?.kind,
+      url: item?.url,
+      taskId: item?.taskId,
+      relPath: item?.relPath,
+      messageId: item?.messageId,
+      attachmentId: item?.attachmentId,
+      conversationId: item?.conversationId,
+      bridge,
+      connectionPhase: connection.phase,
+    });
+
+  const mediaKey = item?.key;
+  const mediaKind = item?.kind;
+  useEffect(() => {
+    if (!src || failed || mediaKind === "image" || !mediaKey) return;
+    const media = mediaKind === "video" ? videoRef.current : audioRef.current;
+    if (!media) return;
+    if (playbackRef.current.key !== mediaKey)
+      playbackRef.current = { key: mediaKey, time: 0, playing: false };
+    return watchMediaPlayback(
+      media,
+      handleMediaError,
+      () => setBuffering(false),
+      20_000,
+      playbackRef.current,
+      () => setBuffering(true),
+    );
+  }, [failed, handleMediaError, mediaKey, mediaKind, src]);
 
   const handleDownload = async () => {
     setMenuOpen(false);
-    if (!item || !src) {
-      showToast(t('媒体尚未加载完成', 'Media is still loading'));
+    if (!item) return;
+    if (!src && item.taskId && item.relPath) {
+      await runDownload(() =>
+        downloadRemoteFile(
+          bridge,
+          { kind: "artifact", taskId: item.taskId!, relPath: item.relPath! },
+          item.title,
+        ),
+      );
       return;
     }
-    void hapticTap('light');
-    await runDownload(() => triggerFileDownload({ url: src, fileName: item.title }));
+    if (!src && item.messageId && item.attachmentId) {
+      await runDownload(() =>
+        downloadRemoteFile(
+          bridge,
+          {
+            kind: "attachment",
+            messageId: item.messageId!,
+            attachmentId: item.attachmentId!,
+            conversationId: item.conversationId,
+          },
+          item.title,
+        ),
+      );
+      return;
+    }
+    if (!src) {
+      showToast(t("媒体尚未加载完成", "Media is still loading"));
+      return;
+    }
+    void hapticTap("light");
+    await runDownload(() =>
+      triggerFileDownload({ url: src, fileName: item.title }),
+    );
   };
 
   const handleShare = async () => {
     setMenuOpen(false);
     if (!item) return;
-    void hapticTap('light');
+    void hapticTap("light");
     const res = await shareOrCopyItem({
       title: item.title,
       url: src ?? undefined,
     });
-    if (res === 'copied') showToast(t('已复制分享内容', 'Copied share content'));
-    else if (res === 'failed') showToast(t('当前环境不支持分享', 'Sharing unavailable'));
+    if (res === "copied")
+      showToast(t("已复制分享内容", "Copied share content"));
+    else if (res === "failed")
+      showToast(t("当前环境不支持分享", "Sharing unavailable"));
   };
 
   const handlePin = () => {
     setMenuOpen(false);
     if (!onTogglePin) return;
-    void hapticTap('light');
+    void hapticTap("light");
     onTogglePin();
-    showToast(pinned ? t('已取消置顶', 'Unpinned') : t('已置顶到产出库', 'Pinned to Library'));
+    showToast(
+      pinned
+        ? t("已取消置顶", "Unpinned")
+        : t("已置顶到产出库", "Pinned to Library"),
+    );
   };
 
   const togglePlay = () => {
     const video = videoRef.current;
     if (!video) return;
-    void hapticTap('light');
+    void hapticTap("light");
     if (video.paused || video.ended) {
       void video.play().catch(() => undefined);
     } else {
@@ -174,7 +240,10 @@ export function MobileMediaPreviewDialog({
     }
   };
 
-  const pct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const pct =
+    duration > 0
+      ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+      : 0;
 
   return (
     <dialog
@@ -187,23 +256,23 @@ export function MobileMediaPreviewDialog({
         }
       }}
       onClose={() => {
-        if (dialogRef.current) dialogRef.current.returnValue = '';
+        if (dialogRef.current) dialogRef.current.returnValue = "";
         setMenuOpen(false);
         onClose();
       }}
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-[var(--m-bg)] p-0 text-[var(--m-ink)] backdrop:bg-black/60 open:flex open:flex-col"
     >
       <h1 id={titleId} className="sr-only">
-        {item?.title || t('媒体预览', 'Media Preview')}
+        {item?.title || t("媒体预览", "Media Preview")}
       </h1>
 
       {/* Meta Muse Top Floating Bar: Left Circular X + Right Joined [Download | •••] Pill */}
       <header className="mobile-safe-top relative z-20 flex shrink-0 items-center justify-between px-4 pt-1 pb-2">
         <button
           type="button"
-          aria-label={t('关闭媒体预览', 'Close media preview')}
+          aria-label={t("关闭媒体预览", "Close media preview")}
           onClick={() => {
-            void hapticTap('light');
+            void hapticTap("light");
             onClose();
           }}
           className="m-float-btn inline-flex size-[44px] items-center justify-center rounded-full text-[var(--m-ink)] transition active:scale-95"
@@ -214,7 +283,7 @@ export function MobileMediaPreviewDialog({
         <div className="m-float-pill inline-flex h-[44px] items-center rounded-full px-1">
           <button
             type="button"
-            aria-label={t('下载媒体', 'Download media')}
+            aria-label={t("下载媒体", "Download media")}
             onClick={() => void handleDownload()}
             disabled={downloading}
             aria-busy={downloading}
@@ -228,10 +297,10 @@ export function MobileMediaPreviewDialog({
           </button>
           <button
             type="button"
-            aria-label={t('更多媒体操作', 'More media actions')}
+            aria-label={t("更多媒体操作", "More media actions")}
             aria-expanded={menuOpen}
             onClick={() => {
-              void hapticTap('light');
+              void hapticTap("light");
               setMenuOpen((v) => !v);
             }}
             className="inline-flex h-[38px] w-[42px] items-center justify-center rounded-full text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
@@ -246,29 +315,46 @@ export function MobileMediaPreviewDialog({
         {!item ? null : failed ? (
           <div className="flex max-w-xs flex-col items-center gap-3 rounded-[24px] border border-[var(--m-border)] bg-[var(--m-surface)] p-6 text-center shadow-[var(--m-shadow-card)]">
             <p className="text-sm text-[var(--m-ink-secondary)]">
-              {t('媒体加载失败，请重试', 'Failed to load media. Please retry.')}
+              {t("媒体加载失败，请重试", "Failed to load media. Please retry.")}
             </p>
+            {mediaError ? (
+              <p className="text-xs text-[var(--m-ink-tertiary)]">
+                {mediaError}
+              </p>
+            ) : null}
             <button
               type="button"
               onClick={retryLoad}
               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--m-primary-bg)] px-4 py-2 text-xs font-semibold text-[var(--m-primary-text)]"
             >
               <RefreshCw size={14} />
-              {t('重新加载', 'Reload')}
+              {t("重新加载", "Reload")}
             </button>
           </div>
         ) : !src ? (
           <div className="flex flex-col items-center gap-2.5 text-sm text-[var(--m-ink-tertiary)]">
             <Loader2 size={22} className="animate-spin" />
-            <span>{t('正在加载媒体…', 'Loading media…')}</span>
+            <span>{t("正在加载媒体…", "Loading media…")}</span>
+            {progress ? (
+              <span role="status">
+                {formatFileSize(progress.loadedBytes)} /{" "}
+                {progress.totalBytes > 0
+                  ? formatFileSize(progress.totalBytes)
+                  : t("未知大小", "Unknown size")}
+              </span>
+            ) : null}
+            <button type="button" onClick={onClose}>
+              {t("取消加载", "Cancel loading")}
+            </button>
           </div>
-        ) : item.kind === 'video' ? (
+        ) : item.kind === "video" ? (
           <div className="relative w-full max-w-lg overflow-hidden rounded-[22px] bg-black shadow-[0_14px_38px_rgba(0,0,0,0.16)]">
             <video
+              key={src}
               ref={videoRef}
               src={src}
               playsInline
-              preload="metadata"
+              preload="auto"
               muted={muted}
               onClick={togglePlay}
               onPlay={() => setPlaying(true)}
@@ -284,14 +370,26 @@ export function MobileMediaPreviewDialog({
               onError={handleMediaError}
               className="max-h-[70dvh] w-full bg-black object-contain"
             />
+            {buffering ? (
+              <div
+                role="status"
+                className="pointer-events-none absolute inset-x-0 top-3 flex justify-center text-white"
+              >
+                <Loader2 size={20} className="animate-spin" />
+              </div>
+            ) : null}
             {!playing ? (
               <button
                 type="button"
-                aria-label={t('播放视频', 'Play video')}
+                aria-label={t("播放视频", "Play video")}
                 onClick={togglePlay}
                 className="absolute inset-0 m-auto flex size-14 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs transition active:scale-95"
               >
-                <Play size={26} fill="white" className="translate-x-0.5 text-white" />
+                <Play
+                  size={26}
+                  fill="white"
+                  className="translate-x-0.5 text-white"
+                />
               </button>
             ) : null}
 
@@ -307,14 +405,14 @@ export function MobileMediaPreviewDialog({
                 step={0.1}
                 value={Math.min(currentTime, duration || 0)}
                 disabled={duration <= 0}
-                aria-label={t('视频进度', 'Video progress')}
+                aria-label={t("视频进度", "Video progress")}
                 onChange={(e) => handleScrub(Number(e.target.value))}
-                style={{ '--scrub-pct': `${pct}%` } as CSSProperties}
+                style={{ "--scrub-pct": `${pct}%` } as CSSProperties}
                 className="m-video-scrubber min-w-0 flex-1"
               />
               <button
                 type="button"
-                aria-label={muted ? t('取消静音', 'Unmute') : t('静音', 'Mute')}
+                aria-label={muted ? t("取消静音", "Unmute") : t("静音", "Mute")}
                 onClick={() => {
                   const next = !muted;
                   setMuted(next);
@@ -326,7 +424,7 @@ export function MobileMediaPreviewDialog({
               </button>
             </div>
           </div>
-        ) : item.kind === 'image' ? (
+        ) : item.kind === "image" ? (
           <img
             src={src}
             alt={item.title}
@@ -347,6 +445,8 @@ export function MobileMediaPreviewDialog({
               </div>
             ) : null}
             <audio
+              ref={audioRef}
+              key={src}
               controls
               controlsList="nodownload"
               preload="metadata"
@@ -368,7 +468,7 @@ export function MobileMediaPreviewDialog({
           />
           <div
             role="menu"
-            aria-label={t('媒体更多操作', 'Media actions menu')}
+            aria-label={t("媒体更多操作", "Media actions menu")}
             className="fixed top-[calc(max(0.5rem,env(safe-area-inset-top,0px))+3.5rem)] right-4 z-40 w-[220px] rounded-[26px] border border-[var(--m-border)] bg-[var(--m-surface)] p-2 shadow-[var(--m-shadow-popover)]"
           >
             <button
@@ -377,8 +477,12 @@ export function MobileMediaPreviewDialog({
               onClick={() => void handleShare()}
               className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
             >
-              <Share2 size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />
-              <span>{t('分享', 'Share')}</span>
+              <Share2
+                size={18}
+                strokeWidth={1.85}
+                className="text-[var(--m-ink-secondary)]"
+              />
+              <span>{t("分享", "Share")}</span>
             </button>
             <button
               type="button"
@@ -388,8 +492,12 @@ export function MobileMediaPreviewDialog({
               aria-busy={downloading}
               className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
             >
-              <Download size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />
-              <span>{t('下载', 'Download')}</span>
+              <Download
+                size={18}
+                strokeWidth={1.85}
+                className="text-[var(--m-ink-secondary)]"
+              />
+              <span>{t("下载", "Download")}</span>
             </button>
             {onTogglePin ? (
               <button
@@ -399,11 +507,23 @@ export function MobileMediaPreviewDialog({
                 className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
               >
                 {pinned ? (
-                  <PinOff size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />
+                  <PinOff
+                    size={18}
+                    strokeWidth={1.85}
+                    className="text-[var(--m-ink-secondary)]"
+                  />
                 ) : (
-                  <Pin size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />
+                  <Pin
+                    size={18}
+                    strokeWidth={1.85}
+                    className="text-[var(--m-ink-secondary)]"
+                  />
                 )}
-                <span>{pinned ? t('取消置顶', 'Unpin') : t('置顶到产出库', 'Pin to Library')}</span>
+                <span>
+                  {pinned
+                    ? t("取消置顶", "Unpin")
+                    : t("置顶到产出库", "Pin to Library")}
+                </span>
               </button>
             ) : null}
             <div className="mx-2 my-1 h-px bg-[var(--m-border)]" />
@@ -416,8 +536,12 @@ export function MobileMediaPreviewDialog({
               }}
               className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-ink)] transition active:bg-[var(--m-surface-hover)]"
             >
-              <RefreshCw size={18} strokeWidth={1.85} className="text-[var(--m-ink-secondary)]" />
-              <span>{t('重新加载', 'Reload')}</span>
+              <RefreshCw
+                size={18}
+                strokeWidth={1.85}
+                className="text-[var(--m-ink-secondary)]"
+              />
+              <span>{t("重新加载", "Reload")}</span>
             </button>
             {onDelete && item ? (
               <button
@@ -425,7 +549,7 @@ export function MobileMediaPreviewDialog({
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  void hapticTap('light');
+                  void hapticTap("light");
                   onDelete(item);
                 }}
                 className="flex h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-medium text-[var(--m-danger)] transition active:bg-red-500/10"
@@ -433,8 +557,8 @@ export function MobileMediaPreviewDialog({
                 <Trash2 size={18} strokeWidth={1.85} />
                 <span>
                   {item.taskId && item.relPath
-                    ? t('移到回收站', 'Move to Trash')
-                    : t('从产出库移除', 'Remove from Library')}
+                    ? t("移到回收站", "Move to Trash")
+                    : t("从产出库移除", "Remove from Library")}
                 </span>
               </button>
             ) : null}

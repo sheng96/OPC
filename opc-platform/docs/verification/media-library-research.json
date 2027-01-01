@@ -1,0 +1,44 @@
+{
+  "revision": "8fbd836",
+  "version": "0.1.30",
+  "scope": "local synthetic diagnostics, no production connection",
+  "existingTests": { "filesPassed": 6, "testsPassed": 42 },
+  "browser": "isolated headless Google Chrome, actual desktop library and source hook",
+  "list": {
+    "items": 24,
+    "registrations": 24,
+    "peakConcurrentRegistrations": 24,
+    "videoElements": 24,
+    "observationMs": 5000
+  },
+  "stall": {
+    "fixture": "HTTP response headers sent, body left pending",
+    "registrations": 1,
+    "errorEvents": 0,
+    "stalledEvents": 1,
+    "hookState": { "src": "/stall.mp4", "failed": false, "loading": false },
+    "requests": [{ "range": "bytes=0-" }],
+    "observationMs": 5000
+  },
+  "expiry": {
+    "fixture": "preseed URL cache, mount source hook, advance Date.now, rerender",
+    "simulatedElapsedMinutes": 16,
+    "registrations": 0,
+    "cacheAvailable": false,
+    "hookState": { "src": "/sample.mp4", "failed": false, "loading": false },
+    "note": "Retained URL state was verified. Fixture did not implement a real signed-URL expiry rejection."
+  },
+  "upstreamStall": {
+    "fixture": "mock public DNS and upstream fetch with video headers and no body data",
+    "simulatedElapsedMs": 60000,
+    "readSettled": false,
+    "upstreamSignalAborted": false,
+    "testsPassed": 1
+  },
+  "limitations": [
+    "No production server or failing user video inspected",
+    "No Android physical device acceptance",
+    "No public relay performance measurement",
+    "Temporary diagnostics removed after preserving this report"
+  ]
+}

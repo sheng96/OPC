@@ -41,6 +41,7 @@ import {
   type LibraryHistory,
 } from '@opc/shared';
 import { mediaUrlCache } from '@/features/chat/lib/renderCache';
+import { useMediaVisibility } from '@/shared/lib/useMediaVisibility';
 import { EMPTY_SNAPSHOT, getChatTransport, type ChatTransport } from '@/shared/api/chatTransport';
 import { getWorkTransport, type WorkTransport } from '@/shared/api/workTransport';
 import { getFileIcon } from '@/shared/file-icon/file-icons';
@@ -292,8 +293,9 @@ const LibraryMediaTile = memo(function LibraryMediaTile({
   onRequestDelete: (item: LibraryMediaEntry) => void;
 }) {
   const { t } = useTranslation();
-  const { src, loading, failed, handleMediaError } = useDesktopMediaSource({
-    enabled: item.kind !== 'audio',
+  const { ref, visible } = useMediaVisibility<HTMLDivElement>();
+  const { src, loading, failed, handleMediaError, retryLoad } = useDesktopMediaSource({
+    enabled: visible && item.kind !== 'audio',
     thumbnail: item.kind === 'video',
     cacheKey: item.cacheKey,
     kind: item.kind,
@@ -314,6 +316,7 @@ const LibraryMediaTile = memo(function LibraryMediaTile({
 
   return (
     <div
+      ref={ref}
       className={cn(
         'group relative aspect-square w-full overflow-hidden rounded-[20px] border bg-surface-muted transition',
         selected
@@ -361,11 +364,11 @@ const LibraryMediaTile = memo(function LibraryMediaTile({
           </div>
         ) : item.kind === 'video' ? (
           <>
-            <video
+            <img
               src={src}
-              preload="metadata"
-              muted
-              playsInline
+              alt={item.title}
+              loading="lazy"
+              decoding="async"
               onError={handleMediaError}
               className="size-full bg-black object-cover transition-transform duration-200 group-hover:scale-[1.03]"
             />
@@ -424,6 +427,18 @@ const LibraryMediaTile = memo(function LibraryMediaTile({
           </span>
         ) : null}
       </button>
+
+      {failed && item.kind === 'video' && !selectMode ? (
+        <button
+          type="button"
+          onClick={retryLoad}
+          aria-label={t('library.actions.reload')}
+          title={t('library.actions.reload')}
+          className="absolute right-2 bottom-2 rounded-full bg-surface p-2 text-ink-secondary shadow-card"
+        >
+          <RefreshCw size={14} />
+        </button>
+      ) : null}
 
       {!selectMode ? (
         <button

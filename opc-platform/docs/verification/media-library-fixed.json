@@ -1,0 +1,80 @@
+{
+  "list-relay": {
+    "registrations": 20,
+    "reads": 0,
+    "active": 0,
+    "peak": 2,
+    "progressEvents": 0,
+    "posters": 20,
+    "videos": 0,
+    "readyState": 0,
+    "currentTime": 0,
+    "blob": false,
+    "frames": 0
+  },
+  "direct": {
+    "registrations": 1,
+    "reads": 0,
+    "active": 0,
+    "peak": 1,
+    "progressEvents": 0,
+    "posters": 0,
+    "videos": 1,
+    "readyState": 4,
+    "currentTime": 0.496,
+    "blob": false,
+    "frames": 11
+  },
+  "mobile-relay": {
+    "registrations": 1,
+    "reads": 1,
+    "active": 0,
+    "peak": 0,
+    "progressEvents": 1,
+    "posters": 0,
+    "videos": 1,
+    "readyState": 4,
+    "currentTime": 0.247,
+    "blob": true,
+    "frames": 8
+  },
+  "mobile-cover": {
+    "registrations": 1,
+    "reads": 0,
+    "active": 0,
+    "peak": 0,
+    "progressEvents": 0,
+    "posters": 1,
+    "videos": 0,
+    "readyState": 0,
+    "currentTime": 0,
+    "blob": false,
+    "frames": 0
+  },
+  "expiry": {
+    "registrations": 2,
+    "reads": 0,
+    "active": 0,
+    "peak": 1,
+    "progressEvents": 0,
+    "posters": 0,
+    "videos": 1,
+    "readyState": 4,
+    "currentTime": 0.7199,
+    "blob": false,
+    "frames": 13
+  },
+  "stall": {
+    "registrations": 3,
+    "reads": 1,
+    "active": 0,
+    "peak": 1,
+    "progressEvents": 1,
+    "posters": 0,
+    "videos": 1,
+    "readyState": 4,
+    "currentTime": 0.2475,
+    "blob": true,
+    "frames": 8
+  }
+}

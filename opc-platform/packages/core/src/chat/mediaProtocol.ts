@@ -1,15 +1,88 @@
-import { getMediaFileMimeType, MAX_AV_BYTES, MEDIA_CHUNK_BYTES } from '@opc/shared/mediaFormats';
-import { parseByteRange } from '../preview/docTypes';
-import type { CustomScheme, ProtocolSession as Session } from '../ports/protocol';
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
-import { createReadStream, realpathSync, statSync } from 'node:fs';
-import path from 'node:path';
-import { Readable } from 'node:stream';
+import {
+  getMediaFileMimeType,
+  MAX_AV_BYTES,
+  MEDIA_CHUNK_BYTES,
+} from "@opc/shared/mediaFormats";
+import { parseByteRange } from "../preview/docTypes";
+import type {
+  CustomScheme,
+  ProtocolSession as Session,
+} from "../ports/protocol";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { createReadStream, realpathSync, statSync } from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { invalidateVideoThumbnail, readVideoThumbnail } from "./mediaThumbnail";
+import { runMediaRequest } from "@opc/shared/mediaLoading";
 
-export const CHAT_MEDIA_SCHEME = 'opc-media';
+export const CHAT_MEDIA_SCHEME = "opc-media";
 export const CHAT_MEDIA_ORIGIN = `${CHAT_MEDIA_SCHEME}://asset`;
 const MAX_IMAGE = 25 * 1024 * 1024;
+
+function streamRemoteMedia(
+  body: ReadableStream<Uint8Array>,
+  abort: AbortController,
+  detach: () => void,
+  max: number,
+) {
+  const reader = body.getReader();
+  let bytes = 0;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let total: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: () => void;
+  const cleanup = () => {
+    clearTimeout(idle);
+    clearTimeout(total);
+    detach();
+    abort.signal.removeEventListener("abort", onAbort);
+  };
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      onAbort = () => {
+        cleanup();
+        void reader.cancel().catch(() => undefined);
+        controller.error(abort.signal.reason ?? new Error("媒体读取已中止"));
+      };
+      abort.signal.addEventListener("abort", onAbort, { once: true });
+      total = setTimeout(
+        () => abort.abort(new Error("媒体读取超时")),
+        10 * 60_000,
+      );
+      if (abort.signal.aborted) onAbort();
+    },
+    async pull(controller) {
+      idle = setTimeout(
+        () => abort.abort(new Error("媒体数据接收超时")),
+        15_000,
+      );
+      try {
+        const { done, value } = await reader.read();
+        clearTimeout(idle);
+        if (abort.signal.aborted) return;
+        if (done) {
+          cleanup();
+          controller.close();
+          return;
+        }
+        bytes += value.byteLength;
+        if (bytes > max) {
+          abort.abort(new Error("media exceeds size limit"));
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        cleanup();
+        controller.error(error);
+      }
+    },
+    cancel() {
+      cleanup();
+      abort.abort();
+      return reader.cancel();
+    },
+  });
+}
 
 export const CHAT_MEDIA_CUSTOM_SCHEME: CustomScheme = {
   scheme: CHAT_MEDIA_SCHEME,
@@ -28,129 +101,151 @@ export async function handleChatMediaRequest(
 ): Promise<Response> {
   try {
     const item = registrations.get(id);
-    if (!item || item.expiresAt <= Date.now()) { registrations.delete(id); return new Response('not found', { status: 404 }); }
+    if (!item || item.expiresAt <= Date.now()) {
+      registrations.delete(id);
+      return new Response("not found", { status: 404 });
+    }
     let response: Response;
     if (item.url) {
       let remote = new URL(item.url);
-      const rangeHeader = item.kind !== 'image' ? request.rangeHeader : null;
+      const rangeHeader = item.kind !== "image" ? request.rangeHeader : null;
       for (let i = 0; i < 6; i++) {
-        if (remote.protocol !== 'https:' || await isPrivateHost(remote.hostname)) return new Response('forbidden', { status: 403 });
+        if (
+          remote.protocol !== "https:" ||
+          (await isPrivateHost(remote.hostname))
+        )
+          return new Response("forbidden", { status: 403 });
         const headerController = new AbortController();
         const headerTimer = setTimeout(() => headerController.abort(), 15_000);
         const onClientAbort = () => headerController.abort();
-        request.signal.addEventListener('abort', onClientAbort, { once: true });
+        request.signal.addEventListener("abort", onClientAbort, { once: true });
+        if (request.signal.aborted) onClientAbort();
         const upstreamHeaders: Record<string, string> = {
           accept: `${item.kind}/*,*/*;q=0.8`,
-          'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          "user-agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         };
         if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
           upstreamHeaders.range = rangeHeader;
         }
         try {
           response = await fetch(remote, {
-            redirect: 'manual',
+            redirect: "manual",
             signal: headerController.signal,
             headers: upstreamHeaders,
+            method: request.method === "HEAD" ? "HEAD" : "GET",
           });
+        } catch (error) {
+          request.signal.removeEventListener("abort", onClientAbort);
+          throw error;
         } finally {
           clearTimeout(headerTimer);
         }
-        if ([301,302,303,307,308].includes(response.status)) {
-          request.signal.removeEventListener('abort', onClientAbort);
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          request.signal.removeEventListener("abort", onClientAbort);
           void response.body?.cancel().catch(() => undefined);
-          const location = response.headers.get('location');
-          if (!location) return new Response('bad redirect', { status: 502 });
-          remote = new URL(location, remote); continue;
+          const location = response.headers.get("location");
+          if (!location) return new Response("bad redirect", { status: 502 });
+          remote = new URL(location, remote);
+          continue;
         }
         if (!response.ok) {
-          request.signal.removeEventListener('abort', onClientAbort);
+          request.signal.removeEventListener("abort", onClientAbort);
           void response.body?.cancel().catch(() => undefined);
-          return new Response('upstream failed', { status: response.status === 416 ? 416 : 502 });
+          return new Response("upstream failed", {
+            status: response.status === 416 ? 416 : 502,
+          });
         }
-        const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
-        if (!mime.startsWith(`${item.kind}/`) || mime === 'image/svg+xml') {
-          request.signal.removeEventListener('abort', onClientAbort);
+        const mime =
+          response.headers
+            .get("content-type")
+            ?.split(";")[0]
+            ?.trim()
+            .toLowerCase() ?? "";
+        if (!mime.startsWith(`${item.kind}/`) || mime === "image/svg+xml") {
+          request.signal.removeEventListener("abort", onClientAbort);
           void response.body?.cancel().catch(() => undefined);
-          return new Response('unsupported media type', { status: 415 });
+          return new Response("unsupported media type", { status: 415 });
         }
-        const max = item.kind === 'image' ? MAX_IMAGE : MAX_AV_BYTES;
-        const lengthHeader = response.headers.get('content-length');
+        const max = item.kind === "image" ? MAX_IMAGE : MAX_AV_BYTES;
+        const lengthHeader = response.headers.get("content-length");
         const length = Number(lengthHeader ?? 0);
         if (length > max) {
-          request.signal.removeEventListener('abort', onClientAbort);
+          request.signal.removeEventListener("abort", onClientAbort);
           void response.body?.cancel().catch(() => undefined);
-          return new Response('too large', { status: 413 });
+          return new Response("too large", { status: 413 });
         }
-        if (!response.body) {
-          request.signal.removeEventListener('abort', onClientAbort);
-          return new Response('empty response', { status: 502 });
+        if (!response.body && request.method !== "HEAD") {
+          request.signal.removeEventListener("abort", onClientAbort);
+          return new Response("empty response", { status: 502 });
         }
-        // Stream directly through a byte-capped transform instead of buffering up to 200 MB in RAM.
-        let streamedBytes = 0;
-        const cappedStream = response.body.pipeThrough(
-          new TransformStream<Uint8Array, Uint8Array>({
-            transform(chunk, controller) {
-              streamedBytes += chunk.byteLength;
-              if (streamedBytes > max) {
-                controller.error(new Error('media exceeds size limit'));
-                return;
-              }
-              controller.enqueue(chunk);
-            },
-            flush() {
-              request.signal.removeEventListener('abort', onClientAbort);
-            },
-          }),
-        );
+        const detach = () =>
+          request.signal.removeEventListener("abort", onClientAbort);
+        const cappedStream = response.body
+          ? streamRemoteMedia(response.body, headerController, detach, max)
+          : null;
+        if (!cappedStream) detach();
         const outHeaders = new Headers({
-          'Content-Type': mime,
-          'Cache-Control': 'no-store',
+          "Content-Type": mime,
+          "Cache-Control": "no-store",
         });
         if (lengthHeader && Number.isFinite(length) && length > 0) {
-          outHeaders.set('Content-Length', String(length));
+          outHeaders.set("Content-Length", String(length));
         }
-        const acceptRanges = response.headers.get('accept-ranges');
-        if (acceptRanges) outHeaders.set('Accept-Ranges', acceptRanges);
-        const contentRange = response.headers.get('content-range');
+        const acceptRanges = response.headers.get("accept-ranges");
+        if (acceptRanges) outHeaders.set("Accept-Ranges", acceptRanges);
+        const contentRange = response.headers.get("content-range");
         if (response.status === 206 && contentRange) {
-          outHeaders.set('Content-Range', contentRange);
+          outHeaders.set("Content-Range", contentRange);
         }
         return new Response(cappedStream, {
           status: response.status === 206 ? 206 : 200,
           headers: outHeaders,
         });
       }
-      return new Response('too many redirects', { status: 502 });
+      return new Response("too many redirects", { status: 502 });
     }
     const file = item.file!;
     const st = statSync(file);
     const mime = getMediaFileMimeType(file, item.kind);
-    const max = item.kind === 'image' ? MAX_IMAGE : MAX_AV_BYTES;
-    if (!mime || st.size > max) return new Response('unsupported artifact', { status: 415 });
+    const max = item.kind === "image" ? MAX_IMAGE : MAX_AV_BYTES;
+    if (!mime || st.size > max)
+      return new Response("unsupported artifact", { status: 415 });
     const range = parseByteRange(request.rangeHeader, st.size);
-    if (range.kind === 'invalid') {
-      return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + st.size } });
+    if (range.kind === "invalid") {
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": "bytes */" + st.size },
+      });
     }
-    const { start, end } = range.kind === 'partial' ? range : { start: 0, end: st.size - 1 };
-    const status = range.kind === 'partial' ? 206 : 200;
+    const { start, end } =
+      range.kind === "partial" ? range : { start: 0, end: st.size - 1 };
+    const status = range.kind === "partial" ? 206 : 200;
     const headers = new Headers({
-      'Content-Type': mime,
-      'Content-Length': String(end - start + 1),
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'no-store',
+      "Content-Type": mime,
+      "Content-Length": String(end - start + 1),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-store",
     });
-    if (mime === 'image/svg+xml') {
-      headers.set('Content-Security-Policy', "sandbox; default-src 'none'");
-      headers.set('X-Content-Type-Options', 'nosniff');
+    if (mime === "image/svg+xml") {
+      headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
+      headers.set("X-Content-Type-Options", "nosniff");
     }
-    if (status === 206) headers.set('Content-Range', `bytes ${start}-${end}/${st.size}`);
-    if (request.method === 'HEAD' || st.size === 0) return new Response(null, { status, headers });
-    const stream = Readable.toWeb(createReadStream(file, { start, end, signal: request.signal }), {
-      // Web 流默认按块计数，限制预读以便播放器跳转时及时停止读取。
-      strategy: { highWaterMark: 1 },
-    }) as ReadableStream<Uint8Array>;
+    if (status === 206)
+      headers.set("Content-Range", `bytes ${start}-${end}/${st.size}`);
+    if (request.method === "HEAD" || st.size === 0)
+      return new Response(null, { status, headers });
+    const stream = Readable.toWeb(
+      createReadStream(file, { start, end, signal: request.signal }),
+      {
+        // Web 流默认按块计数，限制预读以便播放器跳转时及时停止读取。
+        strategy: { highWaterMark: 1 },
+      },
+    ) as ReadableStream<Uint8Array>;
     return new Response(stream, { status, headers });
-  } catch { return new Response('media unavailable', { status: 400 }); }
+  } catch {
+    return new Response("media unavailable", { status: 400 });
+  }
 }
 
 export function handleChatMediaProtocol(session: Session, _workspaceRoot: string): void {
@@ -213,18 +308,64 @@ export function registerArtifactMedia(_taskId: string, workspaceRelPath: string,
 export async function readChatMediaDataUrl(
   tokenOrUri: string,
   offset?: number,
-): Promise<{ ok: true; dataUrl: string; mimeType: string; offset?: number; totalBytes?: number } | { ok: false; error: string }> {
+): Promise<
+  | {
+      ok: true;
+      dataUrl: string;
+      mimeType: string;
+      offset?: number;
+      totalBytes?: number;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    return await runMediaRequest(
+      (signal) => readChatMediaDataUrlInternal(tokenOrUri, offset, signal),
+      new AbortController().signal,
+      30_000,
+    );
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "媒体读取失败",
+    };
+  }
+}
+
+async function readChatMediaDataUrlInternal(
+  tokenOrUri: string,
+  offset: number | undefined,
+  signal: AbortSignal,
+): Promise<
+  | {
+      ok: true;
+      dataUrl: string;
+      mimeType: string;
+      offset?: number;
+      totalBytes?: number;
+    }
+  | { ok: false; error: string }
+> {
   const token = tokenOrUri.startsWith(`${CHAT_MEDIA_ORIGIN}/`)
     ? tokenOrUri.slice(CHAT_MEDIA_ORIGIN.length + 1)
     : tokenOrUri;
-  if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset >= MAX_AV_BYTES || registrations.get(token)?.kind === 'image')) {
-    return { ok: false, error: '无效的媒体偏移量' };
+  if (
+    offset !== undefined &&
+    (!Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset >= MAX_AV_BYTES ||
+      registrations.get(token)?.kind === "image")
+  ) {
+    return { ok: false, error: "无效的媒体偏移量" };
   }
   const controller = new AbortController();
   const res = await handleChatMediaRequest(token, {
-    method: 'GET',
-    rangeHeader: offset === undefined ? null : `bytes=${offset}-${offset + MEDIA_CHUNK_BYTES - 1}`,
-    signal: controller.signal,
+    method: "GET",
+    rangeHeader:
+      offset === undefined
+        ? null
+        : `bytes=${offset}-${offset + MEDIA_CHUNK_BYTES - 1}`,
+    signal: AbortSignal.any([signal, controller.signal]),
   });
   if (!res.ok || !res.body) {
     return { ok: false, error: `媒体读取失败（HTTP ${res.status}）` };
@@ -234,27 +375,40 @@ export async function readChatMediaDataUrl(
   if (offset !== undefined) {
     // 不支持 Range 的上游只允许首次按原有上限返回完整文件。
     if (res.status === 206) {
-      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') ?? '');
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
+        res.headers.get("content-range") ?? "",
+      );
       const totalBytes = Number(match?.[3]);
       const end = Math.min(offset + MEDIA_CHUNK_BYTES, totalBytes) - 1;
-      if (!match || Number(match[1]) !== offset || Number(match[2]) !== end ||
-          !Number.isSafeInteger(totalBytes) || totalBytes <= offset || totalBytes > MAX_AV_BYTES) {
+      if (
+        !match ||
+        Number(match[1]) !== offset ||
+        Number(match[2]) !== end ||
+        !Number.isSafeInteger(totalBytes) ||
+        totalBytes <= offset ||
+        totalBytes > MAX_AV_BYTES
+      ) {
         await res.body.cancel();
-        return { ok: false, error: '媒体分段范围无效' };
+        return { ok: false, error: "媒体分段范围无效" };
       }
       maxBytes = end - offset + 1;
       part = { offset, totalBytes };
     } else if (offset !== 0) {
       await res.body.cancel();
-      return { ok: false, error: '媒体不支持分段读取' };
+      return { ok: false, error: "媒体不支持分段读取" };
     }
   }
-  const declaredLength = Number(res.headers.get('content-length') ?? 0);
+  const declaredLength = Number(res.headers.get("content-length") ?? 0);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     await res.body.cancel().catch(() => undefined);
-    return { ok: false, error: `媒体超过安全传输上限（${Math.round(maxBytes / (1024 * 1024))} MB）` };
+    return {
+      ok: false,
+      error: `媒体超过安全传输上限（${Math.round(maxBytes / (1024 * 1024))} MB）`,
+    };
   }
-  const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || 'application/octet-stream';
+  const mimeType =
+    res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ||
+    "application/octet-stream";
   const chunks: Buffer[] = [];
   let total = 0;
   const reader = res.body.getReader();
@@ -267,30 +421,75 @@ export async function readChatMediaDataUrl(
       if (total > maxBytes) {
         controller.abort();
         await reader.cancel().catch(() => undefined);
-        return { ok: false, error: `媒体超过安全传输上限（${Math.round(maxBytes / (1024 * 1024))} MB）` };
+        return {
+          ok: false,
+          error: `媒体超过安全传输上限（${Math.round(maxBytes / (1024 * 1024))} MB）`,
+        };
       }
       chunks.push(Buffer.from(value));
     }
   } finally {
     reader.releaseLock();
   }
-  if (part && total !== maxBytes) return { ok: false, error: '媒体分段不完整' };
-  const b64 = Buffer.concat(chunks, total).toString('base64');
-  return { ok: true, mimeType, dataUrl: `data:${mimeType};base64,${b64}`, ...part };
+  if (part && total !== maxBytes) return { ok: false, error: "媒体分段不完整" };
+  const b64 = Buffer.concat(chunks, total).toString("base64");
+  return {
+    ok: true,
+    mimeType,
+    dataUrl: `data:${mimeType};base64,${b64}`,
+    ...part,
+  };
+}
+
+export async function readChatMediaThumbnail(token: string): Promise<string> {
+  const item = registrations.get(token);
+  if (!item || item.kind !== "video" || item.expiresAt <= Date.now())
+    throw new Error("视频预览已过期，请重试");
+  const stat = item.file ? statSync(item.file) : undefined;
+  const key = item.file
+    ? item.file + "\0" + stat!.size + ":" + stat!.mtimeMs
+    : "url:" + item.url;
+  const bytes = await readVideoThumbnail({
+    key,
+    file: item.file,
+    read: (signal) =>
+      handleChatMediaRequest(token, {
+        method: "GET",
+        rangeHeader: null,
+        signal,
+      }),
+  });
+  if (
+    registrations.get(token) !== item ||
+    (item.file && !statSync(item.file).isFile())
+  )
+    throw new Error("视频已被移除");
+  return "data:image/jpeg;base64," + bytes.toString("base64");
 }
 
 const REGISTRATION_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_REGISTRATIONS = 1000;
-const registrations = new Map<string, { kind: 'image'|'video'|'audio'; url?: string; file?: string; expiresAt: number }>();
+const registrations = new Map<
+  string,
+  {
+    kind: "image" | "video" | "audio";
+    url?: string;
+    file?: string;
+    expiresAt: number;
+  }
+>();
 
 /** Revokes any in-memory `opc-media://` tokens bound to a deleted local file. */
 export function revokeMediaForFile(absPath: string): void {
   const normalized = path.resolve(absPath);
-  const comparable = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  invalidateVideoThumbnail(normalized);
+  const comparable =
+    process.platform === "win32" ? normalized.toLowerCase() : normalized;
   for (const [token, entry] of registrations) {
     if (!entry.file) continue;
     const entryPath = path.resolve(entry.file);
-    const entryComparable = process.platform === 'win32' ? entryPath.toLowerCase() : entryPath;
+    const entryComparable =
+      process.platform === "win32" ? entryPath.toLowerCase() : entryPath;
     if (entryComparable === comparable) {
       registrations.delete(token);
     }

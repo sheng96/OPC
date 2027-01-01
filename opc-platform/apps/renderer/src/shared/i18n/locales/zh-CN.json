@@ -3789,6 +3789,8 @@
       "previewAria": "预览{{kind}} {{title}}",
       "loading": "正在加载媒体…",
       "loadFailed": "媒体加载失败，点击重试",
+      "downloadProgress": "正在下载 {{loaded}} / {{total}}",
+      "cancelLoading": "取消加载",
       "pinned": "已置顶",
       "closePreview": "关闭媒体预览",
       "playVideo": "播放视频",

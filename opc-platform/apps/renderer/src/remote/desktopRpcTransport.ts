@@ -1,3 +1,4 @@
+import { runMediaRequest } from '@opc/shared/mediaLoading';
 import { IPC, type ChatMediaBridge, type OpcBridge } from '@opc/shared/ipc';
 import type { AppUpdateSnapshot, SpeechTranscribeInput, SpeechSynthesizeResult } from '@opc/shared/domain';
 import type { LocalCapabilitiesConfig, LocalCapabilityBrowserStatus, LocalCapabilityDetectedBrowser, LocalCapabilityInvokeRequest, LocalCapabilityInvokeResult, LocalCapabilityView } from '@opc/shared/localCapabilities';
@@ -127,21 +128,56 @@ export class DesktopRpcTransport {
       (args) =>
         this.remote.call('chat.getMessages', { conversationId: args[0], messageIds: args[1] }),
     ],
-    [IPC.chatMedia.register, async (args) => {
-      const { kind } = args[0] as Parameters<ChatMediaBridge['register']>[0];
-      const options = args[1] as Parameters<ChatMediaBridge['register']>[1];
-      const canStream = Boolean(this.remote.getState().activeEndpoint?.httpBaseUrl);
-      if (options?.thumbnail && !canStream) return { ok: false };
-      const result = await this.remote.call<{ ok: boolean; token?: string; url?: string; error?: string }>('chatMedia.register', args[0]);
-      if (!result.ok) return result;
-      if (!options?.preferBlob && result.url && this.remote.getState().activeEndpoint?.httpBaseUrl) return { ...result, url: this.remote.resolveAssetUrl(result.url) };
-      if (options?.thumbnail) return { ok: false };
-      if (options?.signal && result.token && kind !== 'image') {
-        return { ok: true, blob: await readMediaBlob(this.remote, result.token, kind, options.signal) };
-      }
-      const data = await this.remote.call<{ ok: boolean; dataUrl?: string; error?: string }>('chatMedia.read', { token: result.token });
-      return { ok: data.ok, url: data.dataUrl, error: data.error };
-    }],
+    [
+      IPC.chatMedia.register,
+      async (args) => {
+        const { kind } = args[0] as Parameters<ChatMediaBridge['register']>[0];
+        const options = args[1] as Parameters<ChatMediaBridge['register']>[1];
+        const result = await runMediaRequest(
+          () =>
+            this.remote.call<{
+              ok: boolean;
+              token?: string;
+              url?: string;
+              error?: string;
+              thumbnailDataUrl?: string;
+            }>(
+              'chatMedia.register',
+              { ...(args[0] as object), ...(options?.thumbnail ? { thumbnail: true } : {}) },
+              {
+                timeoutMs: options?.thumbnail ? 35_000 : 20_000,
+                connectionEpoch: this.remote.getState().connectionEpoch,
+              },
+            ),
+          options?.signal ?? new AbortController().signal,
+          options?.thumbnail ? 35_000 : 20_000,
+        );
+        if (!result.ok) return result;
+        if (options?.thumbnail)
+          return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(result.thumbnailDataUrl ?? '')
+            ? { ok: true, url: result.thumbnailDataUrl }
+            : { ok: false, error: '服务端暂时无法提供视频封面' };
+        if (
+          !options?.preferBlob &&
+          result.url &&
+          this.remote.getState().activeEndpoint?.httpBaseUrl
+        )
+          return { ...result, url: this.remote.resolveAssetUrl(result.url) };
+        if (options?.signal && result.token && kind !== 'image') {
+          return {
+            ok: true,
+            blob: await readMediaBlob(this.remote, result.token, kind, options.signal, {
+              onProgress: options.onProgress,
+            }),
+          };
+        }
+        const data = await this.remote.call<{ ok: boolean; dataUrl?: string; error?: string }>(
+          'chatMedia.read',
+          { token: result.token },
+        );
+        return { ok: data.ok, url: data.dataUrl, error: data.error };
+      },
+    ],
     [IPC.docPreview.openSession, async (args) => {
       const result = await this.remote.call<Awaited<ReturnType<OpcBridge['docPreview']['openSession']>>>('docPreview.openSession', args[0]);
       if (!result.ok || !result.docUrl) return result;

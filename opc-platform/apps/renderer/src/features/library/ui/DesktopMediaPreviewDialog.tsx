@@ -27,7 +27,9 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatFileSize } from '@opc/shared/fileIcons';
-import { mediaUrlCache } from '@/features/chat/lib/renderCache';
+import { watchMediaPlayback } from '@opc/shared/mediaPlayback';
+import { useDesktopMediaSource } from '../model/useDesktopMediaSource';
+export { useDesktopMediaSource } from '../model/useDesktopMediaSource';
 import { getPlatform, isMacLike } from '@/shared/lib/platform';
 import {
   IMAGE_DEFAULT_MAX_ZOOM,
@@ -44,19 +46,6 @@ import {
   type LibraryMediaEntry,
 } from '../model/libraryEntries';
 
-export interface DesktopMediaSourceOptions {
-  enabled: boolean;
-  thumbnail?: boolean;
-  cacheKey: string | null;
-  kind?: 'image' | 'video' | 'audio';
-  url?: string;
-  taskId?: string;
-  relPath?: string;
-  messageId?: string;
-  attachmentId?: string;
-  conversationId?: string;
-}
-
 const INITIAL_ZOOM_SNAPSHOT: ImageZoomSnapshot = {
   scale: 1,
   minScale: IMAGE_MIN_ZOOM,
@@ -68,19 +57,6 @@ const INITIAL_ZOOM_SNAPSHOT: ImageZoomSnapshot = {
   canPan: false,
 };
 
-function isDirectSafeMediaUrl(raw?: string): raw is string {
-  if (!raw) return false;
-  return /^(data:|blob:|opc-media:\/\/)/i.test(raw.trim());
-}
-
-function canRegisterSource(input: DesktopMediaSourceOptions): boolean {
-  if (!input.cacheKey || !input.kind) return false;
-  if (input.url) return true;
-  if (input.messageId && input.attachmentId) return true;
-  if (input.taskId && input.relPath) return true;
-  return false;
-}
-
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
@@ -90,169 +66,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function isOutsideRect(x: number, y: number, rect: DOMRect): boolean {
   return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
-}
-
-/**
- * 缓存直连签名链接。中继读取的 Blob 由预览持有，切换或关闭时释放。
- */
-export function useDesktopMediaSource(input: DesktopMediaSourceOptions) {
-  const {
-    enabled,
-    thumbnail = false,
-    cacheKey,
-    kind,
-    url,
-    taskId,
-    relPath,
-    messageId,
-    attachmentId,
-    conversationId,
-  } = input;
-
-  const directUrl = enabled && isDirectSafeMediaUrl(url) ? url.trim() : null;
-
-  const [resolved, setResolved] = useState<{ key: string | null; src: string | null; failed: boolean }>(
-    () => ({
-      key: cacheKey,
-      src: cacheKey && enabled && !directUrl ? (mediaUrlCache.get(cacheKey) ?? null) : null,
-      failed: false,
-    }),
-  );
-  const [retryState, setRetryState] = useState<{ key: string | null; count: number }>({
-    key: null,
-    count: 0,
-  });
-  const [directFailedKey, setDirectFailedKey] = useState<string | null>(null);
-
-  const retryCount = retryState.key === cacheKey ? retryState.count : 0;
-  const cachedHit =
-    enabled && !directUrl && cacheKey && retryCount === 0
-      ? (mediaUrlCache.get(cacheKey) ?? null)
-      : null;
-
-  useEffect(() => {
-    if (
-      !enabled ||
-      directUrl ||
-      !canRegisterSource({ enabled, cacheKey, kind, url, taskId, relPath, messageId, attachmentId, conversationId })
-    ) {
-      return undefined;
-    }
-    if (retryCount === 0 && cacheKey) {
-      const existing = mediaUrlCache.get(cacheKey);
-      if (existing) {
-        return undefined;
-      }
-    }
-    const bridge = typeof window !== 'undefined' ? window.opc?.chatMedia : undefined;
-    if (!bridge || !kind || !cacheKey) {
-      return undefined;
-    }
-    let alive = true;
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
-    const payload = url
-      ? { kind, url }
-      : messageId && attachmentId
-        ? {
-            kind,
-            messageId,
-            attachmentId,
-            ...(conversationId ? { conversationId } : {}),
-          }
-        : { kind, taskId: taskId!, relPath: relPath! };
-
-    void bridge
-      .register(payload, {
-        thumbnail,
-        preferBlob: !thumbnail && kind !== 'image' && retryCount >= 2,
-        signal: controller.signal,
-      })
-      .then((res) => {
-        if (!alive) return;
-        if (res.ok && res.blob) {
-          objectUrl = URL.createObjectURL(res.blob);
-          setResolved({ key: cacheKey, src: objectUrl, failed: false });
-        } else if (res.ok && res.url) {
-          mediaUrlCache.set(cacheKey, res.url);
-          setResolved({ key: cacheKey, src: res.url, failed: false });
-        } else {
-          setResolved({ key: cacheKey, src: null, failed: true });
-        }
-      })
-      .catch(() => {
-        if (alive) setResolved({ key: cacheKey, src: null, failed: true });
-      });
-
-    return () => {
-      alive = false;
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [
-    attachmentId,
-    cacheKey,
-    conversationId,
-    directUrl,
-    enabled,
-    kind,
-    messageId,
-    relPath,
-    retryCount,
-    taskId,
-    thumbnail,
-    url,
-  ]);
-
-  const activeResolved =
-    resolved.key === cacheKey ? resolved : { key: cacheKey, src: null, failed: false };
-  const directFailed = Boolean(directUrl && directFailedKey && directFailedKey === cacheKey);
-  const src = directUrl ? (directFailed ? null : directUrl) : (cachedHit ?? activeResolved.src);
-  const bridgeMissing =
-    enabled && !directUrl && !cachedHit && typeof window !== 'undefined' && !window.opc?.chatMedia;
-  const unresolvable =
-    enabled &&
-    !directUrl &&
-    !canRegisterSource({ enabled, cacheKey, kind, url, taskId, relPath, messageId, attachmentId, conversationId });
-  const failed = Boolean(
-    directUrl
-      ? directFailed
-      : cachedHit
-        ? false
-        : bridgeMissing || unresolvable || activeResolved.failed,
-  );
-  const loading = Boolean(enabled && !src && !failed);
-
-  const handleMediaError = useCallback(() => {
-    if (!cacheKey) return;
-    if (directUrl) {
-      setDirectFailedKey(cacheKey);
-      return;
-    }
-    mediaUrlCache.delete(cacheKey);
-    if (!thumbnail && retryCount < (kind !== 'image' && !activeResolved.src?.startsWith('blob:') ? 2 : 1)) {
-      setResolved({ key: cacheKey, src: null, failed: false });
-      setRetryState({ key: cacheKey, count: retryCount + 1 });
-      return;
-    }
-    setResolved({ key: cacheKey, src: null, failed: true });
-  }, [activeResolved.src, cacheKey, directUrl, kind, retryCount, thumbnail]);
-
-  const retryLoad = useCallback(() => {
-    if (!cacheKey) return;
-    if (directUrl) {
-      setDirectFailedKey(null);
-      return;
-    }
-    mediaUrlCache.delete(cacheKey);
-    setResolved({ key: cacheKey, src: null, failed: false });
-    setRetryState((prev) => ({
-      key: cacheKey,
-      count: (prev.key === cacheKey ? prev.count : 0) + 1,
-    }));
-  }, [cacheKey, directUrl]);
-
-  return { src, loading, failed, handleMediaError, retryLoad };
 }
 
 export interface DesktopMediaPreviewDialogProps {
@@ -283,6 +96,10 @@ export function DesktopMediaPreviewDialog({
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const controllerRef = useRef<ImageZoomController | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const playbackRef = useRef({ key: '', time: 0, playing: false });
+  const [buffering, setBuffering] = useState(false);
   const pressedOutsideRef = useRef(false);
   const closingInternallyRef = useRef(false);
   const titleId = useId();
@@ -299,17 +116,36 @@ export function DesktopMediaPreviewDialog({
     [],
   );
 
-  const { src, failed, handleMediaError, retryLoad } = useDesktopMediaSource({
-    enabled: Boolean(item),
-    cacheKey: item?.cacheKey ?? null,
-    kind: item?.kind,
-    url: item?.url,
-    taskId: item?.taskId,
-    relPath: item?.relPath,
-    messageId: item?.messageId,
-    attachmentId: item?.attachmentId,
-    conversationId: item?.conversationId,
-  });
+  const { src, failed, mediaError, progress, handleMediaError, retryLoad, cancelLoad } =
+    useDesktopMediaSource({
+      enabled: Boolean(item),
+      cacheKey: item?.cacheKey ?? null,
+      kind: item?.kind,
+      url: item?.url,
+      taskId: item?.taskId,
+      relPath: item?.relPath,
+      messageId: item?.messageId,
+      attachmentId: item?.attachmentId,
+      conversationId: item?.conversationId,
+    });
+
+  const mediaKey = item?.key;
+  const mediaKind = item?.kind;
+  useEffect(() => {
+    if (!src || mediaKind === 'image' || !mediaKey) return;
+    const media = mediaKind === 'video' ? videoRef.current : audioRef.current;
+    if (!media) return;
+    if (playbackRef.current.key !== mediaKey)
+      playbackRef.current = { key: mediaKey, time: 0, playing: false };
+    return watchMediaPlayback(
+      media,
+      handleMediaError,
+      () => setBuffering(false),
+      20_000,
+      playbackRef.current,
+      () => setBuffering(true),
+    );
+  }, [handleMediaError, mediaKey, mediaKind, src]);
 
   const hasItem = Boolean(item);
   useEffect(() => {
@@ -682,6 +518,7 @@ export function DesktopMediaPreviewDialog({
             <div className="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
               <ImageIcon size={26} className="text-ink-tertiary" />
               <p className="text-sm text-ink-secondary">{t('library.media.loadFailed')}</p>
+              {mediaError ? <p className="text-xs text-ink-tertiary">{mediaError}</p> : null}
               <button
                 type="button"
                 onClick={retryLoad}
@@ -697,6 +534,17 @@ export function DesktopMediaPreviewDialog({
             <div className="flex items-center gap-2 text-sm text-ink-tertiary">
               <LoaderCircle size={18} className="animate-spin" />
               <span>{t('library.media.loading')}</span>
+              {progress ? (
+                <span role="status">
+                  {t('library.media.downloadProgress', {
+                    loaded: formatFileSize(progress.loadedBytes),
+                    total: formatFileSize(progress.totalBytes),
+                  })}
+                </span>
+              ) : null}
+              <button type="button" onClick={cancelLoad}>
+                {t('library.media.cancelLoading')}
+              </button>
             </div>
           </div>
         ) : item.kind === 'image' ? (
@@ -712,11 +560,12 @@ export function DesktopMediaPreviewDialog({
         ) : item.kind === 'video' ? (
           <div className="flex size-full items-center justify-center bg-neutral-950/90 p-6">
             <video
+              ref={videoRef}
               key={src}
               src={src}
               controls
               playsInline
-              preload="metadata"
+              preload="auto"
               onError={handleMediaError}
               className="max-h-full max-w-full rounded-xl bg-black shadow-card"
             />
@@ -732,6 +581,7 @@ export function DesktopMediaPreviewDialog({
                 <div className="mt-1 truncate text-xs text-ink-tertiary">{item.subtitle}</div>
               ) : null}
               <audio
+                ref={audioRef}
                 key={src}
                 controls
                 preload="metadata"
@@ -742,6 +592,16 @@ export function DesktopMediaPreviewDialog({
             </div>
           </div>
         )}
+
+        {src && !failed && buffering && item.kind !== 'image' ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-x-0 top-4 flex items-center justify-center gap-2 text-sm text-white drop-shadow-md"
+          >
+            <LoaderCircle size={18} className="animate-spin" />
+            {t('library.media.loading')}
+          </div>
+        ) : null}
 
         {showGalleryNav ? (
           <>
